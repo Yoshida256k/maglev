@@ -69,5 +69,5 @@ python check_clearance.py             # 干渉チェック
 
 ## 関連
 
-- インバーター信号源（YD-RP2040）のファームウェアと操作アプリ：`ソフトウェア設計/picofunc/`（元のリポジトリ：https://github.com/Arobberwhothreatenswithpunch/picofunc）
-- 操作アプリ（PWA）：https://arobberwhothreatenswithpunch.github.io/picofunc/
+- インバーター信号源（YD-RP2040）のファームウェアと操作アプリ：`ソフトウェア設計/picofunc/`（元は別リポジトリ picofunc で開発し、履歴ごと統合）
+- 操作アプリ（PWA）：https://yoshida256k.github.io/maglev/

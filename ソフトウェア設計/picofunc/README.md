@@ -1,7 +1,7 @@
 # picofunc — YD-RP2040 簡易ファンクションジェネレータ / インバータ信号源
 
 - ファームウェア: `src/`（PlatformIO, arduino-pico, 200 MHz）
-- 操作 UI（PC / Android 共通の Web アプリ）: `web/` → https://arobberwhothreatenswithpunch.github.io/picofunc/
+- 操作 UI（PC / Android 共通の Web アプリ）: `web/` → https://yoshida256k.github.io/maglev/（maglev リポジトリ直下の `.github/workflows/pages.yml` で公開）
 - PC アプリ: **`fgen_gui.bat` をダブルクリック** → `pc/launch_web.py` が `web/` を `http://127.0.0.1:8765/` で配信し、
   Chrome（なければ Edge）のアプリ窓で開く。窓を閉じるとサーバーも終了する。必要なのは Python 3 のみ（追加パッケージ不要）
 - 旧 PC 版 GUI（tkinter、CH1 / CH2 のみ）: `python pc/fgen_gui.py`（pyserial が必要）
