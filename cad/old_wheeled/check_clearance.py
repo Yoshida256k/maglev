@@ -1,3 +1,4 @@
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
 import linear_course_model as course, cadquery as cq
 asm = course.build()
 parts = {}

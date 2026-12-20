@@ -1,4 +1,6 @@
 import math, sys
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
+from jp_font import JP_FONT
 import vtk
 import linear_course_model as course
 
@@ -33,7 +35,7 @@ def render(acts, cam_pos, focal, view_up, fname, size=(1600, 1100), parallel=Non
     for (txt, x, y, sz) in texts:
         t = vtk.vtkTextActor(); t.SetInput(txt)
         tp = t.GetTextProperty(); tp.SetFontSize(sz); tp.SetColor(0.1, 0.1, 0.1)
-        tp.SetFontFamily(vtk.VTK_FONT_FILE); tp.SetFontFile("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
+        tp.SetFontFamily(vtk.VTK_FONT_FILE); tp.SetFontFile(JP_FONT)
         t.SetPosition(x, y); ren.AddActor2D(t)
     cam = ren.GetActiveCamera()
     cam.SetPosition(*cam_pos); cam.SetFocalPoint(*focal); cam.SetViewUp(*view_up)

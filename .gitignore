@@ -3,3 +3,5 @@ __pycache__/
 log_*.txt
 .DS_Store
 Thumbs.db
+.venv/
+*.step

@@ -1,11 +1,14 @@
 {
   // VS Code で「ファイル → ファイルでワークスペースを開く」からこのファイルを開く。
-  // PlatformIO は platformio.ini があるフォルダをプロジェクトとして認識するため、picofunc を別フォルダとして加えている
+  // PlatformIO は platformio.ini があるフォルダをプロジェクトとして認識するため、firmware を別フォルダとして加えている
   "folders": [
     { "name": "maglev", "path": "." },
-    { "name": "picofunc（ファームウェア・操作アプリ）", "path": "ソフトウェア設計/picofunc" }
+    { "name": "firmware（PlatformIO）", "path": "firmware" }
   ],
+  "settings": {
+    "python.defaultInterpreterPath": "${workspaceFolder:maglev}/.venv/Scripts/python.exe"
+  },
   "extensions": {
-    "recommendations": ["platformio.platformio-ide"]
+    "recommendations": ["platformio.platformio-ide", "ms-python.python"]
   }
 }

@@ -1,10 +1,11 @@
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
+from jp_font import JP_FONT, mpl_family
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
 import matplotlib.font_manager as fm
 import maglev_course_model as c
-fm.fontManager.addfont("/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc")
-plt.rcParams["font.family"]="Noto Sans CJK JP"
+plt.rcParams["font.family"] = mpl_family()
 fig,ax=plt.subplots(figsize=(12,7.2))
 def box(r0,r1,z0,z1,col,lab=None,alpha=1,fs=8,tc="k"):
     ax.add_patch(Rectangle((r0,z0),r1-r0,z1-z0,fc=col,ec="k",lw=0.7,alpha=alpha))
