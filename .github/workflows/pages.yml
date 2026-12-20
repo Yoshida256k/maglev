@@ -1,10 +1,10 @@
-# ソフトウェア設計/picofunc/web/ を GitHub Pages に公開する（https://yoshida256k.github.io/maglev/）
+# app/web/ を GitHub Pages に公開する（https://yoshida256k.github.io/maglev/）
 name: Deploy web UI to GitHub Pages
 
 on:
   push:
     branches: [main]
-    paths: ["ソフトウェア設計/picofunc/web/**", ".github/workflows/pages.yml"]
+    paths: ["app/web/**", ".github/workflows/pages.yml"]
   workflow_dispatch:
 
 permissions:
@@ -27,6 +27,6 @@ jobs:
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: ソフトウェア設計/picofunc/web
+          path: app/web
       - id: deployment
         uses: actions/deploy-pages@v4

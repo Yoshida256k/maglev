@@ -1,5 +1,7 @@
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
+from jp_font import JP_FONT
 import math, vtk, maglev_course_model as c
-FONT="/usr/share/fonts/opentype/noto/NotoSansCJK-Regular.ttc"
+FONT=JP_FONT
 def actors(asm, clip=None):
     out=[]
     for ch in asm.children:

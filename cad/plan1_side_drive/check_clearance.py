@@ -1,3 +1,4 @@
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
 import math, maglev_course_model as c
 asm = c.build()
 parts = {ch.name:(ch.obj.val() if hasattr(ch.obj,"val") else ch.obj) for ch in asm.children}

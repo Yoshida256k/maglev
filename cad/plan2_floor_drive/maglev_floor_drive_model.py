@@ -9,6 +9,7 @@
 """
 import math
 import cadquery as cq
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
 from maglev_course_model import ring_sector, placed_box, at_angle, to_track
 
 # ---------- コイル（床下） ----------
