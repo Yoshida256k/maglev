@@ -115,3 +115,11 @@
 - デッドタイム 540 ns は 120 kHz では周期の約 6.5 % に当たり、波形の歪み（特にオーディオ）の原因になる。
 - 直流励磁は、巻線抵抗だけで電流が決まる。空芯コイルでは、交流より大きな電流になりやすいので、m を小さくして短時間で使う。
 - 音声ストリーミング中は、アプリを前面に表示したままにする（バックグラウンドでは送信が止まり無音になる）。
+
+## 新しい PC での準備
+1. Git・Python 3・VS Code を入れ、VS Code に拡張機能「PlatformIO IDE」を入れる
+2. `git clone https://github.com/Yoshida256k/maglev.git`
+3. VS Code で maglev 直下の `maglev.code-workspace` を開く（PlatformIO が picofunc をプロジェクトとして認識する）
+4. ファームウェア: PlatformIO の Build / Upload、またはこのフォルダで `pio run`（初回はツール類を自動でダウンロードする）
+5. PC アプリ: `fgen_gui.bat` をダブルクリック（旧 tkinter 版を使うときだけ `pip install -r pc/requirements.txt`）
+6. スマホ: Chrome で https://yoshida256k.github.io/maglev/ を開き「ホーム画面に追加」
