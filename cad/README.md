@@ -12,7 +12,7 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 - `common/maglev_course_model.py`: 第一案のモデル。第二案もここの関数を使う（コピーを置かず、この 1 本だけを直す）
 - `common/jp_font.py`: 図に使う日本語フォントを OS に合わせて選ぶ（Linux: Noto / IPA、Windows: BIZ UD ゴシック・Noto Sans JP・メイリオ）
 - 第一案の断面図 `m_section.png` は、コイル枠を透明にした最新版
-- STEP ファイル（`*.step`）は大きいので Git に入れない。作り直したものは GitHub の Releases に置く
+- STEP ファイル（`*.step`）は大きいので Git に入れない。作り直したものは GitHub の Releases に置く（最新: [cad-2026-10-26](https://github.com/Yoshida256k/maglev/releases/tag/cad-2026-10-26)）
 
 ## 図と STEP を作り直す方法
 

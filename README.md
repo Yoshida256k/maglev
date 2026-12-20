@@ -46,6 +46,7 @@ tools/                確認用スクリプト（ホール IC の配置で絶対
 - ファームウェアの配線・コマンド: [firmware/README.md](firmware/README.md)
 - 操作アプリの使い方: [app/README.md](app/README.md)
 - CAD の各案の中身と、図を作り直す方法: [cad/README.md](cad/README.md)
+- STEP ファイル（Fusion 360 などで開ける）: [Releases](https://github.com/Yoshida256k/maglev/releases)
 
 ## 開発の進め方
 
