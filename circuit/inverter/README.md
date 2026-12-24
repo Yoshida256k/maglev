@@ -7,10 +7,9 @@
 | `inverter_circuit.tex` | 回路図のソース（LuaLaTeX + circuitikz） |
 | `inverter_circuit.pdf` | ビルド済み PDF |
 | `inverter_circuit.png` | プレビュー |
-| `inverter_circuit.svg` | SVG 版 |
 | `手書きの回路図.jpg` | 手書きの原図 |
 
-PDF・PNG・SVG は `.tex` から作るものです。直すときは `.tex` を直してビルドし直します。
+PDF・PNG は `.tex` から作るものです。直すときは `.tex` を直してビルドし直します。SVG が要るときは `pdftocairo -svg inverter_circuit.pdf inverter_circuit.svg`（poppler-utils）で作れます。
 
 ## 環境構築
 
