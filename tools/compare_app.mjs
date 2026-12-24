@@ -335,11 +335,11 @@ const run = async (part) => {
   const diffs = [];
   for (let i = 0; i < Math.max(a.length, b.length); i++) {
     const keys = Object.keys(a[i] || b[i]).filter((k) => (a[i] || {})[k] !== (b[i] || {})[k]);
-    if (keys.length) diffs.push(`  ${part} #${i} ${(b[i] || a[i]).name}: ${keys.map((k) => (["dom", "css", "scope"].includes(k) ? k : `${k}\n    前 ${a[i]?.[k]}\n    後 ${b[i]?.[k]}`)).join(", ")}`);
+    if (keys.length) diffs.push(`  ${part} #${i} ${(b[i] || a[i]).name}: ${keys.map((k) => (["dom", "css", "scope"].includes(k) ? k : `${k}\n    前 ${String(a[i]?.[k]).slice(0, 200)}\n    後 ${String(b[i]?.[k]).slice(0, 200)}`)).join(", ")}`);
   }
   const tx = b.reduce((n, s) => n + JSON.parse(s.tx).length, 0), er = b.filter((s) => /Error|error/.test(s.errors)).length;
   console.log(`${part}: ${b.length} 操作、送信 ${tx} 件、アプリのエラー ${er} 件 → ${diffs.length ? `違い ${diffs.length} 件` : "一致"}`);
-  if (diffs.length) console.log(diffs.slice(0, 5).join("\n"));
+  if (diffs.length) console.log(diffs.slice(0, 3).join("\n"));
   bad += diffs.length; total += b.length;
 };
 await Promise.all([0, 1, 2].map(async () => { while (PARTS.length) await run(PARTS.shift()); }));   // 3 場面ずつ並列

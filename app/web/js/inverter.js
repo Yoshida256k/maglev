@@ -1,6 +1,8 @@
 // インバータ (IR2302 ハーフブリッジ用スイッチング信号) の操作 UI
-// ファームウェア側: src/inverter.cpp  (INV ... コマンド)
-import { calcInverter, fmtHz, INV } from "./sim.js";
+// ファームウェア側: firmware/src/inverter.cpp (INV ... コマンド)。音声の変換とフレームは audio.js
+import { calcInverter, INV } from "./sim.js";
+import { $, fmtHz, kv } from "./util.js";
+import { AUD_FRAME, audTarget, desiredBw, convertAudio, audioFrame } from "./audio.js";
 
 const STORE_KEY = "fgen-inv-v1";
 const DEFAULT = {
@@ -9,18 +11,10 @@ const DEFAULT = {
 };
 const POLL_MS = 300;             // 停止中・待機中
 const POLL_FAST_MS = 120;        // 加減速中・角度移動中
-const M_RAMP_PER_S = 2.0;        // src/inverter.cpp と同じ
+const M_RAMP_PER_S = 2.0;        // firmware/src/inverter.cpp と同じ
 const DC_SLEW_DEG_S = 90;
 const SEND_DEBOUNCE_MS = 120;
-const AUD_FRAME = 1024;          // samples per binary frame
-const AUD_TARGET_S = 1.0;        // keep this much audio buffered on the device
-const AUD_TARGET_MAX = 48000;    // ... but at most this many samples (device ring = 65536)
 const AUD_REDRAW_MS = 100;       // display refresh while streaming (keep the page responsive)
-const FRAME_MAGIC = 0x5a;        // frame: 0x02 0x5A len(2) payload sum(2)  (src/main.cpp)
-const audTarget = (fs) => Math.min(fs * AUD_TARGET_S, AUD_TARGET_MAX);
-const desiredBw = (fcAct) => Math.min(fcAct / INV.RATIO, 16000);
-
-const $ = (s, el) => el.querySelector(s);
 
 export function createInverter(root, api) {
   // api: { send(cmd), sendBytes(u8), connected(), toast(msg, err), redraw() }
@@ -247,11 +241,6 @@ export function createInverter(root, api) {
   }
 
   // ---------------- device replies ----------------
-  function kv(line) {
-    const o = {};
-    for (const t of line.split(/\s+/)) { const i = t.indexOf("="); if (i > 0) o[t.slice(0, i)] = t.slice(i + 1); }
-    return o;
-  }
   function handleLine(line) {
     if (line.startsWith("AUD ")) {
       const k = kv(line);
@@ -335,37 +324,9 @@ export function createInverter(root, api) {
     info.textContent = "変換中…";
     try {
       const c = calc();
-      const bw = Math.min(c.fcAct / INV.RATIO, 16000);
-      const fs = Math.round(Math.min(48000, Math.max(4000, bw * 2.5)));
-      const ctx = new AudioContext();
-      const src = await ctx.decodeAudioData(await file.arrayBuffer());
-      ctx.close();
-      const off = new OfflineAudioContext(1, Math.ceil(src.duration * fs), fs);
-      const node = off.createBufferSource();
-      node.buffer = src;
-      // DC 除去 (スピーカー保護) と帯域制限 (キャリアの 1/8)
-      const hp = off.createBiquadFilter(); hp.type = "highpass"; hp.frequency.value = 20;
-      const lp1 = off.createBiquadFilter(); lp1.type = "lowpass"; lp1.frequency.value = bw * 0.9;
-      const lp2 = off.createBiquadFilter(); lp2.type = "lowpass"; lp2.frequency.value = bw * 0.9;
-      node.connect(hp).connect(lp1).connect(lp2).connect(off.destination);
-      node.start();
-      const x = (await off.startRendering()).getChannelData(0);
-      let peak = 1e-9;
-      for (const v of x) peak = Math.max(peak, Math.abs(v));
-      const g = 0.98 / peak;
-      const pcm = new Int16Array(x.length);
-      for (let i = 0; i < x.length; i++) pcm[i] = Math.round(x[i] * g * 32767);
-      // overview envelope for the scope
-      const B = 800, env = [];
-      const step = Math.max(1, Math.floor(pcm.length / B));
-      for (let i = 0; i < pcm.length; i += step) {
-        let lo = 1, hi = -1;
-        for (let j = i; j < Math.min(i + step, pcm.length); j++) { const v = pcm[j] / 32768; if (v < lo) lo = v; if (v > hi) hi = v; }
-        env.push([lo, hi]);
-      }
-      Object.assign(aud, { pcm, fs, bw, name: file.name, dur: pcm.length / fs, env, needConvert: false, file });
+      Object.assign(aud, await convertAudio(file, c.fcAct), { name: file.name, needConvert: false, file });
       lastKind = "AUDIO";
-      info.textContent = `${file.name}  ${aud.dur.toFixed(1)} s  →  fs ${fmtHz(fs)} / 帯域 ${fmtHz(bw)} (キャリア ${fmtHz(c.fcAct)} の 1/8)`;
+      info.textContent = `${file.name}  ${aud.dur.toFixed(1)} s  →  fs ${fmtHz(aud.fs)} / 帯域 ${fmtHz(aud.bw)} (キャリア ${fmtHz(c.fcAct)} の 1/8)`;
     } catch (e) {
       info.textContent = `変換できませんでした: ${e.message || e}`;
       aud.pcm = null;
@@ -414,15 +375,7 @@ export function createInverter(root, api) {
         if (S.loop) aud.sent = 0; else break;
       }
       const n = Math.min(AUD_FRAME, aud.pcm.length - aud.sent);
-      const len = 2 * n;
-      const frame = new Uint8Array(4 + len + 2);
-      frame[0] = 0x02; frame[1] = FRAME_MAGIC; frame[2] = len & 0xff; frame[3] = len >> 8;
-      const payload = new Uint8Array(aud.pcm.buffer, aud.sent * 2, len);
-      frame.set(payload, 4);
-      let sum = 0;
-      for (let i = 0; i < len; i++) sum += payload[i];
-      frame[4 + len] = sum & 0xff; frame[5 + len] = (sum >> 8) & 0xff;
-      api.sendBytes(frame);
+      api.sendBytes(audioFrame(aud.pcm, aud.sent, n));
       aud.sent += n;
       aud.fill += n;
       est += n;
