@@ -1,9 +1,8 @@
 import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
-from jp_font import JP_FONT, mpl_family
+from jp_font import mpl_family
 import matplotlib; matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 from matplotlib.patches import Rectangle
-import matplotlib.font_manager as fm
 import maglev_course_model as c
 plt.rcParams["font.family"] = mpl_family()
 fig,ax=plt.subplots(figsize=(12,7.2))

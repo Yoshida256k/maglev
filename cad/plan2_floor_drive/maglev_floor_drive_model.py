@@ -10,7 +10,7 @@
 import math
 import cadquery as cq
 import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
-from maglev_course_model import ring_sector, placed_box, at_angle, to_track
+from shapes import ring_sector, placed_box, at_angle, cylinder_z, to_track
 
 # ---------- コイル（床下） ----------
 CIRC = 3000.0
@@ -59,11 +59,6 @@ def coil_flat(ang):
     c = (cq.Workplane("XY").workplane(offset=COIL_Z0).circle(COIL_OD / 2).circle(COIL_ID / 2)
          .extrude(COIL_T).translate((R_C, 0, 0)))
     return at_angle(c, ang)
-
-
-def cyl_z(r, z0, z1, rc, ang):
-    return at_angle(cq.Workplane("XY").workplane(offset=z0).circle(r).extrude(z1 - z0)
-                    .translate((rc, 0, 0)), ang)
 
 
 def body_parts():
@@ -213,10 +208,10 @@ def add_cart(asm):
         asm.add(ring_sector(r_in_roll, r_out_roll, CH_Z0 + 1, CH_Z0 + 3, ang - 1.4, ang + 1.4, 0.3),
                 name=f"frp_plate_{tag}", color=cq.Color(0.22, 0.22, 0.24))
         for side, rc in (("out", r_out_roll), ("in", r_in_roll)):
-            asm.add(cyl_z(1.6, CH_Z0 + 1, ROLLER_Z[1] + ROLLER_H + 2, rc, ang),
+            asm.add(cylinder_z(1.6, CH_Z0 + 1, ROLLER_Z[1] + ROLLER_H + 2, rc, ang),
                     name=f"roller_shaft_{tag}_{side}", color=cq.Color(0.78, 0.78, 0.80))
             for lv, zr in zip(("low", "up"), ROLLER_Z):
-                asm.add(cyl_z(ROLLER_R, zr, zr + ROLLER_H, rc, ang),
+                asm.add(cylinder_z(ROLLER_R, zr, zr + ROLLER_H, rc, ang),
                         name=f"roller_{tag}_{side}_{lv}", color=cq.Color(0.78, 0.80, 0.84))
 
 
