@@ -5,7 +5,6 @@ YD-RP2040 のファームウェア（[firmware/](../firmware/)）を USB 経由�
 - スマホ・PC のブラウザ: https://yoshida256k.github.io/maglev/ （`web/` をリポジトリ直下の `.github/workflows/pages.yml` で公開。Android は WebUSB、PC は Web Serial）
 - PC アプリ: **`fgen_gui.bat` をダブルクリック** → `pc/launch_web.py` が `web/` を `http://127.0.0.1:8765/` で配信し、
   Chrome（なければ Edge）のアプリ窓で開く。窓を閉じるとサーバーも終了する。必要なのは Python 3 のみ（追加パッケージ不要）
-- 旧 PC 版 GUI（tkinter、CH1 / CH2 のみ）: `python pc/fgen_gui.py`（`pip install -r pc/requirements.txt` で pyserial を入れる）
 - `web/` のファイルを変えたら、`web/sw.js` の `VERSION` を上げる（オフラインキャッシュの更新のため）
 
 ## 操作画面（オシロ風）
