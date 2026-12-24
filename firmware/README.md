@@ -2,7 +2,8 @@
 
 - PlatformIO（arduino-pico、200 MHz）。`src/` がソース、`platformio.ini` がビルド設定
 - 操作アプリは [app/](../app/)（使い方はそちらの README）
-- 最初に AI へ作成を頼んだときの指示書: [初回依頼文.md](初回依頼文.md)
+- 状態遷移・PWM の計算・安全機能・応答の形式など、コードを直すときの資料: [内部仕様.md](内部仕様.md)
+- 今後、インバーター部分は ESP32-S3 へ移植する（[decisions/002](../docs/decisions/002_位置検出方式.md)）
 
 ## 配線表
 
@@ -44,24 +45,25 @@
 
 ## コマンド一覧（USB シリアル 115200、1 行 1 コマンド）
 
-| コマンド | 内容 |
-|---|---|
-| `ID` / `STATUS` | 機器情報 / 全チャネルの状態 |
-| `PWM <Hz> <duty%>` / `PWM OFF` | CH1 |
-| `WAVE <SINE\|TRI\|SAW\|SQR> <Hz> [amp%] [ofs%]` / `WAVE OFF` | CH2 |
-| `INV STATUS` | インバータの状態 |
-| `INV MODE <3P\|1P>` | 3 相 / 単相（OFF のときのみ） |
-| `INV CARRIER <Hz>` | キャリア 10000〜120000（OFF / IDLE のとき） |
-| `INV ENABLE` / `INV DISABLE` | 有効化（プリチャージ付き）/ 無効化 |
-| `INV RUN <f Hz> <m> [加速度 Hz/s]` | 正弦波運転。周波数は加速度で、m は 2.0/s で変化する |
-| `INV STOP` | m→0 にして IDLE へ |
-| `INV DIR <FWD\|REV>` | 相順（停止中のみ） |
-| `INV LIMIT <NORMAL\|UNLOCK>` | 振幅 m の上限 0.8 / 0.99（UNLOCK は USB 切断で解除） |
-| `INV DC <deg> <m> [timeout s]` | 直流励磁（3P、m ≤ 0.3） |
-| `INV AUDIO START <fs> <bw> <m>` / `INV AUDIO STOP` | 音声ストリーム開始（再送すると音量だけ変更）/ 停止 |
-| バイナリ `0x02 0x5A len_lo len_hi <int16 PCM> sum_lo sum_hi` | 音声データ（最大 4096 byte / フレーム、sum = ペイロードの 16 bit 和。壊れたフレームは破棄） |
+| コマンド | 受け付ける状態 | 内容 |
+|---|---|---|
+| `ID` / `STATUS` | – | 機器情報 / 全チャネルの状態 |
+| `PWM <Hz> <duty%>` / `PWM OFF` | – | CH1 |
+| `WAVE <SINE\|TRI\|SAW\|SQR> <Hz> [amp%] [ofs%]` / `WAVE OFF` | – | CH2 |
+| `INV STATUS` | すべて | インバータの状態 |
+| `INV MODE <3P\|1P>` | OFF | 3 相 / 単相 |
+| `INV CARRIER <Hz>` | OFF / IDLE | キャリア 10000〜120000 |
+| `INV ENABLE` | OFF / FAULT | 有効化（プリチャージ付き）。非常停止中は拒否 |
+| `INV DISABLE` | すべて | 無効化（運転中は m を 0 までランプしてから） |
+| `INV RUN <f Hz> <m> [加速度 Hz/s]` | IDLE / RUN / DC | 正弦波運転。周波数は加速度（0.1〜100000、既定 100）で、m は 2.0/s で変化する。運転中に再送すると目標を変更 |
+| `INV STOP` | RUN / DC / AUDIO | m→0 にして IDLE へ |
+| `INV DIR <FWD\|REV>` | RUN / RAMPDOWN 以外 | 相順 |
+| `INV LIMIT <NORMAL\|UNLOCK>` | すべて | 振幅 m の上限 0.8 / 0.99（UNLOCK は USB 切断で解除） |
+| `INV DC <deg> <m> [timeout s]` | IDLE / DC | 直流励磁（3P、m ≤ 0.3） |
+| `INV AUDIO START <fs> <bw> <m>` / `INV AUDIO STOP` | IDLE・AUDIO / AUDIO | 音声ストリーム開始（再送すると音量だけ変更）/ 停止 |
+| バイナリ `0x02 0x5A len_lo len_hi <int16 LE PCM> sum_lo sum_hi` | – | 音声データ（最大 4096 byte / フレーム、sum = ペイロードの 16 bit 和。壊れたフレームは破棄） |
 
-応答は `OK INV state=RUN mode=3P fc=20000.0 f=50.000 m=0.300 theta=… sd=1 fault=NONE …`、エラーは `ERR INV <理由>`、イベントは `EVT INV FAULT ESTOP` などの形式。
+応答は `OK INV state=RUN mode=3P fc=20000.0 f=50.000 m=0.300 theta=… sd=1 fault=NONE …`、エラーは `ERR INV <理由>`、イベントは `EVT INV FAULT ESTOP` などの形式（詳細は [内部仕様.md](内部仕様.md)）。
 
 ## オシロでの確認手順（母線電源をつなぐ前に）
 1. GP4 / GP6 / GP8 に RC ローパス（例: 10 kΩ + 100 nF、fc ≈ 160 Hz）を付け、3 ch で観測する。

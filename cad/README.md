@@ -9,10 +9,12 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 | `section_view.py` | 台車位置の断面図（PNG）を描く |
 | `check_clearance.py` | 台車と固定部品の干渉と隙間を確認する |
 
-- `common/maglev_course_model.py`: 第一案のモデル。第二案もここの関数を使う（コピーを置かず、この 1 本だけを直す）
+- フォルダ: `plan1_side_drive/`（第一案：側面駆動）、`plan2_floor_drive/`（第二案：床下駆動）、`comparison/`（比較 PDF の生成と切り抜き済みの図）
+- `common/shapes.py`・`common/render.py`: 両案で共通の形状の関数と、3D の図を描く関数（各案にコピーを置かず、ここを直す）
 - `common/jp_font.py`: 図に使う日本語フォントを OS に合わせて選ぶ（Linux: Noto / IPA、Windows: BIZ UD ゴシック・Noto Sans JP・メイリオ）
 - 第一案の断面図 `m_section.png` は、コイル枠を透明にした最新版
 - STEP ファイル（`*.step`）は大きいので Git に入れない。作り直したものは GitHub の Releases に置く（最新: [cad-2026-10-26](https://github.com/Yoshida256k/maglev/releases/tag/cad-2026-10-26)）
+- 最初の案（車輪で走る版、不採用）は削除した。STEP は上の Releases に、スクリプトと図は [コミット 00f2db5 の `cad/old_wheeled/`](https://github.com/Yoshida256k/maglev/tree/00f2db5/cad/old_wheeled) にある
 
 ## 図と STEP を作り直す方法
 
@@ -23,7 +25,7 @@ python -m venv .venv
 .venv\Scripts\python -m pip install -r cad/requirements.txt
 ```
 
-第二案の例（第一案は `common/maglev_course_model.py` で STEP、`plan1_side_drive/` の各スクリプトで図）:
+第二案の例（第一案は `plan1_side_drive/` で同じように動かす。モデルは `maglev_course_model.py`）:
 
 ```
 cd cad/plan2_floor_drive

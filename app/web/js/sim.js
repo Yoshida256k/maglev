@@ -1,5 +1,5 @@
-// 出力波形シミュレーション: ファームウェア (src/main.cpp) と同じ計算で実出力を予測する
-// pc/scope.py の移植。定数・計算を変えるときは main.cpp / scope.py と揃えること。
+// 出力波形シミュレーション: ファームウェアと同じ計算で実出力を予測する。
+// 定数・計算は firmware/src/main.cpp (PWM / WAVE) と inverter.cpp (INV) に揃えておくこと。
 
 export const SYS_HZ = 200e6;
 export const VDD = 3.3;
@@ -102,19 +102,6 @@ export function calcWave(kind, freq, amp, ofs) {
 // ---------------------------------------------------------------------
 // CH2 出力の時間波形
 // ---------------------------------------------------------------------
-export function waveIdeal(w, tWin) {
-  const { n, fs, levels } = w;
-  const ts = [], vp = [], vn = [];
-  const count = Math.ceil(tWin * fs) + 1;
-  for (let k = 0; k < count; k++) {
-    const d = levels[k % n] / WAVE_FULL;
-    ts.push(k / fs, (k + 1) / fs);
-    vp.push(d * VDD, d * VDD);
-    vn.push((1 - d) * VDD, (1 - d) * VDD);
-  }
-  return { ts, vp, vn };
-}
-
 // 各ピン → R → C(GND) の1次 RC。区分一定入力を厳密解で更新
 export function waveRc(w, rc, tWin) {
   const { n, fs, levels } = w;
@@ -169,33 +156,7 @@ export function waveRc(w, rc, tWin) {
 }
 
 // ---------------------------------------------------------------------
-// formatting
-// ---------------------------------------------------------------------
-export function niceCeil(x) {
-  if (x <= 0) return 1;
-  const e = Math.floor(Math.log10(x));
-  for (const m of [1, 2, 5, 10]) if (m * 10 ** e >= x * 0.9999) return m * 10 ** e;
-  return 10 ** (e + 1);
-}
-
-const g = (x, p) => String(Number(x.toPrecision(p)));
-
-export function fmtTime(s) {
-  const a = Math.abs(s) * (1 + 1e-9);
-  for (const [scale, unit] of [[1, "s"], [1e-3, "ms"], [1e-6, "µs"]]) {
-    if (a >= scale) return `${g(s / scale, 4)} ${unit}`;
-  }
-  return `${g(s * 1e9, 4)} ns`;
-}
-
-export function fmtHz(f) {
-  if (f >= 1e6) return `${g(f / 1e6, 6)} MHz`;
-  if (f >= 1e3) return `${g(f / 1e3, 6)} kHz`;
-  return `${g(f, 6)} Hz`;
-}
-
-// ---------------------------------------------------------------------
-// inverter (src/inverter.cpp の applyCarrier と同じ計算)
+// inverter (firmware/src/inverter.cpp の applyCarrier と同じ計算)
 // ---------------------------------------------------------------------
 export const INV = {
   FC_MIN: 10000, FC_MAX: 120000, F1_MIN: 1, F1_MAX: 1500,

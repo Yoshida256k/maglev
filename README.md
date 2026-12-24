@@ -22,29 +22,27 @@
 
 ```
 docs/                 文書
-  要求仕様.md            要求仕様 v0.3（ファームウェアや設計の元になる資料）
-  ソフト現行仕様.md       ファームウェア・アプリの現行実装と要求仕様の差分
+  要求仕様.md            何を作るか（概要・安全・試験・未決定事項）。ハードとファームの詳細は 要求仕様_ハード.md / 要求仕様_ファーム.md
+  実装状況.md            要求仕様のうち、今どこまでできているか
   材料表.md              必要な材料の一覧（数量・単価の目安・買う順番）
   浮いてるミニ四駆_第一案第二案比較.pdf   第一案と第二案の比較資料（A4 横・8 ページ）
   decisions/            決めたこと・保留中のことの記録（1 件 1 ファイル）
+  archive/              古い資料（旧方式の位置検出など）
 firmware/             インバーター信号源（YD-RP2040）のファームウェア（PlatformIO）。ESP32-S3 へ移植する予定
 app/                  操作アプリ（スマホ・PC 共通の PWA と PC 起動用）
 cad/                  CAD モデル（CadQuery）と図
-  common/               各案で共通の関数・日本語フォントの選択
+  common/               両案で共通の形状・描画の関数、日本語フォントの選択
   plan1_side_drive/     第一案：側面駆動
   plan2_floor_drive/    第二案：床下駆動
-  old_wheeled/          最初の案（車輪で走る版。不採用）
   comparison/           比較 PDF の生成スクリプトと切り抜き済みの図
-circuit/              回路図
-  inverter/             インバーター（circuitikz のソース・PDF・PNG・手書きの原図）
-tools/                確認用スクリプト（旧方式：ホール IC の配置で絶対位置が一意に決まるか など）
+circuit/inverter/     インバーターの回路図（circuitikz のソース・PDF・PNG・手書きの原図）
+tools/                アプリを変更前後で比べるスクリプト
 ```
 
 ## リンク
 
-- 操作アプリ（PWA）: https://yoshida256k.github.io/maglev/
+- 操作アプリ（PWA）: https://yoshida256k.github.io/maglev/ （使い方は [app/README.md](app/README.md)）
 - ファームウェアの配線・コマンド: [firmware/README.md](firmware/README.md)
-- 操作アプリの使い方: [app/README.md](app/README.md)
 - CAD の各案の中身と、図を作り直す方法: [cad/README.md](cad/README.md)
 - STEP ファイル（Fusion 360 などで開ける）: [Releases](https://github.com/Yoshida256k/maglev/releases)
 

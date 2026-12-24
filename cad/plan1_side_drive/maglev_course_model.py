@@ -8,6 +8,8 @@
 """
 import math
 import cadquery as cq
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
+from shapes import ring_sector, placed_box, at_angle, cylinder_z, to_track
 
 # ---------- コイル・磁極（仕様書 v0.2 と同じ） ----------
 CIRC = 3000.0
@@ -66,36 +68,9 @@ ROLLER_R, ROLLER_H = 6.5, 6.0          # ミニ四駆の13mmローラー相当
 ROLLER_Z = (22.0, 66.0)                # 下段・上段
 
 
-def ring_sector(r_in, r_out, z0, z1, a0, a1, step=1.0):
-    span = a1 - a0
-    if span >= 359.999:
-        return (cq.Workplane("XY").workplane(offset=z0)
-                .circle(r_out).circle(r_in).extrude(z1 - z0))
-    n = max(8, int(abs(span) / step))
-    pts = [(r_out * math.cos(math.radians(a0 + span * i / n)),
-            r_out * math.sin(math.radians(a0 + span * i / n))) for i in range(n + 1)]
-    pts += [(r_in * math.cos(math.radians(a0 + span * i / n)),
-             r_in * math.sin(math.radians(a0 + span * i / n))) for i in range(n, -1, -1)]
-    return cq.Workplane("XY").workplane(offset=z0).polyline(pts).close().extrude(z1 - z0)
-
-
-def placed_box(w_tan, d_rad, h, r_center, z_center, ang):
-    b = cq.Workplane("XY").box(d_rad, w_tan, h).translate((r_center, 0, z_center))
-    return b.rotate((0, 0, 0), (0, 0, 1), ang)
-
-
-def at_angle(wp, ang):
-    return wp.rotate((0, 0, 0), (0, 0, 1), ang)
-
-
 def coil(ang):
     c = (cq.Workplane("YZ").circle(COIL_OD / 2).circle(COIL_ID / 2)
          .extrude(COIL_T).translate((R_COIL_IN, 0, COIL_Z)))
-    return at_angle(c, ang)
-
-
-def cylinder_z(r, z0, z1, rc, ang):
-    c = cq.Workplane("XY").workplane(offset=z0).circle(r).extrude(z1 - z0).translate((rc, 0, 0))
     return at_angle(c, ang)
 
 
@@ -126,12 +101,6 @@ def body_shell():
     # フロントバンパー（ローラーステーへつながる）
     bumper = cq.Workplane("XY").box(10, y1 - y0 + 4, 8).translate((L/2 - 2, (y0 + y1) / 2, zb + 3))
     return shell, canopy, wing.union(posts), bumper
-
-
-def to_track(wp, rc, ang):
-    """ローカル座標の形状を、中心半径 rc・中心角 ang に配置（x→接線、y→外向き）"""
-    w = wp.rotate((0, 0, 0), (0, 0, 1), -90).translate((rc, 0, 0))   # x軸→+Y(接線), y軸→+X(半径)
-    return at_angle(w, ang)
 
 
 def build_showcase(half_span=26.0):

@@ -3,7 +3,7 @@
 // 画面上の操作 (優先順):
 //   トリガのマーカー (右端 T = レベル、上端 ▼ = 位置) のドラッグ → 近いカーソルのドラッグ
 //   → 端のクリック (時間波形: 左右 = 時間軸、FFT: 左右 = スパン / 上下 = dB/div) → カーソル移動
-import { fmtHz } from "./sim.js";
+import { fmtHz } from "./util.js";
 
 const C = {
   bg: "#000", grid: "#3b3b3b", axis: "#6a6a6a", text: "#d9d9d9", dim: "#8a8a8a",

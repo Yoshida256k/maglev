@@ -5,8 +5,6 @@ YD-RP2040 のファームウェア（[firmware/](../firmware/)）を USB 経由�
 - スマホ・PC のブラウザ: https://yoshida256k.github.io/maglev/ （`web/` をリポジトリ直下の `.github/workflows/pages.yml` で公開。Android は WebUSB、PC は Web Serial）
 - PC アプリ: **`fgen_gui.bat` をダブルクリック** → `pc/launch_web.py` が `web/` を `http://127.0.0.1:8765/` で配信し、
   Chrome（なければ Edge）のアプリ窓で開く。窓を閉じるとサーバーも終了する。必要なのは Python 3 のみ（追加パッケージ不要）
-- 旧 PC 版 GUI（tkinter、CH1 / CH2 のみ）: `python pc/fgen_gui.py`（`pip install -r pc/requirements.txt` で pyserial を入れる）
-- `web/` のファイルを変えたら、`web/sw.js` の `VERSION` を上げる（オフラインキャッシュの更新のため）
 
 ## 操作画面（オシロ風）
 - 上部ステータスバー: 表示中チャンネルの V/div、時間軸、トリガ状態、Run / Stop
@@ -38,3 +36,49 @@ YD-RP2040 のファームウェア（[firmware/](../firmware/)）を USB 経由�
   スパンは「自動（基本波の 25 次まで）」または 0〜100 Hz … 50 MHz。記録時間はスパンから決まり（サンプリング = 4 × スパン）、
   画面の時間軸とは独立。キャリア（と側波帯）が表示スパンより上なら局所平均でサンプリングし、折り返しを出さない。
   **FFT 画面の左右クリック = スパン（右で狭く）、上下クリック = dB/div（上で拡大）**、ホイールでスパン
+
+## コードの構成（`web/`）
+
+ビルド不要の HTML / CSS / ES Modules。`index.html`（画面の骨組み）、`style.css`（見た目）、`sw.js`（オフライン用）と、`js/` の次のファイル。
+
+| ファイル | 役割 |
+|---|---|
+| `app.js` | 入口。接続、受信の振り分け、描画のタイミング、前面パネル |
+| `transport.js` | USB 通信（PC は Web Serial、Android は WebUSB で CDC-ACM を直接制御。DTR を ON） |
+| `generators.js` | Gen1（CH1）/ Gen2（CH2）の操作カードと `PWM` / `WAVE` コマンド |
+| `inverter.js` | インバータの操作カード、`INV` コマンド、状態の予測、音声の再生 |
+| `audio.js` | 音声ファイルの変換とバイナリフレーム |
+| `sim.js` | ファームウェアと同じ計算（PWM・波形・インバータの制約） |
+| `signals.js` → `measure.js` → `capture.js` | 表示する信号の数式 → 自動測定と FFT → トリガ・時間軸を決めて 1 画面分を計算 |
+| `scope.js`、`readouts.js` | 波形の描画、ステータスバーとサイドバー |
+| `menus.js`、`menudefs.js` | ソフトキーの部品、各メニューの中身 |
+| `state.js`、`util.js` | 画面の設定値と保存、共通の小さな関数 |
+
+### 直すときの決まり
+- `web/` を変えたら `sw.js` の `VERSION` を上げる。ファイルを足したら `sw.js` の `FILES` にも足す（忘れるとオフラインで起動しない）
+- キャッシュ名の接頭辞 `maglev-fgen-`、localStorage のキー `fgen-ui-v1`（画面設定）・`fgen-inv-v1`（インバータ設定）、`manifest.webmanifest` の `id` は変えない（利用者の設定が消える・別アプリ扱いになる）
+- `sim.js` の `INV` 定数と `calcInverter()` は、`firmware/src/inverter.cpp` と同じ値・計算にする（表示と送信前の確認に使う）
+- 応答の形式（[内部仕様.md](../firmware/内部仕様.md) の「通信」）を変えるときは、ファームウェアとアプリを同時に直す
+
+### 変更前後の比較
+`tools/compare_app.mjs` は、偽のボードにつないだ状態で約 420 個の操作をさせ、画面・波形・保存データ・送信コマンドを 2 つの版で比べる（約 1 分。Node.js と Playwright が必要）。オフライン起動も確かめる。
+
+```
+git worktree add ../maglev-main main
+node tools/compare_app.mjs ../maglev-main/app/web app/web            # 全部
+node tools/compare_app.mjs ../maglev-main/app/web app/web inv,audio  # 場面を選ぶ
+```
+
+見た目や動作をわざと変えたときは、変えた場面だけに違いが出ることを確かめる。
+
+### インバータの動作
+- 状態の問い合わせ（`INV STATUS`）: 運転・加減速中は 120 ms、それ以外は 300 ms ごと。応答の合間は、ファームウェアと同じランプ規則で予測して表示する
+- ファームウェアと同じ制約（fc ≥ 8 × f、m の上限、duty の制限）を送信前に判定して表示する
+
+| 音声の処理 | 内容 |
+|---|---|
+| 帯域・サンプリング周波数 | `bw = min(fcAct / 8, 16000)`、`fs = round(clamp(2.5 × bw, 4000, 48000))`。キャリアを変えて帯域が 2 % 以上変わるなら再変換 |
+| 変換 | モノラル、HPF 20 Hz（DC 除去）→ LPF 0.9 × bw を 2 段（OfflineAudioContext）、ピーク 0.98 で int16 化 |
+| 送信 | 10 ms ごとに、ボード内の推定残量が目標（`min(fs × 1 s, 48000)` サンプル）を下回っていれば最大 8 フレーム |
+| 開始の確認 | `INV AUDIO START` の後、`state=AUDIO` か `AUD` 行を受けてから送信。1 s で再問い合わせ、3 s で中止してエラー表示 |
+| 画面更新 | 再生中は 10 回/s まで（受信・送信を遅らせないため） |
