@@ -8,3 +8,7 @@ custom_mac = 28:37:2F:88:C1:78
 
 [env:cart]
 custom_mac = D0:CF:13:08:FF:0C
+
+; 通信用（操作アプリとの Bluetooth に使う予定）。自分のボードの MAC に書き換える
+[env:bridge]
+custom_mac = D0:CF:13:00:00:00

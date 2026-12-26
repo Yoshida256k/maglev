@@ -29,7 +29,7 @@ docs/                 文書
   decisions/            決めたこと・保留中のことの記録（1 件 1 ファイル）
   archive/              古い資料（旧方式の位置検出など）
 firmware/             インバーター信号源（YD-RP2040）のファームウェア（PlatformIO）
-  s3/                   ESP32-S3（地上・台車）のファームウェア。インバーターを移植していく
+  s3/                   ESP32-S3（地上・台車・通信用）のファームウェア
 app/                  操作アプリ（スマホ・PC 共通の PWA と PC 起動用）
 cad/                  CAD モデル（CadQuery）と図
   common/               両案で共通の形状・描画の関数、日本語フォントの選択
@@ -37,7 +37,7 @@ cad/                  CAD モデル（CadQuery）と図
   plan2_floor_drive/    第二案：床下駆動
   comparison/           比較 PDF の生成スクリプトと切り抜き済みの図
 circuit/inverter/     インバーターの回路図（circuitikz のソース・PDF・PNG・手書きの原図）
-tools/                アプリを変更前後で比べるスクリプト
+tools/                アプリを確かめるスクリプト（変更前後の比較、走行の画面の操作）
 ```
 
 ## リンク

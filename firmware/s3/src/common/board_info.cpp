@@ -22,6 +22,10 @@ bool handleCommonCommand(const char *line) {
     Serial.printf("[%s] channel=%d %s\n", ROLE_NAME, ch, esp_err_to_name(e));
     return true;
   }
+  if (strcmp(line, "ID") == 0) {  // 操作アプリが、つないだボードを見分けるのに使う
+    Serial.printf("OK ID MAGLEV-%s\n", ROLE_NAME);
+    return true;
+  }
   if (strcmp(line, "reboot") == 0) {
     Serial.printf("[%s] rebooting\n", ROLE_NAME);
     delay(50);
