@@ -5,10 +5,13 @@
 // SIM LOCK <0|1>        台車を押さえて動かなくする
 // SIM MUTE <ms>         その間、送信を止める
 // SIM JUMP <mm>         位置を飛ばす
+// SIM RAIL <mm>        直線のレール（両端で止まる壁つき）にする。0 で円
+// SIM HALL <0|1>        位置を、模擬のホールセンサーで読んで送る
 // SIM GET               今の値を表示
 #include "sim.h"
 #include <Arduino.h>
 #include <math.h>
+#include "reply.h"
 
 namespace sim {
 
@@ -22,6 +25,9 @@ static volatile float ke = 0.9f, mass = 0.5f, friction = 0.15f, offsetDeg = 0;
 static double x = 0;  // 周回数を含む [m]
 static int lap = 0;   // x が何周目か
 static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
+static float rail = 0;    // 直線のレールの長さ [m]。0 = 円
+static int hits = 0;      // 端の壁に当たった回数
+static volatile bool hall = false;
 static float covMin = 1;  // 出力中、磁石が ON の区間に乗っていた割合の最小
 static uint32_t stepUs = 0;  // 計算にかかった時間
 static uint32_t lastUs = 0, muteUntil = 0;
@@ -30,6 +36,23 @@ static bool haveDrv = false;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
 bool on() { return enabled; }
+bool hallOn() { return enabled && hall; }
+
+// マーカーの上のセンサー 2 個。中心と大きさのずれ、雑音も入れる
+void hallVolts(float wave, float &a, float &b) {
+  float t = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI;
+  a = 1700 + 310 * cosf(t) + (int)(esp_random() % 11) - 5;
+  b = 1600 + 270 * sinf(t) + (int)(esp_random() % 11) - 5;
+}
+
+void place(double mm) {
+  portENTER_CRITICAL(&mux);
+  x = mm * 1e-3;
+  lap = rail > 0 ? 0 : (int)floor(x / TRACK);
+  v = 0;
+  portEXIT_CRITICAL(&mux);
+}
+
 bool muted() { return muteUntil && (int32_t)(millis() - muteUntil) < 0; }
 
 void onDrive(const proto::SimDrive &d) {
@@ -93,8 +116,16 @@ void step() {
   }
   portENTER_CRITICAL(&mux);
   x += dx;
-  while (x >= (lap + 1) * (double)TRACK) lap++;
-  while (x < lap * (double)TRACK) lap--;
+  while (rail <= 0 && x >= (lap + 1) * (double)TRACK) lap++;
+  while (rail <= 0 && x < lap * (double)TRACK) lap--;
+  if (rail > 0) {
+    double lo = L_CART, hi = rail, c = x < lo ? lo : x > hi ? hi : x;
+    if (c != x) {
+      if (fabsf(v0) > 0.02f) hits++;
+      x = c;
+      v0 = 0;
+    }
+  }
   v = v0;
   force = fm;
   iPeak = fmaxf(iPeak, pk);
@@ -120,14 +151,17 @@ bool handleLine(const char *line) {
   bool ok = true;
   portENTER_CRITICAL(&mux);
   if (!strcmp(sub, "1") || (!strcmp(sub, "POS") && n == 2)) {
-    x = a * 1e-3;
-    lap = (int)floor(x / TRACK);
+    x = rail > 0 && n < 2 ? L_CART + 0.1 : a * 1e-3;
+    lap = rail > 0 ? 0 : (int)floor(x / TRACK);
+    hits = 0;
     v = 0;
     iPeak = 0;
     covMin = 1;
     enabled = true;
   } else if (!strcmp(sub, "0")) {
     enabled = false;
+    hall = false;
+    rail = 0;
     locked = false;
     muteUntil = 0;
   } else if (!strcmp(sub, "KE") && n == 2) {
@@ -140,6 +174,11 @@ bool handleLine(const char *line) {
     offsetDeg = a;
   } else if (!strcmp(sub, "LOCK") && n == 2) {
     locked = a != 0;
+  } else if (!strcmp(sub, "RAIL") && n == 2 && (a == 0 || (a >= 250 && a <= 3000))) {
+    rail = a * 1e-3f;
+    lap = 0;
+  } else if (!strcmp(sub, "HALL") && n == 2) {
+    hall = a != 0;
   } else if (!strcmp(sub, "MUTE") && n == 2) {
     muteUntil = millis() + (uint32_t)a;
   } else if (!strcmp(sub, "JUMP") && n == 2) {
@@ -147,16 +186,18 @@ bool handleLine(const char *line) {
   } else if (sub[0] && strcmp(sub, "GET")) {
     ok = false;
   }
+  int ph = hits;
   double px = x, pv = v, pk = iPeak, cv = covMin;
   if (!strcmp(sub, "GET")) {
     iPeak = 0;
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) Serial.println("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|LOCK|MUTE|JUMP|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|LOCK|MUTE|JUMP|RAIL|HALL|GET");
   else
-    Serial.printf("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f\n",
-                  enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv);
+    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d",
+                  enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,
+        rail * 1000, ph, hall);
   return true;
 }
 

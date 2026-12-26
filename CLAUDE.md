@@ -24,7 +24,7 @@
 
 ## 決まっていること・未定のこと
 - 駆動方式（第一案：側面 / 第二案：床下）は **未定**（`docs/decisions/001_駆動方式.md`）。片方だけを前提にした変更をするときは、そう伝える。要求仕様の寸法は第一案のもの
-- 位置検出は **台車側のアナログホール＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
+- 位置検出は **台車側のアナログホール＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。最初の試験は直線のレール（`docs/decisions/005_最初の試験は直線レール.md`。円との切り替えは設定 `COURSE`）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
 - `firmware/` 直下は今の RP2040 版。S3 版は `firmware/s3/`（地上：Waveshare ESP32-S3-Nano、台車・通信用：ESP32-S3 Super Mini）。2 台が交わすデータの形は `firmware/s3/lib/protocol/protocol.h` の 1 か所で決め、変えたら `VERSION` を上げる
 - 新しく決めたことは `docs/decisions/NNN_題名.md` に 1 件 1 ファイルで書く（状態・理由・採らなかった案）
 

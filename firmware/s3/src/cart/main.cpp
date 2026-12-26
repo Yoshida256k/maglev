@@ -1,36 +1,47 @@
 // 台車（ESP32-S3 Super Mini）
-//   1 kHz で TELEMETRY（位置・速度・時刻）を地上へ送る。センサーはまだないので、位置は「決まっていない」とする
+//   1 kHz で TELEMETRY（位置・速度・時刻）を地上へ送る。位置はホールセンサー（hall.cpp）で測る。使っていなければ「決まっていない」とする
 //   SIM 1 で走行を模擬し、その位置と速度を送る（sim.cpp）
 //   PING には台車の時刻を足して PONG を返す（地上が 2 台の時計を合わせるため）
-//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."・"HALL ..."・"PLACE <mm>"（この 3 つは、地上から無線でも受け付ける）
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <protocol.h>
+#include <sender.h>
 #include <atomic>
 #include "../common/board_info.h"
+#include "hall.h"
+#include "reply.h"
 #include "sim.h"
 
 static uint8_t groundMac[6];
 static volatile bool helloSeen = false;  // 受信コールバックで立てる
 static volatile bool peerAdded = false;
 
-// 送信を頼んでから完了通知が来るまでの数。0 でなければ TELEMETRY は見送り、古い値を待ち行列にためない
-static std::atomic<int> pending{0};
-static std::atomic<uint32_t> teleSent{0}, teleSkip{0}, sendErr{0}, txFail{0}, stuck{0};
+static proto::Sender tx;
+static std::atomic<uint32_t> teleSent{0}, teleSkip{0}, restarts{0};
+static TaskHandle_t teleTask = nullptr;
 
-static bool sendTracked(const void *data, size_t len) {
-  pending++;
-  if (esp_now_send(groundMac, (const uint8_t *)data, len) == ESP_OK) return true;
-  pending--;
-  sendErr++;
-  return false;
+// TELEMETRY 以外（PONG・返事・HELLO_ACK）の送信待ち。telemetryTask が、TELEMETRY より先に 1 つずつ送る
+struct Out {
+  uint32_t rxUs;  // PONG：PING を受けた時刻
+  uint8_t len;
+  uint8_t data[sizeof(proto::Text)];
+};
+static QueueHandle_t outbox = nullptr;
+
+static void post(const void *data, size_t len, uint32_t rxUs = 0) {
+  Out o;
+  o.rxUs = rxUs;
+  o.len = len;
+  memcpy(o.data, data, len);
+  if (outbox) xQueueSend(outbox, &o, 0);
 }
 
 static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
-  if (status != ESP_NOW_SEND_SUCCESS) txFail++;
-  if (pending > 0) pending--;
+  tx.onSent(status);
+  if (teleTask) xTaskNotifyGive(teleTask);
 }
 
 static void rememberGround(const uint8_t *mac) {
@@ -39,6 +50,7 @@ static void rememberGround(const uint8_t *mac) {
   helloSeen = true;
 }
 
+static QueueHandle_t texts = nullptr;  // 地上から無線で届いたコマンド。loop() が実行する
 static volatile uint32_t lastHeardMs = 0;  // 地上から最後に受けた時刻
 
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
@@ -54,8 +66,9 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
     p.h.type = proto::PONG;
-    p.t_cart_us = now;
-    sendTracked(&p, sizeof(p));
+    post(&p, sizeof(p), now);
+  } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
+    if (texts) xQueueSend(texts, data, 0);
   } else if (proto::valid(data, len, proto::SIM_DRIVE, sizeof(proto::SimDrive))) {
     proto::SimDrive d;
     memcpy(&d, data, sizeof(d));
@@ -63,32 +76,79 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
   }
 }
 
+static bool fromRadio = false;    // 今のコマンドが無線で届いたもの
+
+void say(const char *fmt, ...) {
+  static proto::Text t{{proto::VERSION, proto::TEXT}, {}};
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(t.s, sizeof(t.s), fmt, ap);
+  va_end(ap);
+  Serial.println(t.s);
+  if (fromRadio && peerAdded) post(&t, sizeof(t));
+}
+
+static bool command(const char *line) {
+  double mm;
+  if (sscanf(line, "PLACE %lf", &mm) == 1) {  // 台車を置いた位置を教える（模擬では、その位置に置く）
+    if (sim::on()) sim::place(mm);
+    if (sim::hallOn()) delay(60);  // 模擬のセンサーが新しい位置に追いつくまで
+    bool used = hall::on() && (!sim::on() || sim::hallOn());
+    say("OK PLACE x=%.1f hall=%d ok=%d", mm, used, used ? hall::place(mm) : sim::on());
+    return true;
+  }
+  return sim::handleLine(line) || hall::handleLine(line);
+}
+
+// 前の送信が終わるのを、次の 1 ms まで待つ
+static bool waitFree() {
+  while (!tx.free())
+    if (!ulTaskNotifyTake(pdTRUE, 1)) return tx.free();
+  return true;
+}
+
 static void telemetryTask(void *) {
   uint32_t seq = 0;
-  int stuckMs = 0;
   TickType_t wake = xTaskGetTickCount();
+  static Out o;
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(1));  // FreeRTOS の 1 tick = 1 ms
+    if (xTaskGetTickCount() - wake > 1) wake = xTaskGetTickCount();  // 遅れた分を、後から取り返そうとしない
     sim::step();
-    if (!peerAdded || sim::muted()) continue;
-    if (pending > 0) {
-      teleSkip++;
-      if (++stuckMs >= 200) {  // 完了通知が来なくなったときの保険
-        pending = 0;
-        stuck++;
-        stuckMs = 0;
+    hall::step();
+    uint32_t now = micros();  // 測った時刻。送信が空くのを待つ前に取る
+    if (!peerAdded) continue;
+    if (xQueuePeek(outbox, &o, 0)) {
+      if (!waitFree()) continue;
+      if (o.data[1] == proto::PONG) {  // 送るまで待った分は、受けた時刻と送る時刻の真ん中にすれば、時計合わせがずれない
+        uint32_t mid = o.rxUs + (micros() - o.rxUs) / 2;
+        memcpy(o.data + offsetof(proto::Ping, t_cart_us), &mid, 4);
       }
+      if (tx.send(groundMac, o.data, o.len)) xQueueReceive(outbox, &o, 0);
       continue;
     }
-    stuckMs = 0;
-    uint32_t now = micros();
+    if (sim::muted()) continue;
     proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, 0, 0, 0, 0};
-    sim::fill(t);
-    if (sendTracked(&t, sizeof(t))) {
+    if (sim::on() && !sim::hallOn()) {
+      sim::fill(t);
+    } else if (hall::on()) {
+      hall::fill(t);
+      if (sim::on()) t.flags |= proto::SIMULATED;
+    }
+    if (waitFree() && tx.send(groundMac, &t, sizeof(t))) {
       seq++;
       teleSent++;
+    } else {
+      teleSkip++;  // 古い値はためない。次の 1 ms で新しい値を送る
     }
   }
+}
+
+static bool startEspNow() {
+  if (esp_now_init() != ESP_OK) return false;
+  esp_now_register_recv_cb(onRecv);
+  esp_now_register_send_cb(onSent);
+  return true;
 }
 
 void setup() {
@@ -96,23 +156,31 @@ void setup() {
   Serial.setTxTimeoutMs(0);
   delay(1500);
   printBoardInfo();
+  hall::begin();
+  texts = xQueueCreate(4, sizeof(proto::Text));
+  outbox = xQueueCreate(6, sizeof(Out));
 
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);
-  if (esp_now_init() != ESP_OK) {
+  if (!startEspNow()) {
     Serial.println("[cart] esp_now_init failed");
     return;
   }
-  esp_now_register_recv_cb(onRecv);
-  esp_now_register_send_cb(onSent);
   // 無線の処理はコア 0。送信タスクはコア 1 で、loop()（表示）より優先する
-  xTaskCreatePinnedToCore(telemetryTask, "telemetry", 4096, nullptr, 5, nullptr, 1);
+  xTaskCreatePinnedToCore(telemetryTask, "telemetry", 4096, nullptr, 5, &teleTask, 1);
   Serial.printf("[cart] ESP-NOW ready, channel=%d. waiting for ground...\n", (int)WiFi.channel());
 }
 
 void loop() {
   static uint32_t lastReport = 0, lastAck = 0;
-  serviceSerial([](const char *line) { return sim::handleLine(line) || handleCommonCommand(line); });
+  serviceSerial([](const char *line) { return command(line) || handleCommonCommand(line); });
+  static proto::Text t;
+  while (texts && xQueueReceive(texts, &t, 0)) {
+    t.s[sizeof(t.s) - 1] = 0;
+    fromRadio = true;
+    if (!command(t.s)) say("ERR unknown command %.40s", t.s);
+    fromRadio = false;
+  }
 
   if (helloSeen && !peerAdded) {
     esp_now_peer_info_t p = {};
@@ -128,28 +196,38 @@ void loop() {
   }
   // 地上の声が 2 秒聞こえなければ、チャンネルを替えて探す（台車は再起動すると 1 に戻るため）。HELLO は 0.5 秒ごと
   static uint32_t lastHop = 0;
-  if (millis() - lastHeardMs > 2000 && millis() - lastHop > 700) {
+  uint32_t heard = lastHeardMs;  // 先に読む（受信は別のコアで進むので、後から読むと millis() を追い越すことがある）
+  if (millis() - heard > 2000 && millis() - lastHop > 700) {
     static const uint8_t CHANNELS[] = {1, 6, 11};
     static int k = 0;
     lastHop = millis();
     k = (k + 1) % 3;
     esp_wifi_set_channel(CHANNELS[k], WIFI_SECOND_CHAN_NONE);
+    Serial.printf("[cart] searching ground, channel=%d\n", CHANNELS[k]);
   }
   // 地上が再起動したときに備え、HELLO を受けている間は ACK を返す（0.5 秒に 1 回まで）
   if (peerAdded && helloSeen && millis() - lastAck >= 500) {
     lastAck = millis();
     helloSeen = false;
     proto::Header h{proto::VERSION, proto::HELLO_ACK};
-    sendTracked(&h, sizeof(h));
+    post(&h, sizeof(h));
+  }
+  if (tx.broken()) {  // 送信だけが止まった。無線を入れ直し、上の処理で地上をもう一度登録する
+    peerAdded = false;
+    delay(3);
+    tx.restart();
+    if (startEspNow()) helloSeen = true;
+    restarts++;
+    Serial.println("[cart] radio restarted");
   }
 
   if (millis() - lastReport >= 1000) {
     lastReport = millis();
     printHeartbeat();
-    Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu\n",
+    Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu restart=%lu\n",
                   (unsigned long)teleSent.exchange(0), (unsigned long)teleSkip.exchange(0),
-                  (unsigned long)sendErr.exchange(0), (unsigned long)txFail.exchange(0),
-                  (unsigned long)stuck.exchange(0));
+                  (unsigned long)tx.errors.exchange(0), (unsigned long)tx.failed.exchange(0),
+                  (unsigned long)tx.stuck.exchange(0), (unsigned long)restarts.load());
   }
   delay(1);
 }
