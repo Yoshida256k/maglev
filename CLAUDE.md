@@ -13,6 +13,7 @@
 | 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（オシロの画面の変更前後の比較）、`tools/check_drive.mjs`（S3 用の走行の画面の操作） |
 | CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で各案の `check_clearance.py`（第二案の直線のレールは `check_clearance_straight.py`） |
 | 回路図（`circuit/`、circuitikz） | `circuit/system/README.md` | `.venv` の Python で `circuit/build.py`。PNG を目で見て、ピンを `firmware/s3` の定義と突き合わせる |
+| 実機の試験（電気を入れる順番・合格の目安） | `docs/休み明けの手順書.md` | 命令とピンを `firmware/s3` と突き合わせる |
 | 寸法・コイル・電源・部品 | `docs/要求仕様_ハード.md`、`docs/材料表.md` | – |
 
 ## 正しい資料の順番
