@@ -3,7 +3,8 @@
   // PlatformIO は platformio.ini があるフォルダをプロジェクトとして認識するため、firmware を別フォルダとして加えている
   "folders": [
     { "name": "maglev", "path": "." },
-    { "name": "firmware（PlatformIO）", "path": "firmware" }
+    { "name": "firmware（RP2040・PlatformIO）", "path": "firmware" },
+    { "name": "firmware/s3（ESP32-S3 地上・台車）", "path": "firmware/s3" }
   ],
   "settings": {
     "python.defaultInterpreterPath": "${workspaceFolder:maglev}/.venv/Scripts/python.exe"
