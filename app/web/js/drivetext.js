@@ -28,6 +28,7 @@ const NAMES = { mm: "位置 (mm)", "km/h": "速度 (km/h)", m: "振幅 m", n: "�
 const ERRORS = [
   [/fault \(INV RESET/, "異常で止まっています。先に「解除」を押してください"],
   [/estop pressed/, "非常停止スイッチが押されています"],
+  [/operated from the other side/, "ほかの端末が操作しています（止めることはできます）"],
   [/no beat from the app/, "アプリの合図が地上に届いていません。つなぎ直してください"],
   [/overcurrent signal/, "過電流の信号が出たままです"],
   [/cart is moving/, "台車が動いています。止まってからもう一度押してください"],

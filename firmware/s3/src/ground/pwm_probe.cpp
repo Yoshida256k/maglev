@@ -4,6 +4,7 @@
 #include <math.h>
 #include <soc/gpio_reg.h>
 #include "pwm3.h"
+#include "console.h"
 
 namespace probe {
 
@@ -170,7 +171,7 @@ bool start(double fHz) {
 void poll() {
   if (!busy || !done) return;
   busy = false;
-  Serial.println(result);
+  out.println(result);
 }
 
 }  // namespace probe

@@ -51,6 +51,7 @@ def main():
         return all(m <= limit(f) + 2e-4 and abs(lim - limit(f)) < 2e-4 for f, m, lim in rows)
 
     # --- パラメータ ---
+    g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
     st("INV RESET")
     st("INV DISABLE")
     state(g, "OFF")

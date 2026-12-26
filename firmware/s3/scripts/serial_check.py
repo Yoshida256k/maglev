@@ -36,7 +36,8 @@ def find_port(mac):
 class Board:
     def __init__(self, name, mac, port, emit):
         self.name, self.mac, self.fixed, self.emit = name, mac, port, emit
-        self.lines, self.stop, self.ser = [], False, None
+        self.lines, self.stop, self.ser, self.paused = [], False, None, False
+        self.lock = threading.Lock()
         self.open()
         self.thread = threading.Thread(target=self.run, daemon=True)
         self.thread.start()
@@ -54,6 +55,10 @@ class Board:
     def run(self):
         buf = b""
         while not self.stop:
+            if self.paused:
+                self.ser.close()
+                time.sleep(0.05)
+                continue
             try:
                 buf += self.ser.read(self.ser.in_waiting or 1)  # 届いた分だけ、待たずに読む
             except (SerialException, OSError):  # 再起動で USB がつなぎ直された
@@ -70,8 +75,18 @@ class Board:
                 self.lines.append(text)
                 self.emit(self.name, text)
 
+    def pause(self, secs):
+        """COM ポートを閉じる（アプリの終了や、USB を抜いたときと同じ）。resume() で開き直す"""
+        self.paused = True
+        time.sleep(secs)
+
+    def resume(self):
+        self.paused = False   # 閉じたポートの読み取りは失敗するので、run() が開き直す
+        time.sleep(1)
+
     def send(self, cmd):
-        self.ser.write((cmd + "\n").encode())
+        with self.lock:   # pyserial は、2 つのスレッドが同時に書くと失敗する
+            self.ser.write((cmd + "\n").encode())
 
     def wait(self, needle, secs, start=0):
         end = time.time() + secs

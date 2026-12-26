@@ -1,6 +1,6 @@
 # 操作アプリ（PWA / PC アプリ）
 
-USB でつないだボードを操作する Web アプリです。PC と Android で共通です。つないだボードによって画面が変わります。
+USB か Bluetooth（地上の ESP32-S3 だけ）でつないだボードを操作する Web アプリです。PC と Android で共通です。つないだボードによって画面が変わります。
 
 | つなぐボード | 画面 |
 |---|---|
@@ -58,6 +58,8 @@ USB でつないだボードを操作する Web アプリです。PC と Android
 | 試験 | 周波数を決めて回す、直流励磁と校正、ホールセンサーの校正、模擬走行 |
 | 設定 | パラメータの変更と保存（`SAVE` しないと、ボードの電源を切ったときに戻る） |
 
+**無線でつなぐ**：「無線で接続」で通信用の S3（`MAGLEV`）を選び、暗証番号を入れます。番号の見方は [firmware/s3 の「通信用」](../firmware/s3/README.md)。合った番号は、そのブラウザに保存されます（`fgen-bt-key`）。Chrome / Edge だけで使え、iPhone・iPad では使えません。通信用の S3 は、地上の S3 と線でつないでおきます。USB でつないだアプリと同時に使うと、動かせるのは先に操作している方だけです（止めるのはどちらからでもできる）。
+
 - コースは直線のレールと円があり、「設定」の `COURSE` で切り替えます（既定は直線）。レールの長さは `L_RAIL_MM` に入れます。**レールの両端にはストッパーを必ず付けること**（[firmware/s3 の「直線のレールでの試験」](../firmware/s3/README.md)）
 - 直線では、端の手前で自分で止まります。ただし「センサーなし」では、台車が本当についてきたかは分からないので、目で確かめます
 - 「走る」「運ぶ」「動かす」は、出力が切れていれば入れてから動かします（つないでから最初の 1 回だけ確認が出る）。「止める」は、減速してから出力を切ります
@@ -74,7 +76,7 @@ USB でつないだボードを操作する Web アプリです。PC と Android
 | ファイル | 役割 |
 |---|---|
 | `app.js` | 入口。接続、受信の振り分け、描画のタイミング、前面パネル |
-| `transport.js` | USB 通信（PC は Web Serial、Android は WebUSB で CDC-ACM を直接制御）。RP2040 は DTR を ON、S3 は DTR・RTS とも OFF（リセットに使われる線なので） |
+| `transport.js` | Bluetooth（Web Bluetooth。非常停止は、送信を待っている分を捨てて先に送る）と、USB 通信（PC は Web Serial、Android は WebUSB で CDC-ACM を直接制御）。RP2040 は DTR を ON、S3 は DTR・RTS とも OFF（リセットに使われる線なので） |
 | `drive.js` | 走行の画面（S3 用）。操作の手順、状態の問い合わせ、設定 |
 | `course.js`、`drivetext.js` | コース図（直線・円）、状態・異常・エラー・パラメータの日本語 |
 | `generators.js` | Gen1（CH1）/ Gen2（CH2）の操作カードと `PWM` / `WAVE` コマンド |
@@ -88,7 +90,7 @@ USB でつないだボードを操作する Web アプリです。PC と Android
 
 ### 直すときの決まり
 - `web/` を変えたら `sw.js` の `VERSION` を上げる。ファイルを足したら `sw.js` の `FILES` にも足す（忘れるとオフラインで起動しない）
-- キャッシュ名の接頭辞 `maglev-fgen-`、localStorage のキー `fgen-ui-v1`（画面設定）・`fgen-inv-v1`（インバータ設定）・`fgen-drive-v1`（走行の画面）、`manifest.webmanifest` の `id` は変えない（利用者の設定が消える・別アプリ扱いになる）
+- キャッシュ名の接頭辞 `maglev-fgen-`、localStorage のキー `fgen-ui-v1`（画面設定）・`fgen-inv-v1`（インバータ設定）・`fgen-drive-v1`（走行の画面）・`fgen-bt-key`（Bluetooth の暗証番号）、`manifest.webmanifest` の `id` は変えない（利用者の設定が消える・別アプリ扱いになる）
 - `sim.js` の `INV` 定数と `calcInverter()` は、`firmware/src/inverter.cpp` と同じ値・計算にする（表示と送信前の確認に使う）
 - 応答の形式（[内部仕様.md](../firmware/内部仕様.md) の「通信」）を変えるときは、ファームウェアとアプリを同時に直す
 
@@ -98,7 +100,8 @@ USB でつないだボードを操作する Web アプリです。PC と Android
 `tools/check_drive.mjs` は、ブラウザで走行の画面を実際に操作し、走行・位置決め・異常・設定・画面の大きさを、直線と円の両方で確かめる（約 1 分。Node.js と Playwright が必要）。
 
 ```
-node tools/check_drive.mjs           # 偽のボードで（機材はいらない）
+node tools/check_drive.mjs           # 偽のボードで（機材はいらない）。無線でつなぐ操作も、偽の Bluetooth で確かめる
+node tools/check_drive.mjs --part bt # Bluetooth の分だけ（数秒）。USB の分だけは --part usb
 node tools/check_drive.mjs --real    # USB につないだ 3 台の S3 で（台車は模擬走行。インバーターは外す。地上は再起動される）
 ```
 

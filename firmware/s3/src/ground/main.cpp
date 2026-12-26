@@ -1,17 +1,26 @@
 // 地上（Waveshare ESP32-S3-Nano）：3 相インバーターの運転と、台車との無線
 //   inverter：INV コマンドと状態機械   motion：速度・位置の制御   radio：無線   params：パラメータ
 //   pwm3：ハードに触る部分   pwm_probe：出力ピンの読み戻し
-//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"・"stats"・"reboot"・"INV ..."
+//   console：表示と命令の出入口（USB と、通信用の S3 への線）
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"・"stats"・"reboot"・"UART"・"INV ..."
+//   線（通信用の S3）からは、"ID" と "INV ..."（TEST を除く）だけを受け付ける
 #include <Arduino.h>
 #include <esp_task_wdt.h>
 #include "../common/board_info.h"
+#include "console.h"
 #include "inverter.h"
 #include "radio.h"
 #include "params.h"
 #include "pwm3.h"
 
 static bool onLine(const char *line) {
+  if (!strcmp(line, "UART")) return console::printStatus(), true;
   return radio::handleLine(line) || inv::handleLine(line) || handleCommonCommand(line);
+}
+
+static void onWire(const char *line) {
+  if (!strcmp(line, "ID")) out.println("OK ID MAGLEV-ground");
+  else if (strncmp(line, "INV TEST", 8)) inv::handleLine(line, true);
 }
 
 void setup() {
@@ -19,6 +28,7 @@ void setup() {
   Serial.setTxBufferSize(4096);  // INV GET の全項目が一度に入る大きさ（標準の 256 では切れる）
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
+  console::begin();
   delay(1500);
   printBoardInfo();
   pwm3::loadLastCrash();
@@ -37,11 +47,13 @@ void setup() {
 void loop() {
   static uint32_t lastReport = 0;
   serviceSerial(onLine);
+  console::poll(onWire);
   radio::poll();
   inv::service();
   if (millis() - lastReport >= 1000) {
     lastReport = millis();
     printHeartbeat();
+    console::alive();
     radio::printSecond();
   }
   delay(1);

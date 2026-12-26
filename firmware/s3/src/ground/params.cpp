@@ -1,6 +1,7 @@
 #include "params.h"
 #include <Arduino.h>
 #include <Preferences.h>
+#include "console.h"
 
 namespace prm {
 
@@ -71,11 +72,11 @@ bool set(const char *name, double value) {
   float v = value;
   const Entry *e = find(name);
   if (!e) {
-    Serial.printf("ERR INV unknown parameter %s\n", name);
+    out.printf("ERR INV unknown parameter %s\n", name);
     return false;
   }
   if (!inRange(*e, v)) {
-    Serial.printf("ERR INV %s out of range %g-%g\n", name, e->lo, e->hi);
+    out.printf("ERR INV %s out of range %g-%g\n", name, e->lo, e->hi);
     return false;
   }
   *e->v = v;
@@ -86,10 +87,10 @@ bool print(const char *name) {
   bool found = false;
   for (auto &e : TABLE) {
     if (name && strcmp(e.name, name)) continue;
-    Serial.printf("PRM %s=%g def=%g min=%g max=%g unit=%s\n", e.name, *e.v, e.def, e.lo, e.hi, e.unit);
+    out.printf("PRM %s=%g def=%g min=%g max=%g unit=%s\n", e.name, *e.v, e.def, e.lo, e.hi, e.unit);
     found = true;
   }
-  if (!found) Serial.printf("ERR INV unknown parameter %s\n", name);
+  if (!found) out.printf("ERR INV unknown parameter %s\n", name);
   return found;
 }
 

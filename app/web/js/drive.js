@@ -20,6 +20,7 @@ export function createDrive(root, api) {
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} };
 
   let dev = {}, devAt = 0, openAt = 0;         // 最後の "OK INV state=..." と、受け取った時刻
+  let noGround = false;                        // Bluetooth で、通信用のボードと地上の線が切れている
   let wrong = "";                              // 地上ではないボードをつないだときの名前
   let H = {}, hAt = 0, hallWait = 0;           // 台車のホールセンサーの値（"CART OK HALL ..."）
   let P = {};                                  // パラメータ: 名前 → { v, def, min, max, unit }
@@ -397,6 +398,11 @@ export function createDrive(root, api) {
       paint();
     } else if (msg.startsWith("CART ")) {
       onCart(msg.slice(5));
+    } else if (msg.startsWith("EVT BRIDGE GROUND")) {
+      const back = noGround;
+      noGround = msg.endsWith("0");
+      if (back && !noGround) { api.send("INV STATUS"); api.send("INV GET"); }   // 線がつながり直した
+      paint();
     } else if (msg.startsWith("EVT INV LINK LOST")) {
       api.toast("アプリの合図が途切れたので、減速して止めました", true);
     } else if (msg.startsWith("EVT INV END")) {
@@ -433,6 +439,8 @@ export function createDrive(root, api) {
     // 上の知らせ: 別のボード > 応答なし > 異常 > スイッチが押されている
     let what = "", how = "";
     if (wrong) [what, how] = [`つないだのは${wrong}です`, "いったん切断し、地上のボード（Waveshare ESP32-S3-Nano）を選び直してください"];
+    else if (noGround) [what, how] = ["通信用のボードと地上のボードがつながっていません", "2 台の間の線と、地上の電源を確かめてください"];
+    else if (stale && api.wireless()) [what, how] = ["地上のボードから返事がありません", "近づいてみてください。動いているときは、物理の非常停止スイッチで止めてください"];
     else if (stale) [what, how] = devAt ? ["地上のボードから返事がありません", "動いているときは、物理の非常停止スイッチで止めてください"]
       : ["地上のボードから返事がありません", "別のボードを選んだか、ファームウェア（firmware/s3 の ground）が入っていません"];
     else if (state === "FAULT") [what, how] = FAULTS[dev.fault] || [`異常で止まりました（${dev.fault}）`, ""];
@@ -526,7 +534,7 @@ export function createDrive(root, api) {
   });
 
   function onConnect() {
-    dev = {}; P = {}; devAt = askedAt = 0; wrong = ""; armed = unsaved = stoppedHidden = false; run = null;
+    dev = {}; P = {}; devAt = askedAt = 0; wrong = ""; noGround = false; armed = unsaved = stoppedHidden = false; run = null;
     openAt = performance.now();
     active = true;
     root.hidden = false;

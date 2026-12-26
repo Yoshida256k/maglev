@@ -8,6 +8,7 @@
 #include <protocol.h>
 #include <sender.h>
 #include "params.h"
+#include "console.h"
 
 namespace radio {
 
@@ -239,7 +240,7 @@ void poll() {
   static proto::Text t;
   while (xQueueReceive(texts, &t, 0)) {
     t.s[sizeof(t.s) - 1] = 0;
-    Serial.printf("CART %s\n", t.s);
+    out.printf("CART %s\n", t.s);
   }
   if (!peerAdded && peerFound) {
     peerAdded = addPeer(peerMac);
