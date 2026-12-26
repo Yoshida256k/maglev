@@ -26,7 +26,7 @@ static const int PINS[3] = {PIN_U, PIN_V, PIN_W};
 // ---- 割り込みと共有 ----
 static volatile bool active = false;     // SD を High にしている
 static volatile bool sine = false;       // 正弦波を計算して出す
-static volatile uint32_t theta = 0, step = 0, sinceKick = 0;
+static volatile uint32_t angle = 0, step = 0, sinceKick = 0;  // step は足すだけなので、負の値もそのまま入る
 static volatile int32_t amp = 0;         // Q15
 static volatile Trip tripped = TRIP_NONE;
 static volatile uint32_t tripAt = 0;
@@ -106,8 +106,8 @@ static bool IRAM_ATTR onCarrier(mcpwm_timer_handle_t, const mcpwm_timer_event_da
     }
   }
   if (sine) {
-    uint32_t th = theta + step;
-    theta = th;
+    uint32_t th = angle + step;
+    angle = th;
     int32_t m = amp;
     mcpwm_comparator_set_compare_value(cmpr[0], toCc((m * sinQ15(th)) >> 15));
     mcpwm_comparator_set_compare_value(cmpr[1], toCc((m * sinQ15(th - PH_120)) >> 15));
@@ -211,7 +211,7 @@ bool startSine() {
   bool ok = false;
   portENTER_CRITICAL(&mux);
   if (active && tripped == TRIP_NONE) {
-    theta = 0;
+    angle = 0;
     amp = 0;
     step = 0;
     for (int i = 0; i < 3; i++) {
@@ -225,15 +225,22 @@ bool startSine() {
   return ok;
 }
 
-void setWave(uint32_t s, int32_t mQ15) {
+void setWave(int32_t s, int32_t mQ15) {
   portENTER_CRITICAL(&mux);
   if (sine) {
-    step = s;
+    step = (uint32_t)s;
     amp = mQ15;
   }
   portEXIT_CRITICAL(&mux);
 }
 
+void setTheta(uint32_t th) {
+  portENTER_CRITICAL(&mux);
+  if (sine) angle = th;
+  portEXIT_CRITICAL(&mux);
+}
+
+uint32_t theta() { return angle; }
 void kick() { sinceKick = 0; }
 Trip trip() { return tripped; }
 void clearTrip() { tripped = TRIP_NONE; }

@@ -1,4 +1,4 @@
-// 地上（Waveshare ESP32-S3-Nano）：無線の片道テストと、3 相 PWM の試験（INV コマンド。inverter_test.cpp）
+// 地上（Waveshare ESP32-S3-Nano）：無線の片道テストと、3 相インバーターの運転（INV コマンド。inverter.cpp）
 //   台車の TELEMETRY（1 kHz）を受け、片道の遅れ・受信の間隔・取りこぼしを集計する
 //   片道の遅れは、10 回/秒の PING で 2 台の時計の差を求めて計算する（行きと帰りの遅れが同じという仮定つき）
 //   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"（集計を 0 に）・"stats"（集計を表示）・"reboot"
@@ -9,7 +9,8 @@
 #include <esp_wifi.h>
 #include <protocol.h>
 #include "../common/board_info.h"
-#include "inverter_test.h"
+#include "inverter.h"
+#include "params.h"
 #include "pwm3.h"
 
 static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
@@ -196,12 +197,14 @@ static void setupRadio() {
 
 void setup() {
   pwm3::safePins();  // 必ず最初：SD = Low、全 IN = Low
+  Serial.setTxBufferSize(4096);  // INV GET の全項目が一度に入る大きさ（標準の 256 では切れる）
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
   delay(1500);
   printBoardInfo();
   pwm3::loadLastCrash();
   pwm3::printLastCrash();
+  prm::load();
   inv::begin();  // setup() はコア 1 で動くので、PWM の割り込みもコア 1。無線はコア 0
   setupRadio();
 

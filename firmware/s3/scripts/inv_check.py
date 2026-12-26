@@ -85,6 +85,7 @@ def main():
         b.send("ch 6")  # 2 台のチャンネルをそろえる（電源を入れ直すと 1 に戻るため）
 
     # --- 状態の移り変わりと、受け付けない指令 ---
+    ask(g, "INV RESET")
     ask(g, "INV DISABLE")
     d = state(g, "OFF")
     check("待機：OFF で SD = Low", d.get("state") == "OFF" and d["sd"] == "0")
@@ -102,7 +103,9 @@ def main():
           and float(d["duty_min"]) > 0.48 and float(d["duty_max"]) < 0.52,
           f"平均 {d['mean']}  範囲 {d['duty_min']}〜{d['duty_max']}")
 
-    # --- 波形 ---
+    # --- 波形（指令した m がそのまま出るよう、電流の制限をゆるめる。最後の再起動で元に戻る） ---
+    for cmd in ("INV SET VDC 5", "INV SET RAMP_F_HZ_PER_S 200", "INV SET RAMP_M_PER_S 2"):
+        check(cmd, "OK" in ask(g, cmd, " INV "))
     ask(g, "INV STATUS")
     for f, m in ((50, 0.1), (111, 0.3), (400, 0.3)):
         ask(g, f"INV RUN {f} {m}")
@@ -157,7 +160,9 @@ def main():
     d = state(g, "FAULT")
     check("非常停止 → FAULT・SD = Low", ok and "sd 1->0" in t and d.get("sd") == "0" and d.get("fault") == "ESTOP", t)
     check("FAULT のままの RUN を拒否", "ERR" in ask(g, "INV RUN 100 0.1", "ERR INV"))
-    ask(g, "INV DISABLE")
+    check("FAULT のままの ENABLE を拒否", "ERR" in ask(g, "INV ENABLE", "ERR INV"))
+    check("DISABLE では FAULT が解けない", kv(ask(g, "INV DISABLE", "OK INV state="))["state"] == "FAULT")
+    check("RESET → OFF", kv(ask(g, "INV RESET", "OK INV state="))["state"] == "OFF")
 
     ok = running()
     g.stop = True

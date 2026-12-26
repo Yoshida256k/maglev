@@ -1,4 +1,4 @@
-// 試験用のインバーター操作（INV コマンド）。RP2040 版の INV のうち、3 相の正弦波だけ
+// 3 相インバーターの運転（INV コマンド）。コマンドの一覧は inverter.cpp の先頭
 #pragma once
 
 namespace inv {

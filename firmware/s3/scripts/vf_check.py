@@ -1,0 +1,143 @@
+"""地上の、パラメータ・V/f 制限・ランプの順序・直流励磁・回る向き・FAULT の解除を確かめる。約 40 秒。
+
+使い方（firmware/s3 で。モニターは閉じておく。ゲートドライバー・インバーターはつながない）:
+    python scripts/vf_check.py             # 地上だけでよい
+"""
+import configparser
+import math
+import sys
+import time
+
+from inv_check import NG, ask, check, kv, state
+from serial_check import INI, Board
+
+SET = dict(VDC=24, R_COIL=0.48, L_COIL=0.38, I_COIL_MAX=2.5, I_INV_MAX=10, N_ON_MAX=3, M_ABS=0.3)
+
+
+def limit(f, p=SET):
+    """要求仕様 3.3 の式。ファームウェアとは別に計算して比べる"""
+    x = 2 * math.pi * abs(f) * p["L_COIL"] * 1e-3
+    i = min(p["I_COIL_MAX"], p["I_INV_MAX"] / p["N_ON_MAX"])
+    return min(p["M_ABS"], i * math.hypot(p["R_COIL"], x) / (p["VDC"] / 2))
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp.read(INI, encoding="utf-8")
+    sec = cp["env:ground"]
+    g = Board("ground", sec.get("custom_mac", ""), sec.get("upload_port"), lambda *_: None)
+    time.sleep(0.5)
+
+    def st(cmd="INV STATUS"):
+        return kv(ask(g, cmd, "OK INV state="))
+
+    def refuse(name, cmd):
+        t = ask(g, cmd, "ERR INV", 1)
+        check(f"拒否：{name}", "ERR" in t, t)
+
+    def watch(until, secs):
+        """STATUS を続けて読み、until を満たすまでの (f, m, mlim) を返す"""
+        out, end = [], time.time() + secs
+        while time.time() < end:
+            d = st()
+            out.append((float(d["f"]), float(d["m"]), float(d["mlim"])))
+            if until(d):
+                return out
+        out.append((math.nan,) * 3)  # 時間切れは不合格にする
+        return out
+
+    def within(rows):
+        return all(m <= limit(f) + 2e-4 and abs(lim - limit(f)) < 2e-4 for f, m, lim in rows)
+
+    # --- パラメータ ---
+    st("INV RESET")
+    st("INV DISABLE")
+    state(g, "OFF")
+    check("既定値に戻す", "OK" in ask(g, "INV DEFAULTS", "INV DEFAULTS"))
+    n = len(g.lines)
+    ask(g, "INV GET", "OK INV GET")
+    got = {t.split()[1].split("=")[0]: float(t.split("=")[1].split()[0]) for t in g.lines[n:] if t.startswith("PRM ")}
+    check("GET：全項目が切れずに届き、既定値が仕様どおり", all(got.get(k) == v for k, v in SET.items()) and len(got) >= 9, str(got))
+    refuse("範囲の外の値", "INV SET VDC 31")
+    refuse("数でない値", "INV SET VDC nan")
+    refuse("振幅の上限を 0.3 より上げる", "INV SET M_ABS 0.8")
+    refuse("ない名前", "INV SET NOPE 1")
+    check("拒否した後も値は変わらない", "VDC=24 " in ask(g, "INV GET VDC", "PRM"))
+    ask(g, "INV SET VDC 12", "OK INV SET")
+    check("SET → GET", "VDC=12 " in ask(g, "INV GET VDC", "PRM"))
+    ask(g, "INV SET VDC 24", "OK INV SET")
+
+    # --- V/f 制限とランプの順序 ---
+    st("INV ENABLE")
+    state(g, "IDLE")
+    refuse("運転の準備中（有効化中）の SAVE", "INV SAVE")
+    st("INV RUN 200 0.3 100")
+    refuse("運転中の SET", "INV SET VDC 12")
+    refuse("運転中の DIR", "INV DIR REV")
+    up = watch(lambda d: d["f"] == "200.000" and abs(float(d["m"]) - limit(200)) < 2e-4, 6)
+    check("加速：ずっと m ≤ m_limit(f)、最後は上限ちょうど", within(up) and len(up) > 20,
+          f"{len(up)} 点、200 Hz で m {up[-1][1]:.4f}（計算 {limit(200):.4f}）")
+    check("加速中も m が出ている（0 のまま f だけ上がらない）", any(20 < f < 100 and m > 0.03 for f, m, _ in up))
+    st("INV RUN 5 0.3 400")
+    dn = watch(lambda d: d["f"] == "5.000", 6)
+    check("減速：m を先に下げ、ずっと m ≤ m_limit(f)", within(dn) and len(dn) > 5,
+          f"{len(dn)} 点、5 Hz で m {dn[-1][1]:.4f}（計算 {limit(5):.4f}）")
+    st("INV STOP")
+    state(g, "IDLE")
+
+    # --- 直流励磁 ---
+    refuse("DC の m = 0.31", "INV DC 0 0.31")
+    for deg in (90, 210):
+        st(f"INV DC {deg} 0.08 3")
+        time.sleep(1.6)  # 120° 動くのに 1.33 秒
+        s = st()
+        d = kv(ask(g, "INV PROBE", "INV PROBE"))
+        want = [0.5 + 0.04 * math.sin(math.radians(deg + o)) for o in (0, -120, 120)]
+        got = [float(x) for x in d["mean"].split(",")]
+        check(f"直流励磁 {deg}°：電気角と 3 相の duty", s["state"] == "DC" and abs(float(s["theta"]) - deg) < 0.2
+              and all(abs(a - b) < 0.002 for a, b in zip(want, got)), f"θ {s['theta']}、duty {d['mean']}")
+    st("INV DC 210 0.3 1")
+    time.sleep(0.3)
+    d = st()
+    check("直流励磁も 0 Hz の上限で止まる", abs(float(d["m"]) - limit(0)) < 2e-4, f"m {d['m']}（計算 {limit(0):.4f}）")
+    check("時間がたつと自動で止まる", state(g, "IDLE", 3)["state"] == "IDLE"
+          and any("DC TIMEOUT" in t for t in g.lines))
+
+    # --- 回る向き ---
+    for way, sign in (("REV", -1), ("FWD", 1)):
+        st(f"INV DIR {way}")
+        check(f"DIR {way}", st()["dir"] == way)
+        st("INV RUN 100 0.1 1000")
+        watch(lambda d: d["f"] == "100.000" and float(d["m"]) > 0.099, 3)
+        d = kv(ask(g, "INV PROBE", "INV PROBE"))
+        check(f"{way}：回る向きと 3 相の順番", abs(float(d["f"]) - sign * 100) < 0.5 and abs(float(d["phV"]) + 120) < 1.5
+              and abs(float(d["phW"]) - 120) < 1.5, f"f {d['f']}  V {d['phV']}  W {d['phW']}")
+        st("INV STOP")
+        state(g, "IDLE")
+
+    # --- ESTOP コマンドと RESET ---
+    st("INV RUN 100 0.1 1000")
+    d = st("INV ESTOP")
+    check("ESTOP → FAULT・SD = Low", d["state"] == "FAULT" and d["sd"] == "0" and d["fault"] == "CMD")
+    refuse("FAULT のままの ENABLE", "INV ENABLE")
+    check("RESET → OFF", st("INV RESET")["state"] == "OFF")
+
+    # --- 保存：書いて、再起動しても残り、既定値に戻せる ---
+    ask(g, "INV SET R_COIL 0.5", "OK INV SET")
+    check("SAVE", "OK" in ask(g, "INV SAVE", "INV SAVE"))
+    g.send("reboot")
+    time.sleep(4)
+    check("再起動しても残る", "R_COIL=0.5 " in ask(g, "INV GET R_COIL", "PRM", 6))
+    ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    check("既定値を保存し直す", "OK" in ask(g, "INV SAVE", "INV SAVE"))
+
+    g.stop = True
+    g.thread.join(1)
+    g.ser.close()
+    print("\n合格" if not NG else f"\n不合格: {len(NG)} 件：" + "、".join(NG))
+    sys.exit(1 if NG else 0)
+
+
+if __name__ == "__main__":
+    main()

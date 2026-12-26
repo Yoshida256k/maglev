@@ -33,7 +33,9 @@ bool begin();          // PWM と割り込みを用意する（出力は止め�
 bool enableLow();      // 全 IN = Low のまま SD = High（ブートストラップの充電）。非常停止中なら false
 bool startSine();      // 固定を外して正弦波を出し始める（m = 0 なら全脚 50 %）
 void hardStop();       // 即時停止：SD = Low が先、その後 IN = Low。割り込みからも呼べる
-void setWave(uint32_t step, int32_t mQ15);  // 1 キャリアごとの電気角の増分（2^32 = 360°）と振幅
+void setWave(int32_t step, int32_t mQ15);  // 1 キャリアごとの電気角の増分（2^32 = 360°）と振幅。負の増分は逆回り
+void setTheta(uint32_t th);                 // 電気角を直接決める（U 相 = m sin θ）
+uint32_t theta();
 void kick();           // loop() から呼び続ける。100 ms 途切れると割り込みが止める
 
 Trip trip();           // 割り込みが止めた理由。clearTrip() まで保持

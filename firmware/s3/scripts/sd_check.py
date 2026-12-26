@@ -122,6 +122,7 @@ class Rig:
         return d["state"]
 
     def run_on(self):
+        ask(self.g, "INV RESET", "OK INV state=")
         ask(self.g, "INV DISABLE", "OK INV state=")
         self.state("OFF")
         ask(self.g, "INV ENABLE", "OK INV state=")
@@ -171,6 +172,7 @@ def run(r, manual):
     if not check("見張り役が動いている", r.watch()["level"] != "nan"):
         print("   → pio run -e watch -t upload で、台車のボードを見張り役にする")
         return
+    ask(r.g, "INV RESET", "OK INV state=")
     ask(r.g, "INV DISABLE", "OK INV state=")
     r.state("OFF")
     r.watch("RESET")

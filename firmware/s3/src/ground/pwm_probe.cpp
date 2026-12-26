@@ -67,7 +67,7 @@ struct Fit {
 
 // duty = a + b sin(ωt) + c cos(ωt) の最小二乗。パルスが所々抜けていてもよい
 static Fit fit(const Pulse *p, int from, int to, double f) {
-  if (f <= 0) {  // 正弦波を出していないとき
+  if (f == 0) {  // 正弦波を出していないとき。負の f は逆回り
     double sum = 0;
     for (int k = from; k < to; k++) sum += p[k].width / PERIOD;
     return {sum / (to - from), 0, 0};
@@ -135,7 +135,7 @@ static void analyze() {
   // 周波数：前半と後半の位相のずれから
   int h = cnt[0] / 2;
   double f = 0;
-  if (freq > 0) {
+  if (freq != 0) {
     double span = (buf[0][cnt[0] - 1].center - buf[0][0].center) / 2.0 / CPU_HZ;
     f = freq + wrap180(fit(buf[0], h, cnt[0], freq).ph - fit(buf[0], 0, h, freq).ph) / 360 / span;
   }
