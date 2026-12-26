@@ -2,6 +2,7 @@
 //
 //   node tools/check_drive.mjs                    偽のボードで確かめる（機材はいらない）
 //   node tools/check_drive.mjs --real             USB につないだ本物の S3 で確かめる（地上と台車。台車は模擬走行）
+//   --part usb | --part bt                        偽のボードで、USB の分／Bluetooth の分だけ（2 つ同時に動かせる）
 //   --shots <フォルダ>                            画面の画像を残す
 //
 // --real は firmware/s3/ports.local.ini の MAC からポートを探す。モニターは閉じ、インバーターは外しておくこと。
@@ -18,6 +19,7 @@ const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REAL = process.argv.includes("--real");
 const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : "";
+const PART = process.argv.includes("--part") ? process.argv[process.argv.indexOf("--part") + 1] : "";
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let ng = 0;
 const check = (name, ok, more = "") => { if (!ok) ng++; console.log(`${ok ? "OK" : "NG"}  ${name}${more !== "" ? `  (${more})` : ""}`); };
@@ -214,6 +216,36 @@ function fakeSerial() {
   Object.defineProperty(navigator, "serial", { configurable: true, value: { requestPort: async () => port(window.__pick) } });
 }
 
+// 偽の Web Bluetooth。通信用の S3（src/bridge）のまね：暗証番号が合ったら、地上のボードと中継する
+function fakeBluetooth() {
+  const bt = (window.__bt = { key: "246810", authed: false, open: false, stall: false, log: [] });
+  let sink = null, dev = null, buf = "";
+  class Tx extends EventTarget { async startNotifications() { sink = this; } }
+  const emit = (t) => {
+    const v = new TextEncoder().encode(t);
+    for (let i = 0; i < v.length; i += 244) { sink.value = new DataView(v.slice(i, i + 244).buffer); sink.dispatchEvent(new Event("characteristicvaluechanged")); }
+  };
+  bt.push = (t) => { if (bt.open && bt.authed) emit(t); };
+  bt.drop = () => { if (!bt.open) return; bt.open = false; const was = bt.authed; bt.authed = false; if (was) window.__write("ground", "INV DISABLE\n"); dev.dispatchEvent(new Event("gattserverdisconnected")); };
+  const line = (l) => {
+    if (!l) return;
+    if (!bt.authed) {
+      if (l === `KEY ${bt.key}`) { bt.authed = true; emit("OK KEY\nEVT BRIDGE GROUND 1\n"); } else { emit("ERR KEY wrong\n"); const n = bt.n; setTimeout(() => n === bt.n && bt.drop(), 50); }
+    } else if (l === "BYE") { bt.log.push(l); bt.drop(); } else window.__write("ground", l + "\n");
+  };
+  const rx = { async writeValueWithoutResponse(u8) {
+    if (!bt.open) throw new DOMException("GATT Server is disconnected", "NetworkError");
+    while (bt.stall) await new Promise((r) => setTimeout(r, 20));
+    await new Promise((r) => setTimeout(r, 5));
+    buf += new TextDecoder().decode(u8);
+    for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); line(l); }
+  } };
+  const tx = new Tx();
+  dev = new EventTarget();
+  dev.gatt = { async connect() { bt.open = true; bt.n = (bt.n || 0) + 1; buf = ""; return { getPrimaryService: async () => ({ getCharacteristic: async (u) => (u.startsWith("d7172213") ? rx : tx) }) }; }, disconnect: () => bt.drop() };
+  Object.defineProperty(navigator, "bluetooth", { configurable: true, value: { requestDevice: async () => dev } });
+}
+
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png", ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 const web = path.join(ROOT, "app/web");
 const srv = createServer(async (req, res) => {
@@ -228,11 +260,13 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const tx = [], errors = [], dialogs = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
-page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
+const answers = [];   // prompt() への答え
+page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(d.type() === "prompt" ? answers.shift() ?? "" : undefined); });
 await page.exposeFunction("__write", (role, text) => { if (role === "ground") tx.push(...text.split("\n").filter((l) => l && l !== "INV STATUS" && l !== "INV BEAT")); boards[role].write(text); });
 let cartLine = "";
-for (const [role, b] of Object.entries(boards)) b.onData = (t) => { if (role === "cart") cartLine = t; page.evaluate(([r, x]) => window.__push?.(r, x), [role, t]).catch(() => {}); };
+for (const [role, b] of Object.entries(boards)) b.onData = (t) => { if (role === "cart") cartLine = t; page.evaluate(([r, x]) => { if (r === "ground") window.__bt?.push(x); window.__push?.(r, x); }, [role, t]).catch(() => {}); };
 await page.addInitScript(fakeSerial);
+if (!REAL) await page.addInitScript(fakeBluetooth);
 await page.goto(`http://localhost:${srv.address().port}/`);
 
 const text = (s) => page.locator(s).first().textContent();
@@ -245,6 +279,8 @@ const fill = async (s, v) => { await page.locator(s).fill(String(v)); await page
 const cart = (s) => boards.cart.write(s + "\n");
 const connect = (role) => page.evaluate((r) => { window.__pick = r; document.querySelector("#connect").click(); }, role);
 const OFF = "停止（出力なし）";
+const nParam = [...(await readFile(path.join(ROOT, "firmware/s3/src/ground/params.h"), "utf8")).matchAll(/^\s+X\(\w+,/gm)].length;
+const move = async (mm, trips = 0, kmh = 2) => { await fill('[data-k="mTarget"]', mm); await fill('[data-k="mSpeed"]', kmh); await fill('[data-k="trips"]', trips); await click(".d-mv"); };
 const shot = async (name) => { if (SHOTS) { await mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
 if (REAL) {   // 前の試験で残った設定・置いた位置を消すため、地上を再起動してから始める
@@ -253,12 +289,12 @@ if (REAL) {   // 前の試験で残った設定・置いた位置を消すため
   boards.ground.write("\nINV DEFAULTS\n"); await sleep(300);
 }
 
+if (PART !== "bt") {
 // 1. 接続
 await connect("ground");
 check("つなぐと走行の画面になる", await isState(OFF) && !(await page.locator(".inst").isVisible()));
 check("信号線: RTS を先に、別々に下げる（S3 をリセットしない）", (await page.evaluate(() => window.__signals.join())) === '{"requestToSend":false},{"dataTerminalReady":false}');
 await until(async () => (await page.locator(".d-param").count()) > 0);
-const nParam = [...(await readFile(path.join(ROOT, "firmware/s3/src/ground/params.h"), "utf8")).matchAll(/^\s+X\(\w+,/gm)].length;
 check("設定に全部のパラメータが出る", (await page.locator(".d-param").count()) === nParam, `${await page.locator(".d-param").count()} / ${nParam}`);
 check("説明のないパラメータがない", !(await text(".d-params")).includes("その他"));
 
@@ -280,7 +316,6 @@ await fill(".d-here", 260);
 await click(".d-test summary");
 await click(".d-simon");
 check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 260), `${await text(".d-radio")} ${await text(".d-x")}`);
-const move = async (mm, trips = 0, kmh = 2) => { await fill('[data-k="mTarget"]', mm); await fill('[data-k="mSpeed"]', kmh); await fill('[data-k="trips"]', trips); await click(".d-mv"); };
 await move(590);
 check("動かせる範囲の外は断る", await toast(/目標は 255〜532 mm/), await text("#toast"));
 await move(420);
@@ -474,6 +509,40 @@ if (!REAL) {   // 合図を知らない、古い地上のプログラム
 }
 await connect("bridge");
 check("通信用のボードにつなぐと知らせる", await until(async () => /通信用のボード/.test(await text(".d-what"))) && await page.locator(".d-go").isDisabled());
+await click("#connect");
+}
+if (!REAL && PART !== "usb") {   // 15. Bluetooth（通信用のボードを通す）
+  await until(() => page.locator(".inst").isVisible());
+  const bt = (f) => page.evaluate(f);
+  answers.push("111111", "246810"); dialogs.length = 0;
+  await click("#bt");
+  check("暗証番号を間違えると聞き直し、合えば走行の画面になる", await isState(OFF) && dialogs.length === 2 && /違います/.test(dialogs[1]), dialogs.length);
+  check("設定の一覧も届く", await until(async () => (await page.locator(".d-param").count()) === nParam));
+  await page.setViewportSize({ width: 412, height: 915 });
+  await shot("Bluetooth_Pixel縦_412x915");
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await fill(".d-here", 260); await click(".d-set-here");
+  await click('.d-mode [data-v="open"]');
+  await move(420, 3, 0.5);
+  check("Bluetooth で動かせる", await isState("センサーなしで移動中"));
+  await bt(() => { window.__bt.stall = true; });
+  await sleep(900);
+  boards.ground.write("INV STATUS\n");
+  await bt(() => { window.__bt.stall = false; });
+  check("電波がつかえて合図が途切れると、地上が止める", await toast(/合図が途切れた/, 2000) && await isState(OFF));
+  await move(420, 3, 0.5); await isState("センサーなしで移動中");
+  await bt(() => window.__bt.drop());
+  check("Bluetooth が切れると、元の画面に戻って知らせる", await toast(/Bluetooth が切れました/) && await page.locator(".inst").isVisible());
+  dialogs.length = 0;
+  await click("#bt");
+  check("つなぎ直すときは暗証番号を聞かず、動き出してもいない", await isState(OFF) && !dialogs.length);
+  await bt(() => { window.__bt.push("EVT BRIDGE GROUND 0\n"); });
+  check("地上との線が切れると知らせる", await until(async () => /つながっていません/.test(await text(".d-what"))), await text(".d-what"));
+  await bt(() => { window.__bt.push("EVT BRIDGE GROUND 1\n"); });
+  check("線が戻ると消える", await until(async () => !(await page.locator(".d-alert").isVisible())));
+  await click("#connect");
+  check("切断すると、終わりの合図を送る", await until(async () => (await bt(() => window.__bt.log.join())) === "BYE"));
+}
 check("アプリのエラーがない", !errors.length, errors.join(" | "));
 
 if (REAL) { cart("SIM 0"); boards.ground.write("\nINV DISABLE\nreboot\n"); await sleep(300); }   // 変えたパラメータは保存していないので、再起動で戻る

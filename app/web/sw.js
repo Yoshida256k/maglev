@@ -1,7 +1,7 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
 // 同じ github.io ドメインの他アプリとキャッシュを共有するため、名前に接頭辞を付けて自分の分だけ消す
 const PREFIX = "maglev-fgen-";
-const VERSION = PREFIX + "v16";
+const VERSION = PREFIX + "v17";
 const FILES = [
   "./", "index.html", "style.css", "manifest.webmanifest",
   "js/app.js", "js/audio.js", "js/capture.js", "js/course.js", "js/drive.js", "js/drivetext.js", "js/generators.js", "js/inverter.js", "js/measure.js", "js/menudefs.js", "js/menus.js",

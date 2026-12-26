@@ -1,7 +1,7 @@
 // アプリの入口: 接続・受信の振り分け・描画のタイミング・前面パネル。
 // ESP32-S3（firmware/s3/）をつないだときは、オシロの画面の代わりに走行の画面 (drive.js) を出す。
 // 部品は generators.js (Gen1/2)、inverter.js、capture.js (計算)、scope.js / readouts.js (表示)、menudefs.js (メニュー)
-import { connect, availableMethods, isAndroid } from "./transport.js";
+import { connect, connectBle, availableMethods, isAndroid } from "./transport.js";
 import { calcPwm, calcWave } from "./sim.js";
 import { $, $$, kv } from "./util.js";
 import { S, SC, save } from "./state.js";
@@ -65,20 +65,44 @@ method.addEventListener("change", () => { S.method = method.value; save(); });
 {
   const av = availableMethods();
   $("#support").textContent =
-    `対応: Web Serial ${av.serial ? "○" : "×"} / WebUSB ${av.usb ? "○" : "×"}${isAndroid ? " (Android)" : ""}`;
+    `対応: Web Serial ${av.serial ? "○" : "×"} / WebUSB ${av.usb ? "○" : "×"} / Bluetooth ${av.ble ? "○" : "×"}${isAndroid ? " (Android)" : ""}`;
 }
 
-$("#connect").addEventListener("click", async () => {
-  if (link) return disconnect();
+// 通信用の S3 の暗証番号。合ったものを覚えておく
+const BT_KEY = "fgen-bt-key";
+let btKey = "";
+function askKey(wrong) {
+  if (!wrong) { try { btKey = localStorage.getItem(BT_KEY) || ""; } catch {} if (btKey) return btKey; }
+  btKey = (prompt(`${wrong ? "暗証番号が違います。\n" : ""}通信用のボードの暗証番号（6 桁）を入れてください。\n番号は、ボードを PC に USB でつないで KEY と送ると分かります`, "") || "").trim();
+  return btKey;
+}
+
+$("#bt").hidden = !availableMethods().ble;
+$("#bt").addEventListener("click", () => open(async () => {
+  const l = await connectBle(askKey);
+  try { localStorage.setItem(BT_KEY, btKey); } catch {}
+  return l;
+}));
+$("#connect").addEventListener("click", () => (link ? disconnect() : open(() => connect(S.method))));
+
+let opening = false;
+async function open(make) {
+  if (link || opening) return;
+  opening = true;
+  $("#bt").disabled = $("#connect").disabled = true;
   try {
-    link = await connect(S.method);
+    link = await make();
   } catch (e) {
     link = null;
     if (e && e.name === "NotFoundError") return;          // 選択キャンセル
     toast(`接続できません: ${e.message || e}`, true);
     log(String(e), "er");
     return;
+  } finally {
+    opening = false;
+    $("#bt").disabled = $("#connect").disabled = false;
   }
+  $("#bt").hidden = true;
   link.onLine = handleLine;
   link.onClose = (e) => {
     log(`切断: ${e && e.message ? e.message : e}`, "er");
@@ -96,7 +120,7 @@ $("#connect").addEventListener("click", async () => {
   send("ID");
   send("STATUS");
   redraw();
-});
+}
 
 // S3: オシロの画面を隠して、走行の画面に替える。通信ログは共用
 function showDrive() {
@@ -104,9 +128,9 @@ function showDrive() {
     const root = document.createElement("main");
     root.className = "drive";
     $(".inst").after(root);
-    drive = createDrive(root, { send, connected: () => !!link, toast });
+    drive = createDrive(root, { send, connected: () => !!link, wireless: () => link?.kind === "Bluetooth", toast });
   }
-  setStatus(true, `地上の S3 (${link.kind})`);
+  setStatus(true, link.kind === "Bluetooth" ? "Bluetooth" : `地上の S3 (${link.kind})`);
   $(".inst").hidden = true;
   $(".brand").innerHTML = "浮いてるミニ四駆<small>運転</small>";
   drive.logHost.append($("#log"));
@@ -114,19 +138,20 @@ function showDrive() {
 }
 
 const brand = $(".brand").innerHTML;
-function hideDrive(lost) {
+function hideDrive(lost, l) {
   if (!drive?.active) return;
   drive.onDisconnect();
   $('[data-panel="util"]').append($("#log"));
   $(".inst").hidden = false;
   $(".brand").innerHTML = brand;
-  if (lost) toast("地上のボードとの USB が切れました。ボードは出力を止めます", true);
+  if (lost) toast(l?.kind === "Bluetooth" ? "Bluetooth が切れました。地上のボードは、台車を止めて出力を切ります" : "地上のボードとの USB が切れました。ボードは出力を止めます", true);
 }
 
 async function disconnect(closeLink = true) {
   const l = link;
   link = null;
-  hideDrive(!closeLink);
+  hideDrive(!closeLink, l);
+  $("#bt").hidden = !availableMethods().ble;
   if (l && closeLink) await l.close();
   gens.onDisconnect();
   setStatus(false);
