@@ -1,0 +1,10 @@
+; ports.local.ini の見本。コピーして ports.local.ini にし、各台の MAC を書く（Git には入れない）。
+; MAC は USB のシリアル番号と同じ。デバイスマネージャーの「USB Composite Device」の
+; デバイスインスタンスパス（USB\VID_303A&PID_1001\<MAC>）か、esptool の flash-id で分かる。
+; COM 番号を直接決めたいときは upload_port / monitor_port を書く（MAC より優先）。
+
+[env:ground]
+custom_mac = 28:37:2F:88:C1:78
+
+[env:cart]
+custom_mac = D0:CF:13:08:FF:0C
