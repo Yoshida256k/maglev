@@ -7,7 +7,7 @@
 
 使い方（firmware/s3 で。モニターは閉じておく）:
     pio run -e watch -t upload          # 見張り役のプログラムを書き込む
-    python scripts/sd_check.py          # --no-manual で、手で行う 2 項目を飛ばす
+    python scripts/sd_check.py          # --no-manual で手で行う 2 項目を飛ばす。--manual-only でその 2 項目だけ
     pio run -e cart -t upload           # 終わったら、元のプログラムに戻す（通信用のボードを使ったなら -e bridge）
 
 見張り役に台車と別のボードを使うときは、ports.local.ini に [env:watch] の custom_mac を書く。
@@ -28,6 +28,7 @@ from serial_check import INI, Board, find_port
 HERE = os.path.dirname(os.path.abspath(__file__))
 LOW_MV = 800    # IR2302 が確実に Low とみなす上限（データシートの 0.8 V）
 HIGH_MV = 2500  # IR2302 が確実に High とみなす下限
+WAIT_HAND = 600  # 手で行うのを待つ時間 [秒]
 NG, SKIP = [], []
 
 
@@ -149,6 +150,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-manual", action="store_true", help="手で行う項目（RESET ボタン・USB の抜き差し）を飛ばす")
+    ap.add_argument("--manual-only", nargs="?", const="all", choices=["all", "usb"], help="手で行う項目だけを確かめる。usb なら、USB の抜き差しだけ")
     ap.add_argument("--log", help="受け取った行を書き出すファイル")
     a = ap.parse_args()
     cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
@@ -157,7 +159,14 @@ def main():
         r = Rig(cp["env:ground"], cp["env:watch" if cp.has_section("env:watch") else "env:cart"], open(a.log, "w", encoding="utf-8") if a.log else None)
     except SerialException as e:
         sys.exit(f"{e}。2 台とも USB でつながっているか、モニターが閉じているかを確かめる")
-    run(r, not a.no_manual)
+    if a.manual_only:
+        if wiring(r):
+            by_hand(r, a.manual_only == "all")
+            if a.manual_only == "usb":
+                SKIP.append("RESET ボタン")
+        SKIP.append("自動の項目")
+    else:
+        run(r, not a.no_manual)
     for b in (r.g, r.w):
         if b:
             b.stop = True
@@ -169,11 +178,11 @@ def main():
     sys.exit(1 if NG else 0)
 
 
-def run(r, manual):
+def wiring(r):
     # --- 配線：上がったときに気づけることを先に確かめる（ここが通らないと、後の「Low のまま」に意味がない） ---
     if not check("見張り役が動いている", r.watch()["level"] != "nan"):
         print("   → pio run -e watch -t upload で、見張り役のプログラムを書き込む")
-        return
+        return False
     ask(r.g, "INV RESET", "OK INV state=")
     ask(r.g, "INV DISABLE", "OK INV state=")
     r.state("OFF")
@@ -189,6 +198,11 @@ def run(r, manual):
     ok &= check("配線：無効化すると Low に戻る", d["level"] == "0" and num(d, "mv") < LOW_MV, f"{d['mv']} mV")
     if not ok:
         print("   → D5 と GPIO4、GND どうしの線を確かめる。ここが通るまで先へ進まない")
+    return ok
+
+
+def run(r, manual):
+    if not wiring(r):
         return
 
     # --- 止める仕組み：High から Low に落ち、その後上がらない ---
@@ -245,29 +259,55 @@ def run(r, manual):
     r.esptool("no-reset", "hard-reset")
     time.sleep(3)
 
-    # --- 手で行うもの ---
-    if not manual:
-        SKIP.extend(["RESET ボタン", "電源投入（USB の抜き差し）"])
+    if manual:
+        by_hand(r)
     else:
-        r.watch("RESET")
-        input("\n地上の RESET ボタンを 3 回押して（1 秒ずつ空ける）、Enter を押す > ")
-        time.sleep(3)
+        SKIP.extend(["RESET ボタン", "電源投入（USB の抜き差し）"])
+    check("最後に、地上のプログラムが動いている", (r.g or r.open_ground()) and r.state("OFF") == "OFF")
+
+
+def reset_button(r):
+    r.watch("RESET")
+    print("\n地上の RESET ボタンを、5 秒ずつ空けて 3 回押す", flush=True)
+    n, count, last, end = len(r.g.lines), 0, None, time.time() + WAIT_HAND
+    while time.time() < end and count < 3:
+        for t in r.g.lines[n:]:
+            if m := re.search(r"alive t=(\d+)s", t):
+                if last is not None and int(m[1]) < last:   # 起動からの時間が戻った = 再起動した
+                    count += 1
+                    print(f"  {count} 回目を確認", flush=True)
+                last = int(m[1])
+        n = len(r.g.lines)
+        time.sleep(0.1)
+    if check("RESET ボタンを 3 回確認できた", count == 3, f"{count} 回"):
         stayed_low("RESET ボタン", r.watch())
-        for i in range(3):
-            r.watch("RESET")
-            print(f"\n地上の USB を抜いて、3 秒待って挿す（{i + 1} / 3 回目。60 秒以内）", flush=True)
-            end = time.time() + 60
+
+
+def by_hand(r, button=True):
+    """手で行うもの。押した・抜いたことは、地上の表示とポートから自分で見分ける"""
+    if r.g or r.open_ground():
+        r.state("OFF")
+    if button:
+        reset_button(r)
+    r.close_ground()
+    for i in range(3):
+        r.watch("RESET")
+        print(f"\n地上の USB を抜いて、3 秒待って挿す（{i + 1} / 3 回目）", flush=True)
+        end, off = time.time() + WAIT_HAND, 0
+        while time.time() < end and off < 1:   # 1 秒より短いのは、接触が揺れただけ。見張ったまま、待ち続ける
             while time.time() < end and r.port():
-                time.sleep(0.2)
-            gone = not r.port()
+                time.sleep(0.1)
+            gone = time.time()
             while time.time() < end and not r.port():
-                time.sleep(0.2)
-            if not check("USB の抜き差しを確認できた", gone and bool(r.port())):
-                break
-            time.sleep(4)
-            if not stayed_low(f"電源投入 {i + 1} 回目", r.watch()):
-                break
-    check("最後に、地上のプログラムが動いている", r.open_ground() and r.state("OFF") == "OFF")
+                time.sleep(0.1)
+            off = time.time() - gone
+        if not check("USB の抜き差しを確認できた", off >= 1 and bool(r.port()), f"{off:.1f} 秒間"):
+            break
+        time.sleep(4)
+        if not stayed_low(f"電源投入 {i + 1} 回目", r.watch()):
+            break
+    if not r.g:
+        check("手で行う項目の後も、地上のプログラムが動いている", (r.g or r.open_ground()) and r.state("OFF") == "OFF")
 
 
 if __name__ == "__main__":
