@@ -55,7 +55,7 @@ class Board:
         buf = b""
         while not self.stop:
             try:
-                buf += self.ser.read(256)
+                buf += self.ser.read(self.ser.in_waiting or 1)  # 届いた分だけ、待たずに読む
             except (SerialException, OSError):  # 再起動で USB がつなぎ直された
                 try:
                     self.ser.close()

@@ -26,7 +26,8 @@ static const int PINS[3] = {PIN_U, PIN_V, PIN_W};
 // ---- 割り込みと共有 ----
 static volatile bool active = false;     // SD を High にしている
 static volatile bool sine = false;       // 正弦波を計算して出す
-static volatile uint32_t theta = 0, step = 0, sinceKick = 0;
+static volatile uint32_t angle = 0, step = 0;  // step は足すだけなので、負の値もそのまま入る
+static volatile uint32_t sinceKick[BEATS] = {0, 0};
 static volatile int32_t amp = 0;         // Q15
 static volatile Trip tripped = TRIP_NONE;
 static volatile uint32_t tripAt = 0;
@@ -71,6 +72,12 @@ static void IRAM_ATTR estopIsr() {
   tripStop(TRIP_ESTOP);
 }
 
+static void IRAM_ATTR ocIsr() {
+  sdLow();
+  tripAt = esp_cpu_get_cycle_count();
+  tripStop(TRIP_OC);
+}
+
 static void IRAM_ATTR onPanic(arduino_panic_info_t *, void *) {
   sdLow();
   esp_rom_delay_us(1);
@@ -98,16 +105,18 @@ static bool IRAM_ATTR onCarrier(mcpwm_timer_handle_t, const mcpwm_timer_event_da
   stHaveLast = true;
 
   if (active) {
-    uint32_t n = sinceKick + 1;
-    sinceKick = n;
-    if (n > LOOP_TIMEOUT) {
-      tripStop(TRIP_LOOP);
-      noteCrash(CRASH_LOOP);
+    for (int i = 0; i < BEATS; i++) {
+      uint32_t n = sinceKick[i] + 1;
+      sinceKick[i] = n;
+      if (n > LOOP_TIMEOUT) {
+        tripStop(TRIP_LOOP);
+        noteCrash(CRASH_LOOP);
+      }
     }
   }
   if (sine) {
-    uint32_t th = theta + step;
-    theta = th;
+    uint32_t th = angle + step;
+    angle = th;
     int32_t m = amp;
     mcpwm_comparator_set_compare_value(cmpr[0], toCc((m * sinQ15(th)) >> 15));
     mcpwm_comparator_set_compare_value(cmpr[1], toCc((m * sinQ15(th - PH_120)) >> 15));
@@ -134,6 +143,7 @@ void safePins() {
     gpio_config(&c);
   }
   pinMode(PIN_ESTOP, INPUT_PULLUP);
+  pinMode(PIN_OC, INPUT_PULLUP);
 }
 
 #define TRY(x)                                                              \
@@ -186,6 +196,7 @@ bool begin() {
   TRY(mcpwm_timer_start_stop(timer, MCPWM_TIMER_START_NO_STOP));
 
   attachInterrupt(PIN_ESTOP, estopIsr, FALLING);
+  attachInterrupt(PIN_OC, ocIsr, FALLING);
   // 異常終了・再起動でも、まず SD を Low にする
   set_arduino_panic_handler(onPanic, nullptr);
   esp_register_shutdown_handler(hardStop);
@@ -196,9 +207,9 @@ bool begin() {
 bool enableLow() {
   bool ok = false;
   portENTER_CRITICAL(&mux);  // 確認と SD = High の間に非常停止の割り込みが入らないように
-  if (gen[2] && tripped == TRIP_NONE && !estopPressed()) {
+  if (gen[2] && tripped == TRIP_NONE && !estopPressed() && !ocActive()) {
     sine = false;
-    sinceKick = 0;
+    for (auto &n : sinceKick) n = 0;
     active = true;
     REG_WRITE(GPIO_OUT_W1TS_REG, 1u << PIN_SD);
     ok = true;
@@ -211,7 +222,7 @@ bool startSine() {
   bool ok = false;
   portENTER_CRITICAL(&mux);
   if (active && tripped == TRIP_NONE) {
-    theta = 0;
+    angle = 0;
     amp = 0;
     step = 0;
     for (int i = 0; i < 3; i++) {
@@ -225,20 +236,44 @@ bool startSine() {
   return ok;
 }
 
-void setWave(uint32_t s, int32_t mQ15) {
+void setWave(int32_t s, int32_t mQ15) {
   portENTER_CRITICAL(&mux);
   if (sine) {
-    step = s;
+    step = (uint32_t)s;
     amp = mQ15;
   }
   portEXIT_CRITICAL(&mux);
 }
 
-void kick() { sinceKick = 0; }
+void setTheta(uint32_t th) {
+  portENTER_CRITICAL(&mux);
+  if (sine) angle = th;
+  portEXIT_CRITICAL(&mux);
+}
+
+void setVector(uint32_t th, int32_t s, int32_t mQ15) {
+  portENTER_CRITICAL(&mux);
+  if (sine) {
+    angle = th;
+    step = (uint32_t)s;
+    amp = mQ15;
+  }
+  portEXIT_CRITICAL(&mux);
+}
+
+uint32_t theta() { return angle; }
+void kick(Beat who) { sinceKick[who] = 0; }
 Trip trip() { return tripped; }
 void clearTrip() { tripped = TRIP_NONE; }
 uint32_t tripCycle() { return tripAt; }
 bool sdHigh() { return sdLevel(); }
+bool sdHeldLow() {
+  portENTER_CRITICAL(&mux);  // 2 つを読む間に、止める割り込みが入らないように
+  bool low = active && !sdLevel();
+  portEXIT_CRITICAL(&mux);
+  return low;
+}
+bool IRAM_ATTR ocActive() { return !((REG_READ(GPIO_IN_REG) >> PIN_OC) & 1); }
 bool IRAM_ATTR estopPressed() { return !((REG_READ(GPIO_IN_REG) >> PIN_ESTOP) & 1); }
 
 IsrStats takeStats() {

@@ -6,7 +6,7 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 2;
+constexpr uint8_t VERSION = 3;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -14,6 +14,7 @@ enum Type : uint8_t {
   PING = 3,       // 地上 → 台車：時計合わせ
   PONG = 4,       // 台車 → 地上：PING に台車の時刻を足して返す
   TELEMETRY = 5,  // 台車 → 地上：位置・速度・測った時刻（1 kHz）
+  SIM_DRIVE = 6,  // 地上 → 台車：今の出力。台車が走行を模擬するときだけ使う（試験用）
 };
 
 struct __attribute__((packed)) Header {
@@ -28,12 +29,30 @@ struct __attribute__((packed)) Ping {  // PING / PONG 共通
   uint32_t t_cart_us;  // 台車が受けた時刻（台車の micros()）。PING では 0
 };
 
+enum TelemetryFlags : uint8_t {
+  POS_VALID = 1,  // 位置が決まっている。立っていないとき、地上は運転しない
+  SIMULATED = 2,  // 模擬走行の値。地上は INV SIM 1 のときだけ受け付ける
+};
+
 struct __attribute__((packed)) Telemetry {
   Header h;
   uint32_t seq;      // 送った分だけ増える通し番号。抜け = 取りこぼし
   uint32_t t_us;     // 測った時刻（台車の micros()）
-  int32_t pos_um;    // コース上の位置 [µm]（今はダミー値）
-  int32_t vel_mm_s;  // 速度 [mm/s]（今はダミー値）
+  int32_t pos_um;    // 台車の先頭の位置 [µm]。0 以上、1 周の長さ未満
+  int16_t lap;       // 周回数（FWD で増える）
+  int32_t vel_mm_s;  // 速度 [mm/s]（FWD が正）
+  uint8_t flags;     // TelemetryFlags
+};
+
+struct __attribute__((packed)) SimDrive {
+  Header h;
+  uint32_t t_us;       // theta の時刻（台車の micros() に直した値）
+  uint32_t theta;      // 電気角（2^32 = 360°）
+  int32_t step_mhz;    // 電気角の周波数 [mHz]。負は逆回り
+  int16_t m_q15;       // 振幅（符号つき）
+  uint8_t on;          // SD = High で出力中
+  uint16_t sections;   // ON の区間（ビット 0 = 区間 1）
+  uint16_t vdc_10mv;   // 母線電圧
 };
 
 // 相手（ユニキャスト）への送信の速さ。ESP-NOW の標準は 1 Mbps（802.11b）で、1 kHz の往復には遅すぎる。

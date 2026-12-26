@@ -13,6 +13,7 @@ constexpr int PIN_V = 6;      // D3
 constexpr int PIN_W = 7;      // D4
 constexpr int PIN_SD = 8;     // D5。外付け 10 kΩ で GND へ（リセット中・書き込み中も Low にするため）
 constexpr int PIN_ESTOP = 9;  // D6。押すと GND
+constexpr int PIN_OC = 10;    // D7。過電流コンパレーター（オープンコレクター。過電流で Low）
 
 constexpr uint32_t TIMER_HZ = 160000000;
 constexpr uint32_t CARRIER_HZ = 20000;
@@ -20,7 +21,7 @@ constexpr uint32_t PEAK = TIMER_HZ / CARRIER_HZ / 2;  // 三角波の山 = duty 
 constexpr uint32_t CC_MIN = PEAK * 2 / 100;           // duty 2 %（1 周期ごとに必ず下アームを ON にする）
 constexpr uint32_t CC_MAX = PEAK - CC_MIN;
 
-enum Trip : uint8_t { TRIP_NONE, TRIP_ESTOP, TRIP_LOOP };  // 割り込みが出力を止めた理由
+enum Trip : uint8_t { TRIP_NONE, TRIP_ESTOP, TRIP_LOOP, TRIP_OC };  // 割り込みが出力を止めた理由
 
 struct IsrStats {
   uint32_t count, missed;      // 割り込みの回数、抜けた回数
@@ -33,13 +34,19 @@ bool begin();          // PWM と割り込みを用意する（出力は止め�
 bool enableLow();      // 全 IN = Low のまま SD = High（ブートストラップの充電）。非常停止中なら false
 bool startSine();      // 固定を外して正弦波を出し始める（m = 0 なら全脚 50 %）
 void hardStop();       // 即時停止：SD = Low が先、その後 IN = Low。割り込みからも呼べる
-void setWave(uint32_t step, int32_t mQ15);  // 1 キャリアごとの電気角の増分（2^32 = 360°）と振幅
-void kick();           // loop() から呼び続ける。100 ms 途切れると割り込みが止める
+void setWave(int32_t step, int32_t mQ15);  // 1 キャリアごとの電気角の増分（2^32 = 360°）と振幅。負の増分は逆回り
+void setTheta(uint32_t th);                 // 電気角を直接決める（U 相 = m sin θ）
+void setVector(uint32_t th, int32_t step, int32_t mQ15);  // 角度・増分・振幅を同時に決める
+uint32_t theta();
+enum Beat : uint8_t { BEAT_LOOP, BEAT_CONTROL, BEATS };
+void kick(Beat who);   // loop() と制御のタスクが、それぞれ呼び続ける。どちらかが 100 ms 途切れると割り込みが止める
 
 Trip trip();           // 割り込みが止めた理由。clearTrip() まで保持
 void clearTrip();
 uint32_t tripCycle();  // SD を Low にした直後の CPU サイクル（非常停止の速さの確認用）
 bool sdHigh();         // SD ピンの実際のレベル
+bool sdHeldLow();      // High にしているのに Low：外の保護回路が引いている
+bool ocActive();       // 過電流の信号が出ている
 bool estopPressed();
 IsrStats takeStats();  // 前回呼んでからの値
 

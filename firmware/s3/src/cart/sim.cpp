@@ -1,0 +1,163 @@
+// SIM 1 / SIM 0         模擬走行の開始（位置 0・停止）/ 終了
+// SIM POS <mm>          位置を決めて止める
+// SIM KE <V/(m/s)>      逆起電力（1 相のピーク）。推力も同じ値で決まる（1 A あたり 1.5 × KE [N]）
+// SIM MASS <kg> / FRICTION <N> / OFFSET <deg>   質量・摩擦・磁石の取り付けのずれ
+// SIM LOCK <0|1>        台車を押さえて動かなくする
+// SIM MUTE <ms>         その間、送信を止める
+// SIM JUMP <mm>         位置を飛ばす
+// SIM GET               今の値を表示
+#include "sim.h"
+#include <Arduino.h>
+#include <math.h>
+
+namespace sim {
+
+static const float R = 0.48f, L = 0.38e-3f;  // 1 区間・1 相（要求仕様_ハード）
+static const float TAU = 0.0375f, TRACK = 3.0f, L_CART = 0.1875f;
+static const int N_SEC = 10;
+static const uint32_t DRIVE_TIMEOUT_US = 50000;
+
+static volatile bool enabled = false, locked = false;
+static volatile float ke = 0.9f, mass = 0.5f, friction = 0.15f, offsetDeg = 0;
+static double x = 0;  // 周回数を含む [m]
+static int lap = 0;   // x が何周目か
+static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
+static float covMin = 1;  // 出力中、磁石が ON の区間に乗っていた割合の最小
+static uint32_t stepUs = 0;  // 計算にかかった時間
+static uint32_t lastUs = 0, muteUntil = 0;
+static proto::SimDrive drv;
+static bool haveDrv = false;
+static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+
+bool on() { return enabled; }
+bool muted() { return muteUntil && (int32_t)(millis() - muteUntil) < 0; }
+
+void onDrive(const proto::SimDrive &d) {
+  portENTER_CRITICAL(&mux);
+  drv = d;
+  haveDrv = true;
+  portEXIT_CRITICAL(&mux);
+}
+
+// 磁石の列のうち、ON の区間に乗っている割合
+static float coverage(float pos, uint16_t sections) {
+  const int N = 15;
+  int hit = 0;
+  for (int k = 0; k < N; k++) {
+    float p = pos - L_CART * (k + 0.5f) / N;
+    if (p < 0) p += TRACK;
+    int s = (int)(p * (N_SEC / TRACK)) % N_SEC;
+    if (sections & (1u << s)) hit++;
+  }
+  return (float)hit / N;
+}
+
+// 1 ms ごとに呼ぶので、チップに計算回路のある単精度だけで計算する（倍精度だと 1 ms に収まらない）
+void step() {
+  uint32_t now = micros();
+  float dt = (now - lastUs) * 1e-6f;
+  lastUs = now;
+  if (!enabled) return;
+  if (dt > 0.02f) dt = 0.02f;
+  portENTER_CRITICAL(&mux);
+  proto::SimDrive d = drv;
+  bool ok = haveDrv && now - d.t_us < DRIVE_TIMEOUT_US;
+  float pos = (float)(x - lap * (double)TRACK), v0 = v;
+  portEXIT_CRITICAL(&mux);
+
+  const float cov = ok ? coverage(pos, d.sections) : 0, M = mass, KE_ = ke;
+  const bool live = ok && d.on && cov > 0;
+  if (ok && d.on && cov < covMin) covMin = cov;
+  const float vamp = live ? d.m_q15 / 32767.0f * d.vdc_10mv * 0.01f / 2 : 0, f = d.step_mhz * 1e-3f;
+  // 台車から見た電圧の角度 [回転]。q：推力になる向き（台車の電気角 + 90°）
+  const float turn0 = d.theta * (1 / 4294967296.0f) + f * ((int32_t)(now - d.t_us) * 1e-6f) - offsetDeg / 360 - 0.25f;
+  const int N = 5;
+  const float h = dt / N, k1 = h / L, den = 1 / (1 + R * k1);
+  float dx = 0, fm = 0, pk = 0;
+  for (int k = 0; k < N; k++) {
+    if (live) {
+      float a = (turn0 + f * h * k - (pos + dx) / (2 * TAU)) * 2 * (float)M_PI;
+      float w = 2 * (float)M_PI * v0 / (2 * TAU);
+      float q = (iq + k1 * (vamp * cosf(a) - KE_ * v0 - w * L * id)) * den;
+      id = (id + k1 * (-vamp * sinf(a) + w * L * iq)) * den;
+      iq = q;
+    } else {
+      iq = id = 0;  // SD = Low：電流はダイオードを通ってすぐ減る
+    }
+    fm = 1.5f * KE_ * iq * cov;
+    float df = (friction + 0.02f * v0 * v0) / M * h, vn = v0 + fm / M * h;
+    vn = vn > df ? vn - df : vn < -df ? vn + df : 0;  // 摩擦は止める向きにだけ働く
+    v0 = locked ? 0 : vn;
+    dx += v0 * h;
+    pk = fmaxf(pk, sqrtf(iq * iq + id * id));
+  }
+  portENTER_CRITICAL(&mux);
+  x += dx;
+  while (x >= (lap + 1) * (double)TRACK) lap++;
+  while (x < lap * (double)TRACK) lap--;
+  v = v0;
+  force = fm;
+  iPeak = fmaxf(iPeak, pk);
+  stepUs = micros() - now;
+  portEXIT_CRITICAL(&mux);
+}
+
+void fill(proto::Telemetry &t) {
+  if (!enabled) return;
+  portENTER_CRITICAL(&mux);
+  t.lap = (int16_t)lap;
+  t.pos_um = (int32_t)((x - lap * (double)TRACK) * 1e6);
+  t.vel_mm_s = (int32_t)lroundf(v * 1000);
+  portEXIT_CRITICAL(&mux);
+  t.flags = proto::POS_VALID | proto::SIMULATED;
+}
+
+bool handleLine(const char *line) {
+  if (strncmp(line, "SIM", 3) || (line[3] && line[3] != ' ')) return false;
+  char sub[12] = "";
+  double a = 0;
+  int n = sscanf(line + 3, "%11s %lf", sub, &a);
+  bool ok = true;
+  portENTER_CRITICAL(&mux);
+  if (!strcmp(sub, "1") || (!strcmp(sub, "POS") && n == 2)) {
+    x = a * 1e-3;
+    lap = (int)floor(x / TRACK);
+    v = 0;
+    iPeak = 0;
+    covMin = 1;
+    enabled = true;
+  } else if (!strcmp(sub, "0")) {
+    enabled = false;
+    locked = false;
+    muteUntil = 0;
+  } else if (!strcmp(sub, "KE") && n == 2) {
+    ke = a;
+  } else if (!strcmp(sub, "MASS") && n == 2 && a > 0.01) {
+    mass = a;
+  } else if (!strcmp(sub, "FRICTION") && n == 2 && a >= 0) {
+    friction = a;
+  } else if (!strcmp(sub, "OFFSET") && n == 2) {
+    offsetDeg = a;
+  } else if (!strcmp(sub, "LOCK") && n == 2) {
+    locked = a != 0;
+  } else if (!strcmp(sub, "MUTE") && n == 2) {
+    muteUntil = millis() + (uint32_t)a;
+  } else if (!strcmp(sub, "JUMP") && n == 2) {
+    x += a * 1e-3;  // 何周目かは、次の step() で直る
+  } else if (sub[0] && strcmp(sub, "GET")) {
+    ok = false;
+  }
+  double px = x, pv = v, pk = iPeak, cv = covMin;
+  if (!strcmp(sub, "GET")) {
+    iPeak = 0;
+    covMin = 1;
+  }
+  portEXIT_CRITICAL(&mux);
+  if (!ok) Serial.println("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|LOCK|MUTE|JUMP|GET");
+  else
+    Serial.printf("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f\n",
+                  enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv);
+  return true;
+}
+
+}  // namespace sim
