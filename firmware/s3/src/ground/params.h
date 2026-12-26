@@ -49,7 +49,7 @@
 
 namespace prm {  // 制御で 1 ms ごとに使うので、値は単精度
 
-// 振幅の絶対上限。SD の確認（README の「確かめ方 2」）に合格するまで 0.3 のままにする。要求仕様では 0.8
+// 振幅の絶対上限。SD の確認（README の「確かめ方 2」）は済。コイルをつないで電流を確かめるまで 0.3 のままにする。要求仕様では 0.8
 constexpr float M_CEIL = 0.3f;
 
 #define X(name, def, lo, hi, unit) extern float name;
