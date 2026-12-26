@@ -1,6 +1,6 @@
 # firmware/s3 — ESP32-S3（地上・台車）
 
-地上と台車の 2 台の ESP32-S3 のファームウェアです。1 つの PlatformIO プロジェクトに環境を 2 つ置いています（[decisions/002](../../docs/decisions/002_位置検出方式.md)）。今は **通信テスト用**（USB シリアルのエコーと、ESP-NOW の往復時間の測定）です。インバーター制御は、RP2040 版（[firmware/](../)）からここへ移植していきます。
+地上と台車の 2 台の ESP32-S3 のファームウェアです。1 つの PlatformIO プロジェクトに環境を 2 つ置いています（[decisions/002](../../docs/decisions/002_位置検出方式.md)）。今は **通信テスト用**（USB シリアルのエコーと、台車 → 地上の片道 1 kHz の無線テスト）です。インバーター制御は、RP2040 版（[firmware/](../)）からここへ移植していきます。
 
 ## ボード
 
@@ -22,7 +22,7 @@
 | `lib/protocol/protocol.h` | 2 台が ESP-NOW で交わすデータの形。**形を変えたら `VERSION` を上げる**（違う版のパケットは捨てる） |
 | `scripts/ports.py` | 書き込み先の COM を MAC から探す |
 | `scripts/wdt_reset.py` | 台車に書き込んだ後、ウォッチドッグでリセットして起動する（RTS でのリセットだと書き込み待ちのまま止まるため） |
-| `scripts/serial_check.py` | 2 台のシリアルを同時に読み、エコーを確かめる（通信テスト用） |
+| `scripts/serial_check.py` | 2 台のシリアルを同時に読み、エコーと無線の片道テストの結果をまとめる |
 
 ## 最初の準備（PC ごとに 1 回）
 
@@ -46,10 +46,29 @@ pio device monitor -p COMx         # COM 番号はビルド時の "[ports] groun
 - 書き込みが始まらないときは、BOOT ボタンを押したまま RESET を押して（または BOOT を押したまま USB を挿して）書き込み待ちにします
 - Waveshare Nano の出荷時ファームウェア（Arduino Nano ESP32 用、`2341:0070`）は、最初の書き込みで上書きされています
 
-## 通信テストの見方
+## 通信テスト
 
-- 両方：起動時に `[役割] chip=... mac=... flash=... psram=...`、1 秒ごとに `[役割] alive ...`。1 行送ると `echo: <行>` が返る
-- 地上：台車を見つけると `cart found`。以後 1 秒ごとに `espnow sent= recv= lost= skip= send_err= tx_fail= rtt_us avg= min= max= >2ms= >5ms=`。`skip` は、前の送信が終わらず見送った回数
-- 台車：1 秒ごとに `pong_sent=`（返した数）
-- 2 台まとめて確かめる：`%USERPROFILE%\.platformio\penv\Scripts\python scripts/serial_check.py 20`（モニターは閉じておく）
+台車が位置・速度・時刻（今はダミー値）を 1 ms ごとに送り、地上が片道の遅れ・受信の間隔・取りこぼしを数えます。前の送信が終わっていなければその回は見送り、古い値をためません。
+
+2 台を USB でつなぎ、モニターを閉じて実行します（`python` は `%USERPROFILE%\.platformio\penv\Scripts\python`）:
+
+```
+python scripts/serial_check.py                            # 今のチャンネルで 10 秒
+python scripts/serial_check.py --secs 20 --channels 1,6,11 --quiet   # チャンネルを比べる
+python scripts/serial_check.py --secs 600 --log radio.log --quiet    # 長く測る
+python scripts/serial_check.py --reboot                   # 片方ずつ再起動し、つながり直すかも見る
+```
+
+- **片道の遅れ**は、10 回/秒の PING・PONG で 2 台の時計の差を求めて計算しています。行きと帰りの遅れが同じという仮定つきです
+- **受信の間隔**は、停止時間（無線が途切れたら止めるまでの時間）を決めるための値です。5 / 10 / 20 / 50 ms を超えた回数を数えます
+- 見送りは台車が送らなかった回数で、取りこぼし（送ったのに届かなかった）とは別です
+- チャンネルは電源を入れ直すと 1 に戻ります。`ch <番号>` は 2 台の両方に送ります
 - 測定結果は [decisions/002](../../docs/decisions/002_位置検出方式.md) の「先に行う試験」1
+
+シリアルで 1 行送ると使えるもの（それ以外の行は `echo: <行>` が返る）:
+
+| コマンド | 相手 | 内容 |
+|---|---|---|
+| `ch <1-13>` | 両方 | 無線のチャンネルを変える |
+| `reboot` | 両方 | 再起動する |
+| `reset` / `stats` | 地上 | 集計を 0 に戻す / 表示する |
