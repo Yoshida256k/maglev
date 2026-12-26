@@ -6,13 +6,14 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 1;
+constexpr uint8_t VERSION = 2;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
   HELLO_ACK = 2,  // 台車 → 地上：見つけた
-  PING = 3,       // 地上 → 台車：往復時間の測定
-  PONG = 4,       // 台車 → 地上：PING をそのまま返す
+  PING = 3,       // 地上 → 台車：時計合わせ
+  PONG = 4,       // 台車 → 地上：PING に台車の時刻を足して返す
+  TELEMETRY = 5,  // 台車 → 地上：位置・速度・測った時刻（1 kHz）
 };
 
 struct __attribute__((packed)) Header {
@@ -24,6 +25,15 @@ struct __attribute__((packed)) Ping {  // PING / PONG 共通
   Header h;
   uint32_t seq;        // 通し番号
   uint32_t t_send_us;  // 地上が送った時刻（地上の micros()）
+  uint32_t t_cart_us;  // 台車が受けた時刻（台車の micros()）。PING では 0
+};
+
+struct __attribute__((packed)) Telemetry {
+  Header h;
+  uint32_t seq;      // 送った分だけ増える通し番号。抜け = 取りこぼし
+  uint32_t t_us;     // 測った時刻（台車の micros()）
+  int32_t pos_um;    // コース上の位置 [µm]（今はダミー値）
+  int32_t vel_mm_s;  // 速度 [mm/s]（今はダミー値）
 };
 
 // 相手（ユニキャスト）への送信の速さ。ESP-NOW の標準は 1 Mbps（802.11b）で、1 kHz の往復には遅すぎる。

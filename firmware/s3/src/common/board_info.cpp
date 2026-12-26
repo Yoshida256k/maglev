@@ -1,6 +1,7 @@
 #include "board_info.h"
 #include <WiFi.h>
 #include <esp_mac.h>
+#include <esp_wifi.h>
 
 void printBoardInfo() {
   uint8_t mac[6];
@@ -13,7 +14,23 @@ void printBoardInfo() {
                 (unsigned long)(ESP.getFreeHeap() >> 10));
 }
 
-void serviceSerialEcho() {
+bool handleCommonCommand(const char *line) {
+  int ch;
+  if (sscanf(line, "ch %d", &ch) == 1) {
+    esp_err_t e = (ch >= 1 && ch <= 13) ? esp_wifi_set_channel((uint8_t)ch, WIFI_SECOND_CHAN_NONE)
+                                        : ESP_ERR_INVALID_ARG;
+    Serial.printf("[%s] channel=%d %s\n", ROLE_NAME, ch, esp_err_to_name(e));
+    return true;
+  }
+  if (strcmp(line, "reboot") == 0) {
+    Serial.printf("[%s] rebooting\n", ROLE_NAME);
+    delay(50);
+    ESP.restart();
+  }
+  return false;
+}
+
+void serviceSerial(bool (*onLine)(const char *line)) {
   static char buf[128];
   static size_t n = 0;
   while (Serial.available()) {
@@ -21,7 +38,7 @@ void serviceSerialEcho() {
     if (c == '\r') continue;
     if (c == '\n') {
       buf[n] = 0;
-      Serial.printf("echo: %s\n", buf);
+      if (!onLine(buf)) Serial.printf("echo: %s\n", buf);
       n = 0;
     } else if (n < sizeof(buf) - 1) {
       buf[n++] = c;

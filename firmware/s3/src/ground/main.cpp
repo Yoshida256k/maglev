@@ -1,8 +1,7 @@
-// 地上（Waveshare ESP32-S3-Nano）：通信テスト
-//   USB シリアル：起動情報・1 秒ごとの表示・エコー
-//   ESP-NOW：台車を探し（HELLO）、見つけたら PING を 1 kHz で送って往復時間と取りこぼしを 1 秒ごとに表示
-//     前の PING の送信（相手の受信確認まで）が終わっていなければ、その回は送らずに skip として数える。
-//     こうしないと送信の待ち行列が詰まり、待ち時間が往復時間に混ざる
+// 地上（Waveshare ESP32-S3-Nano）：無線の片道テスト
+//   台車の TELEMETRY（1 kHz）を受け、片道の遅れ・受信の間隔・取りこぼしを集計する
+//   片道の遅れは、10 回/秒の PING で 2 台の時計の差を求めて計算する（行きと帰りの遅れが同じという仮定つき）
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"（集計を 0 に）・"stats"（集計を表示）・"reboot"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
@@ -11,52 +10,121 @@
 #include "../common/board_info.h"
 
 static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
-static const uint32_t PING_PERIOD_US = 1000;  // 1 kHz
+static const uint32_t PING_PERIOD_MS = 100;
 
 static uint8_t peerMac[6];
 static volatile bool peerFound = false;  // 受信コールバックで立てる
-static volatile bool inFlight = false;   // PING を送ってから、送信完了の通知が来るまで true
-static volatile uint32_t txFail = 0;     // 相手の受信確認が取れなかった送信の数（1 秒ごとに 0 に戻す）
 static bool peerAdded = false;
-
-struct Stats {
-  uint32_t recv, sumRtt, minRtt, maxRtt, over2ms, over5ms;
-};
-static Stats win;                 // 1 秒ごとに読み出して 0 に戻す
-static uint32_t totalRecv = 0;    // 受信コールバックだけが書く
 static volatile uint32_t lastPongMs = 0;
+
+// ---- 集計。受信コールバック（コア 0）が書き、loop()（コア 1）が読む。mux で守る ----
+static const int HIST_US = 50, HIST_N = 600;  // 片道の遅れ：50 µs 刻み、30 ms まで
+struct Stats {
+  uint32_t recv, lost, dup;
+  uint32_t gapMax, gap5, gap10, gap20, gap50;  // 受信の間隔 [µs] と、5/10/20/50 ms を超えた回数
+  uint32_t latN;
+  int64_t latSum;
+  int32_t latMin, latMax;
+};
+static const Stats ZERO = {0, 0, 0, 0, 0, 0, 0, 0, 0, 0, INT32_MAX, INT32_MIN};
+static Stats win = ZERO, total = ZERO;  // 1 秒ごと / "reset" から
+static uint32_t hist[HIST_N + 1];       // 最後の 1 つは 30 ms 以上
+static bool haveLast = false;
+static uint32_t lastSeq = 0, lastRxUs = 0;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
-static void resetWin() { win = Stats{0, 0, UINT32_MAX, 0, 0, 0}; }
+// ---- 時計合わせ：最近の PING のうち、往復が最短だったものを使う（受信コールバックだけが触る） ----
+static const int SYNC_N = 16;
+static uint32_t syncRtt[SYNC_N];
+static int32_t syncOfs[SYNC_N];  // 地上の micros() − 台車の micros()
+static int syncCount = 0, syncPos = 0;
+static volatile int32_t clockOfs = 0;
+static volatile uint32_t bestRtt = 0;
+static volatile bool synced = false;
+
+static void onPong(const proto::Ping &p, uint32_t now) {
+  uint32_t rtt = now - p.t_send_us;
+  syncRtt[syncPos] = rtt;
+  syncOfs[syncPos] = (int32_t)(p.t_send_us + rtt / 2 - p.t_cart_us);
+  syncPos = (syncPos + 1) % SYNC_N;
+  if (syncCount < SYNC_N) syncCount++;
+  int b = 0;
+  for (int i = 1; i < syncCount; i++)
+    if (syncRtt[i] < syncRtt[b]) b = i;
+  clockOfs = syncOfs[b];
+  bestRtt = syncRtt[b];
+  synced = syncCount >= SYNC_N / 2;
+  lastPongMs = millis();
+}
+
+static void addTo(Stats &s, uint32_t gap, bool haveGap, uint32_t lost, int32_t lat, bool haveLat) {
+  s.recv++;
+  s.lost += lost;
+  if (haveGap) {
+    if (gap > s.gapMax) s.gapMax = gap;
+    if (gap > 5000) s.gap5++;
+    if (gap > 10000) s.gap10++;
+    if (gap > 20000) s.gap20++;
+    if (gap > 50000) s.gap50++;
+  }
+  if (haveLat) {
+    s.latN++;
+    s.latSum += lat;
+    if (lat < s.latMin) s.latMin = lat;
+    if (lat > s.latMax) s.latMax = lat;
+  }
+}
+
+static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
+  bool haveLat = synced;
+  int32_t lat = (int32_t)(now - (t.t_us + (uint32_t)clockOfs));
+  if (haveLat && (lat < -100000 || lat > 1000000)) {  // 台車が再起動して時計が変わった
+    synced = haveLat = false;
+    syncCount = syncPos = 0;
+  }
+  portENTER_CRITICAL(&mux);
+  uint32_t lost = 0;
+  bool haveGap = haveLast;
+  if (haveLast) {
+    int32_t d = (int32_t)(t.seq - lastSeq);
+    if (d == 0) {
+      win.dup++;
+      total.dup++;
+      portEXIT_CRITICAL(&mux);
+      return;
+    }
+    if (d > 0) lost = d - 1;
+    else haveGap = false;  // 番号が戻った = 台車の再起動
+  }
+  uint32_t gap = now - lastRxUs;
+  addTo(win, gap, haveGap, lost, lat, haveLat);
+  addTo(total, gap, haveGap, lost, lat, haveLat);
+  if (haveLat) {
+    int i = lat < 0 ? 0 : lat / HIST_US;
+    hist[i > HIST_N ? HIST_N : i]++;
+  }
+  lastSeq = t.seq;
+  lastRxUs = now;
+  haveLast = true;
+  portEXIT_CRITICAL(&mux);
+}
 
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
-  if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
+  if (proto::valid(data, len, proto::TELEMETRY, sizeof(proto::Telemetry))) {
+    proto::Telemetry t;
+    memcpy(&t, data, sizeof(t));
+    onTelemetry(t, now);
+  } else if (proto::valid(data, len, proto::PONG, sizeof(proto::Ping))) {
+    proto::Ping p;
+    memcpy(&p, data, sizeof(p));
+    onPong(p, now);
+  } else if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
     if (!peerFound) {
       memcpy(peerMac, info->src_addr, 6);
       peerFound = true;
     }
-    return;
   }
-  if (proto::valid(data, len, proto::PONG, sizeof(proto::Ping))) {
-    const proto::Ping *p = reinterpret_cast<const proto::Ping *>(data);
-    uint32_t rtt = now - p->t_send_us;
-    portENTER_CRITICAL(&mux);
-    lastPongMs = millis();
-    win.recv++;
-    totalRecv++;
-    win.sumRtt += rtt;
-    if (rtt < win.minRtt) win.minRtt = rtt;
-    if (rtt > win.maxRtt) win.maxRtt = rtt;
-    if (rtt > 2000) win.over2ms++;
-    if (rtt > 5000) win.over5ms++;
-    portEXIT_CRITICAL(&mux);
-  }
-}
-
-static void onSent(const esp_now_send_info_t *info, esp_now_send_status_t status) {
-  if (status != ESP_NOW_SEND_SUCCESS) txFail = txFail + 1;
-  inFlight = false;
 }
 
 static bool addPeer(const uint8_t *mac) {
@@ -66,6 +134,49 @@ static bool addPeer(const uint8_t *mac) {
   p.ifidx = WIFI_IF_STA;
   p.encrypt = false;
   return esp_now_add_peer(&p) == ESP_OK;
+}
+
+static void printStats(const char *tag, const Stats &s) {
+  Serial.printf("[ground] %s recv=%lu lost=%lu dup=%lu gap_max=%lu gap>5ms=%lu gap>10ms=%lu gap>20ms=%lu "
+                "gap>50ms=%lu lat_n=%lu lat_avg=%ld lat_min=%ld lat_max=%ld",
+                tag, (unsigned long)s.recv, (unsigned long)s.lost, (unsigned long)s.dup,
+                (unsigned long)s.gapMax, (unsigned long)s.gap5, (unsigned long)s.gap10,
+                (unsigned long)s.gap20, (unsigned long)s.gap50, (unsigned long)s.latN,
+                (long)(s.latN ? s.latSum / s.latN : 0), (long)(s.latN ? s.latMin : 0),
+                (long)(s.latN ? s.latMax : 0));
+}
+
+static uint32_t percentile(const uint32_t *h, uint32_t n, double q) {  // その割合が収まる上限 [µs]
+  uint32_t want = (uint32_t)ceil(n * q), c = 0;
+  for (int i = 0; i <= HIST_N; i++) {
+    c += h[i];
+    if (c >= want) return (i + 1) * HIST_US;
+  }
+  return 0;
+}
+
+static bool onLine(const char *line) {
+  if (strcmp(line, "reset") == 0) {
+    portENTER_CRITICAL(&mux);
+    win = total = ZERO;
+    memset(hist, 0, sizeof(hist));
+    haveLast = false;
+    portEXIT_CRITICAL(&mux);
+    Serial.println("[ground] stats reset");
+    return true;
+  }
+  if (strcmp(line, "stats") == 0) {
+    static uint32_t h[HIST_N + 1];
+    portENTER_CRITICAL(&mux);
+    Stats s = total;
+    memcpy(h, hist, sizeof(h));
+    portEXIT_CRITICAL(&mux);
+    printStats("total", s);
+    Serial.printf(" lat_p50=%lu lat_p99=%lu lat_p999=%lu\n", (unsigned long)percentile(h, s.latN, 0.5),
+                  (unsigned long)percentile(h, s.latN, 0.99), (unsigned long)percentile(h, s.latN, 0.999));
+    return true;
+  }
+  return handleCommonCommand(line);
 }
 
 void setup() {
@@ -81,80 +192,44 @@ void setup() {
     return;
   }
   esp_now_register_recv_cb(onRecv);
-  esp_now_register_send_cb(onSent);
   addPeer(BCAST);
-  resetWin();
   Serial.printf("[ground] ESP-NOW ready, channel=%d. searching cart...\n", (int)WiFi.channel());
 }
 
 void loop() {
-  static uint32_t lastHello = 0, lastReport = 0, nextPing = 0, seq = 0;
-  static uint32_t sentWin = 0, sendErrWin = 0, skipWin = 0, totalSent = 0;
+  static uint32_t lastHello = 0, lastReport = 0, lastPing = 0, seq = 0;
   uint32_t nowMs = millis();
-  serviceSerialEcho();
+  serviceSerial(onLine);
 
-  if (!peerAdded) {
-    if (peerFound) {
-      peerAdded = addPeer(peerMac);
-      if (peerAdded) proto::setPeerRate(peerMac);
-      Serial.printf("[ground] cart found: %02X:%02X:%02X:%02X:%02X:%02X\n", peerMac[0], peerMac[1],
-                    peerMac[2], peerMac[3], peerMac[4], peerMac[5]);
-      nextPing = micros();
-    } else if (nowMs - lastHello >= 500) {
-      lastHello = nowMs;
-      proto::Header h{proto::VERSION, proto::HELLO};
-      esp_now_send(BCAST, (const uint8_t *)&h, sizeof(h));
-    }
-  } else {
-    // 台車からの返事が 2 秒ないとき（台車の再起動など）は、HELLO も送って呼びかける
-    if (nowMs - lastPongMs > 2000 && nowMs - lastHello >= 500) {
-      lastHello = nowMs;
-      proto::Header h{proto::VERSION, proto::HELLO};
-      esp_now_send(BCAST, (const uint8_t *)&h, sizeof(h));
-    }
-    uint32_t nowUs = micros();
-    if ((int32_t)(nowUs - nextPing) >= 0) {
-      nextPing += PING_PERIOD_US;
-      if ((int32_t)(nowUs - nextPing) > 10000) nextPing = nowUs;  // 大きく遅れたら追いかけない
-      if (inFlight) {
-        skipWin++;
-      } else {
-        inFlight = true;
-        proto::Ping p{{proto::VERSION, proto::PING}, seq++, micros()};
-        if (esp_now_send(peerMac, (const uint8_t *)&p, sizeof(p)) == ESP_OK) {
-          sentWin++;
-          totalSent++;
-        } else {
-          inFlight = false;
-          sendErrWin++;
-        }
-      }
-    }
+  if (!peerAdded && peerFound) {
+    peerAdded = addPeer(peerMac);
+    if (peerAdded) proto::setPeerRate(peerMac);
+    Serial.printf("[ground] cart found: %02X:%02X:%02X:%02X:%02X:%02X\n", peerMac[0], peerMac[1],
+                  peerMac[2], peerMac[3], peerMac[4], peerMac[5]);
+  }
+  // 台車を探している間と、返事が 2 秒ないとき（台車の再起動など）は HELLO で呼びかける
+  if ((!peerAdded || nowMs - lastPongMs > 2000) && nowMs - lastHello >= 500) {
+    lastHello = nowMs;
+    proto::Header h{proto::VERSION, proto::HELLO};
+    esp_now_send(BCAST, (const uint8_t *)&h, sizeof(h));
+  }
+  if (peerAdded && nowMs - lastPing >= PING_PERIOD_MS) {
+    lastPing = nowMs;
+    proto::Ping p{{proto::VERSION, proto::PING}, seq++, micros(), 0};
+    esp_now_send(peerMac, (const uint8_t *)&p, sizeof(p));
   }
 
   if (nowMs - lastReport >= 1000) {
     lastReport = nowMs;
     printHeartbeat();
     if (peerAdded) {
-      Stats s;
-      uint32_t tr;
       portENTER_CRITICAL(&mux);
-      s = win;
-      tr = totalRecv;
-      resetWin();
+      Stats s = win;
+      win = ZERO;
       portEXIT_CRITICAL(&mux);
-      uint32_t avg = s.recv ? s.sumRtt / s.recv : 0;
-      int32_t lost = (int32_t)sentWin - (int32_t)s.recv;
-      uint32_t tf = txFail;
-      txFail = 0;
-      Serial.printf("[ground] espnow sent=%lu recv=%lu lost=%ld skip=%lu send_err=%lu tx_fail=%lu rtt_us avg=%lu "
-                    "min=%lu max=%lu >2ms=%lu >5ms=%lu total_sent=%lu total_recv=%lu\n",
-                    (unsigned long)sentWin, (unsigned long)s.recv, (long)lost, (unsigned long)skipWin,
-                    (unsigned long)sendErrWin, (unsigned long)tf,
-                    (unsigned long)avg, (unsigned long)(s.recv ? s.minRtt : 0), (unsigned long)s.maxRtt,
-                    (unsigned long)s.over2ms, (unsigned long)s.over5ms, (unsigned long)totalSent,
-                    (unsigned long)tr);
-      sentWin = sendErrWin = skipWin = 0;
+      printStats("1s", s);
+      Serial.printf(" sync_rtt=%lu\n", (unsigned long)bestRtt);
     }
   }
+  delay(1);
 }
