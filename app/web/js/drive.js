@@ -1,0 +1,436 @@
+// 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js
+import { $, $$, kv } from "./util.js";
+import { createCourse } from "./course.js";
+import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText } from "./drivetext.js";
+
+const STORE_KEY = "fgen-drive-v1";
+const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
+const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
+const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
+const NO_REPLY_MS = 2500;        // つないでからこの時間、状態が返らなければ別のボードとみなす
+const PREDICT_MS = 300;          // コース図の台車を、最後の返事からこの時間までは速度で進めて描く
+const MOVING = ["PRECHARGE", "RUN", "DC", "SYNC", "GOTO", "STOPPING", "RAMPDOWN"];
+
+export function createDrive(root, api) {
+  // api: { send(cmd), connected(), toast(msg, err), openCart() }
+  let S = { ...DEFAULT };
+  try { S = { ...S, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") }; } catch {}
+  const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} };
+
+  let dev = {}, devAt = 0, openAt = 0;         // 最後の "OK INV state=..." と、受け取った時刻
+  let wrong = "";                              // 地上ではないボードをつないだときの名前
+  let P = {};                                  // パラメータ: 名前 → { v, def, min, max, unit }
+  let armed = false;                           // この接続で、出力を入れる確認をしたか
+  let run = null;                              // 実行中の手順（start()）
+  let unsaved = false, stoppedHidden = false;
+  let pollTimer = 0, askedAt = 0, raf = 0, active = false;
+
+  root.innerHTML = `
+    <div class="d-bar">
+      <div class="d-read">
+        <span class="pill d-state">接続中</span>
+        <span class="d-num"><b class="d-v">–</b> km/h</span>
+        <span class="d-num"><span class="d-lbl">位置</span> <b class="d-x">–</b> mm</span>
+        <span class="pill d-radio">無線</span>
+        <span class="pill warn d-sim" hidden>模擬走行</span>
+      </div>
+      <button class="d-estop">非常停止</button>
+    </div>
+    <div class="d-alert" role="alert" hidden><div><b class="d-what"></b><p class="d-how"></p></div><button class="btn d-reset">解除</button></div>
+    <div class="d-grid">
+      <section class="card d-run">
+        <h2>走行</h2>
+        <div class="d-row"><span class="d-name">速度</span>
+          <button class="btn d-step" data-d="-1" aria-label="遅くする">−</button>
+          <input type="number" class="d-speed" inputmode="decimal" min="0.5" step="0.5" aria-label="速度 km/h">
+          <button class="btn d-step" data-d="1" aria-label="速くする">＋</button><span class="unit">km/h</span></div>
+        <div class="d-row"><span class="d-name">向き</span>
+          <div class="seg two d-dir"><button data-v="FWD">前</button><button data-v="REV">後</button></div></div>
+        <div class="d-btns"><button class="btn big d-go">走る</button><button class="btn big d-stop">止める</button></div>
+        <p class="d-hint"></p>
+      </section>
+      <section class="card d-goto">
+        <h2>位置決め</h2>
+        <div class="d-row"><span class="d-name">目標</span>
+          <input type="number" class="d-target" inputmode="decimal" min="0" step="10" aria-label="目標の位置 mm"><span class="unit">mm</span></div>
+        <div class="d-row"><span class="d-name">回り方</span>
+          <div class="seg three d-way"><button data-v="">近いほう</button><button data-v="FWD">前</button><button data-v="REV">後</button></div></div>
+        <div class="d-btns"><button class="btn big d-move">運ぶ</button><button class="btn big d-stop">止める</button></div>
+      </section>
+      <section class="card d-map">
+        <h2>コース <span class="tag">円をタップすると目標になる・時計回りが「前」</span></h2>
+        <svg class="d-course" role="img" aria-label="コース図"></svg>
+        <p class="note"><i class="k-on"></i>ON の区間 <i class="k-cart"></i>台車 <i class="k-tgt"></i>目標</p>
+      </section>
+      <div class="d-more">
+        <details class="card d-test"><summary>試験</summary>
+          <p class="note">ここでの運転は、台車の位置を見ません（校正を除く）。</p>
+          <h3>周波数を決めて回す</h3>
+          <div class="d-fields">
+            <label><span>周波数</span><input type="number" data-k="f" min="1" max="1500" step="any"><span class="unit">Hz</span></label>
+            <label><span>振幅 m</span><input type="number" data-k="m" min="0" step="0.01"></label>
+            <label><span>変化の速さ</span><input type="number" data-k="accel" min="0.1" max="100000" step="any"><span class="unit">Hz/s</span></label>
+          </div>
+          <div class="d-btns"><button class="btn d-freq">回す</button><button class="btn d-stop">止める</button></div>
+          <p class="info d-info"></p>
+          <h3>直流励磁と校正</h3>
+          <div class="d-fields">
+            <label><span>電気角</span><input type="number" data-k="deg" min="-360" max="360" step="any"><span class="unit">°</span></label>
+            <label><span>振幅 m</span><input type="number" data-k="dcM" min="0" max="0.3" step="0.01"></label>
+            <label><span>時間</span><input type="number" data-k="dcSec" min="1" max="60" step="1"><span class="unit">秒</span></label>
+          </div>
+          <div class="d-btns"><button class="btn d-dc">直流励磁</button><button class="btn d-cal">校正する</button><button class="btn d-stop">止める</button></div>
+          <p class="note">校正：直流励磁で台車を引き寄せ、止まってから「校正する」。電気角のずれ（THETA_OFFSET）が決まる。残すときは「設定」で保存する。</p>
+          <h3>模擬走行 <span class="tag">モーターなしで画面と制御を試す</span></h3>
+          <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
+          <label class="d-check"><input type="checkbox" class="d-simon"> 地上：模擬の値を受け付ける</label>
+          <div class="d-btns"><button class="btn d-cart1">台車：模擬を始める</button><button class="btn d-cart0">台車：模擬をやめる</button></div>
+          <p class="note">台車のボードも同じ PC・タブレットに USB でつなぎ、押したあとに台車のポートを選ぶ。約 5 km/h より速く走らせるには、設定の KE を 0.9 にする（保存はしない）。</p>
+        </details>
+        <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
+          <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>
+          <p class="note">変えた値はすぐ効く。保存しないと、ボードの電源を切ったときに戻る。変更と保存は、止めてから。</p>
+          <div class="d-params"></div>
+        </details>
+        <details class="card d-log"><summary>通信ログ</summary></details>
+      </div>
+    </div>`;
+
+  const q = (s) => $(s, root);
+  const on = (s, f) => $$(s, root).forEach((e) => e.addEventListener("click", () => f(e)));
+  const seg = (s, v) => $$(`${s} button`, root).forEach((b) => b.classList.toggle("sel", b.dataset.v === v));
+  const course = createCourse(q(".d-course"), (mm) => { S.target = mm; q(".d-target").value = mm; save(); paint(); });
+  const val = (name, def) => (P[name] ? P[name].v : def);
+  const st = () => dev.state || "";
+  const vMaxKmh = () => Math.floor(val("V_MAX", 8.33) * 36 + 1e-6) / 10;
+
+  // ---------------- 台車の状態 ----------------
+  function cartProblem() {
+    if (+dev.age_ms > val("RADIO_TIMEOUT", 20)) return "台車から無線が届いていません。台車の電源を確かめてください";
+    if (dev.pos !== "1") return "台車が位置を測れていません（モーターなしで試すときは、「試験」の模擬走行）";
+    return "";
+  }
+
+  // ---------------- 動かす手順 ----------------
+  // 出力が OFF なら入れてから、cmd を送って want の状態になるのを待つ。途中で止める・異常・エラーがあればやめる
+  async function start(cmd, want, useDir) {
+    if (run) return;
+    if (st() === "FAULT") return api.toast("異常で止まっています。先に「解除」を押してください", true);
+    if (!st() || wrong) return api.toast("地上のボードから返事がありません", true);
+    if (!armed && !confirm(dev.sim === "1"
+      ? "模擬走行を始めます。出力の信号も本当に出ます。\nゲートドライバー・インバーターを外してありますか？"
+      : "出力を入れます。台車が動きます。\n配線・母線電圧・非常停止スイッチを確かめ、コースから手を離しましたか？")) return;
+    armed = true;
+    const me = (run = { err: "", cancel: false });
+    const step = async (c, ok, ms = 1000) => {
+      api.send(c);
+      for (const t0 = performance.now(); ;) {
+        await new Promise((r) => setTimeout(r, 15));
+        if (me.cancel) throw "";
+        if (me.err) throw me.err;
+        if (st() === "FAULT") throw "";                      // 理由は上に出る
+        if (ok()) return;
+        if (performance.now() - t0 > ms) throw "地上のボードが指示どおりに動きませんでした";
+      }
+    };
+    schedule();
+    paint();
+    let enabled = false;
+    try {
+      if (useDir && dev.dir !== S.dir) await step(`INV DIR ${S.dir}`, () => dev.dir === S.dir);
+      if (st() === "OFF") { enabled = true; await step("INV ENABLE", () => st() === "IDLE"); }
+      await step(cmd, () => st() === want);
+    } catch (e) {
+      if (enabled && !me.cancel && st() !== "FAULT") api.send("INV DISABLE");   // 出力を入れたままにしない
+      if (e) api.toast(String(e), true);
+    }
+    run = null;
+    paint();
+  }
+
+  function stop() {
+    if (run) run.cancel = true;
+    api.send("INV DISABLE");
+  }
+
+  function go() {
+    const p = cartProblem();
+    if (p) return api.toast(p, true);
+    start(`INV SPEED ${S.speed}`, "SYNC", true);
+  }
+  // 走行中に速度を変えたら、すぐ送る（加速は ACC_MAX で抑えられる）
+  let speedTimer = 0;
+  function setSpeed(v) {
+    if (!isFinite(v)) v = S.speed;
+    S.speed = Math.min(Math.max(Math.round(v * 10) / 10, 0.5), vMaxKmh());
+    q(".d-speed").value = S.speed;
+    save();
+    clearTimeout(speedTimer);
+    if (st() === "SYNC") speedTimer = setTimeout(() => st() === "SYNC" && !run && api.send(`INV SPEED ${S.speed}`), 200);
+  }
+
+  // ---------------- 操作 ----------------
+  q(".d-estop").addEventListener("click", () => { if (run) run.cancel = true; api.send("INV ESTOP"); });
+  on(".d-reset", () => api.send("INV RESET"));
+  on(".d-stop", stop);
+  on(".d-go", go);
+  on(".d-step", (b) => setSpeed(S.speed + 0.5 * b.dataset.d));
+  q(".d-speed").addEventListener("change", (e) => setSpeed(parseFloat(e.target.value)));
+  on(".d-dir button", (b) => { S.dir = b.dataset.v; save(); paint(); });
+  on(".d-way button", (b) => { S.way = b.dataset.v; save(); paint(); });
+  q(".d-target").addEventListener("change", (e) => {
+    const v = parseFloat(e.target.value), len = val("L_TRACK_MM", 3000);
+    if (isFinite(v)) S.target = Math.min(Math.max(v, 0), len - 1);
+    e.target.value = S.target;
+    save(); paint();
+  });
+  on(".d-move", () => {
+    const p = cartProblem();
+    if (p) return api.toast(p, true);
+    start(`INV GOTO ${S.target} ${S.way}`.trim(), "GOTO", false);
+  });
+  $$(".d-fields input", root).forEach((i) => {
+    i.value = S[i.dataset.k];
+    i.addEventListener("change", () => {
+      const v = parseFloat(i.value);
+      if (isFinite(v)) S[i.dataset.k] = Math.min(Math.max(v, +i.min), i.max === "" ? Infinity : +i.max);
+      i.value = S[i.dataset.k];
+      save();
+    });
+  });
+  on(".d-freq", () => start(`INV RUN ${S.f} ${S.m} ${S.accel}`, "RUN", true));
+  on(".d-dc", () => start(`INV DC ${S.deg} ${S.dcM} ${S.dcSec}`, "DC", false));
+  on(".d-cal", () => api.send("INV CAL"));
+  q(".d-simon").addEventListener("change", (e) => { api.send(`INV SIM ${e.target.checked ? 1 : 0}`); armed = false; });
+  on(".d-cart1", () => cartSim(1));
+  on(".d-cart0", () => cartSim(0));
+  on(".d-save", () => api.send("INV SAVE"));
+  on(".d-def", () => {
+    if (confirm("全部のパラメータを既定の値に戻しますか？\n（保存するまで、ボードに残っている値は変わりません）")) api.send("INV DEFAULTS");
+  });
+
+  // 台車のボードに一時的につなぎ、模擬走行を切り替える
+  async function cartSim(x) {
+    let l;
+    try { l = await api.openCart(); } catch (e) {
+      if (e?.name !== "NotFoundError") api.toast(`台車につなげません: ${e.message || e}`, true);
+      return;
+    }
+    const reply = await new Promise((res) => {
+      l.onLine = (s) => (/^(OK SIM|echo: SIM|ERR)/.test(s) && res(s));
+      l.onClose = () => res("");
+      l.write(`\nSIM ${x}\n`);
+      setTimeout(() => res(""), 1500);
+    });
+    await l.close();
+    const ok = reply.startsWith("OK SIM");
+    api.toast(ok ? `台車の模擬走行を${x ? "始めました" : "やめました"}` : "台車のボードではないようです。別のポートを選んでください", !ok);
+  }
+
+  // ---------------- 設定 ----------------
+  function buildParams() {
+    const left = new Set(Object.keys(P));
+    const groups = PARAM_GROUPS.map(([t, m]) => [t, Object.entries(m).filter(([n]) => left.delete(n))]);
+    groups.push(["その他", [...left].map((n) => [n, ""])]);
+    const host = q(".d-params");
+    host.replaceChildren();
+    for (const [title, items] of groups) {
+      if (!items.length) continue;
+      const h = document.createElement("h3");
+      h.textContent = title;
+      host.append(h);
+      for (const [name, text] of items) {
+        const p = P[name], row = document.createElement("label");
+        row.className = "d-param";
+        row.dataset.name = name;
+        row.innerHTML = `<span><b></b><small></small></span><input type="number" step="any" inputmode="decimal"><span class="unit"></span>`;
+        $("b", row).textContent = name;
+        $("small", row).textContent = `${text}${text ? "　" : ""}（${p.min}〜${p.max}、既定 ${p.def}）`;
+        $(".unit", row).textContent = p.unit === "-" ? "" : p.unit;
+        $("input", row).addEventListener("change", (e) => {
+          const v = parseFloat(e.target.value);
+          if (isFinite(v)) api.send(`INV SET ${name} ${v}`);
+          else showParam(name);
+        });
+        host.append(row);
+        showParam(name);
+      }
+    }
+  }
+  function showParam(name) {
+    const row = q(`.d-param[data-name="${name}"]`);
+    if (!row) return;
+    $("input", row).value = P[name].v;
+    row.classList.toggle("changed", P[name].v !== P[name].def);
+  }
+  function onParam(line) {
+    const m = line.match(/^PRM (\w+)=(\S+) def=(\S+) min=(\S+) max=(\S+) unit=(.*)$/);
+    if (!m) return;
+    P[m[1]] = { v: +m[2], def: +m[3], min: +m[4], max: +m[5], unit: m[6] };
+    showParam(m[1]);
+  }
+  function paramsChanged() {
+    course.layout(val("L_TRACK_MM", 3000), Math.max(1, Math.round(val("N_SEC", 10))));
+    q('[data-k="m"]').max = val("M_ABS", 0.3);
+    q('[data-k="dcM"]').max = Math.min(0.3, val("M_ABS", 0.3));
+    q(".d-speed").max = vMaxKmh();
+    q(".d-target").max = val("L_TRACK_MM", 3000);
+  }
+
+  // ---------------- 受信 ----------------
+  function handleLine(line) {
+    if (line.startsWith("OK INV state=")) {
+      const prev = st();
+      dev = kv(line);
+      devAt = performance.now();
+      askedAt = 0;
+      if (!prev) seg(".d-dir", S.dir);
+      if (MOVING.includes(st()) !== MOVING.includes(prev)) schedule();
+      paint();
+    } else if (line.startsWith("PRM ")) {
+      onParam(line);
+    } else if (line === "OK INV GET") {
+      buildParams();
+      paramsChanged();
+      paint();
+    } else if (line.startsWith("OK INV SET")) {
+      unsaved = true; paramsChanged(); paint();
+    } else if (line === "OK INV DEFAULTS") {
+      unsaved = true; api.send("INV GET");
+    } else if (line === "OK INV SAVE") {
+      unsaved = false; api.toast("設定をボードに保存しました"); paint();
+    } else if (line.startsWith("OK INV CAL")) {
+      unsaved = true;
+      api.toast(`校正しました（THETA_OFFSET = ${kv(line).THETA_OFFSET}°）。残すときは「設定」で保存してください`);
+      api.send("INV GET THETA_OFFSET");
+    } else if (line.startsWith("ERR INV")) {
+      const t = errorText(line.slice(8));
+      if (run) run.err = t; else api.toast(t, true);
+      Object.keys(P).forEach(showParam);               // 断られた値を元に戻す
+      paint();
+    } else if (line.startsWith("EVT INV ARRIVED")) {
+      api.toast(`着きました（ずれ ${Math.abs(+kv(line).err_mm).toFixed(1)} mm）`);
+    } else if (line.startsWith("EVT INV HOLD END")) {
+      api.toast("位置決めが終わり、出力を切りました");
+    } else if (line.startsWith("EVT INV DC TIMEOUT")) {
+      api.toast("時間になったので、直流励磁を終わりました");
+    } else if (line.startsWith("OK ID MAGLEV-")) {
+      wrong = BOARDS[line.slice(13)] || "";
+      paint();
+    }
+  }
+
+  // ---------------- 表示 ----------------
+  const text = (s, t) => { const e = q(s); if (e.textContent !== t) e.textContent = t; };
+  const pill = (s, t, cls) => { text(s, t); q(s).className = `pill ${cls} ${s.slice(1)}`; };
+
+  function paint() {
+    if (!active) return;
+    const now = performance.now(), state = st();
+    const stale = now - (devAt || openAt) > (devAt ? STALE_MS : NO_REPLY_MS);
+    const live = !!state && !wrong, off = state === "OFF" || state === "FAULT", idle = state === "OFF" || state === "IDLE";
+    pill(".d-state", wrong ? "別のボード" : stale ? "応答なし" : STATES[state] || state || "確認中",
+         wrong || stale || state === "FAULT" ? "bad" : MOVING.includes(state) || state === "IDLE" ? "warn" : live ? "on" : "");
+    const age = +dev.age_ms, lost = !(age <= val("RADIO_TIMEOUT", 20));
+    pill(".d-radio", !live ? "無線 –" : lost ? "無線 切れ" : dev.pos === "1" ? "無線 OK" : "位置なし", !live ? "" : lost ? "bad" : dev.pos === "1" ? "on" : "warn");
+    q(".d-sim").hidden = dev.sim !== "1";
+
+    // 上の知らせ: 別のボード > 応答なし > 異常 > スイッチが押されている
+    let what = "", how = "";
+    if (wrong) [what, how] = [`つないだのは${wrong}です`, "いったん切断し、地上のボード（Waveshare ESP32-S3-Nano）を選び直してください"];
+    else if (stale) [what, how] = devAt ? ["地上のボードから返事がありません", "動いているときは、物理の非常停止スイッチで止めてください"]
+      : ["地上のボードから返事がありません", "別のボードを選んだか、ファームウェア（firmware/s3 の ground）が入っていません"];
+    else if (state === "FAULT") [what, how] = FAULTS[dev.fault] || [`異常で止まりました（${dev.fault}）`, ""];
+    else if (dev.estop === "1") [what, how] = ["非常停止スイッチが押されています", "戻すまで動かせません"];
+    q(".d-alert").hidden = !what;
+    text(".d-what", what); text(".d-how", how);
+    q(".d-reset").hidden = state !== "FAULT" || stale || !!wrong;
+
+    seg(".d-dir", state === "SYNC" ? dev.dir : S.dir);
+    seg(".d-way", S.way);
+    $$(".d-dir button", root).forEach((b) => (b.disabled = live && !idle));
+    for (const s of [".d-go", ".d-move", ".d-freq", ".d-dc"]) q(s).disabled = !live || stale || !!run || state === "FAULT";
+    q(".d-freq").disabled ||= !["OFF", "IDLE", "RUN", "DC"].includes(state);
+    q(".d-dc").disabled ||= !["OFF", "IDLE", "DC"].includes(state);
+    q(".d-cal").disabled = state !== "DC";
+    q(".d-simon").checked = dev.sim === "1";
+    q(".d-simon").disabled = state !== "OFF";
+    q(".d-save").disabled = !live || !off;
+    q(".d-def").disabled = !live || !(off || state === "IDLE");
+    $$(".d-param input", root).forEach((i) => (i.disabled = !live || !(off || state === "IDLE")));
+    q(".d-dirty").hidden = !unsaved;
+    text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || (dev.fault === "USB" ? "前回は、USB が切れたので止めました" : ""));
+    text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
+      ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
+    drawCourse();
+  }
+
+  // コース図と数字。動いている間は、返事の合間も速度から位置を進めて描く
+  function drawCourse() {
+    const now = performance.now(), track = val("L_TRACK_MM", 3000), v = +dev.v || 0, ok = !!st() && !cartProblem();
+    const dt = Math.min(now - devAt, PREDICT_MS);
+    const x = ((((+dev.x || 0) + (ok ? v * dt : 0)) % track) + track) % track;     // m/s × ms = mm
+    const moving = ok && Math.abs(v) > 0.002;
+    text(".d-v", ok ? Math.abs(v * 3.6).toFixed(1) : "–");
+    text(".d-x", ok ? x.toFixed(0) : "–");
+    const going = st() === "GOTO";
+    course.draw({
+      x, len: val("L_CART_MM", 187.5), ok,
+      on: val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : dev.sd === "1" ? 0xffff : 0,
+      target: going ? ((+dev.xtgt % track) + track) % track : S.target,
+      mid: ok ? `${+dev.lap < 0 ? "−" : ""}${Math.abs(+dev.lap)} 周` : "位置なし",
+      sub: moving ? (v > 0 ? "前へ" : "後へ") : `1 周 ${track} mm`,
+    });
+    cancelAnimationFrame(raf);
+    if (active && moving && dt < PREDICT_MS) raf = requestAnimationFrame(drawCourse);
+  }
+
+  // ---------------- 状態の問い合わせ ----------------
+  function schedule() {
+    clearTimeout(pollTimer);
+    if (!active) return;
+    pollTimer = setTimeout(() => {
+      // 返事を待っている間は重ねて送らない（1 秒返らなければ、もう一度きく）
+      if (!wrong && (!askedAt || performance.now() - askedAt > STALE_MS)) { askedAt = performance.now(); api.send("INV STATUS"); }
+      if (!devAt || performance.now() - devAt > STALE_MS) paint();
+      schedule();
+    }, run ? POLL_BUSY_MS : MOVING.includes(st()) ? POLL_FAST_MS : POLL_MS);
+  }
+
+  // 画面が隠れたら止める（見ていないところで走り続けないように）
+  document.addEventListener("visibilitychange", () => {
+    if (!active) return;
+    if (document.visibilityState === "hidden") {
+      if (run || MOVING.includes(st())) { stop(); stoppedHidden = true; }
+    } else if (stoppedHidden) {
+      stoppedHidden = false;
+      api.toast("画面が隠れたので止めました");
+    }
+  });
+
+  function onConnect() {
+    dev = {}; P = {}; devAt = askedAt = 0; wrong = ""; armed = unsaved = stoppedHidden = false; run = null;
+    openAt = performance.now();
+    active = true;
+    root.hidden = false;
+    q(".d-params").replaceChildren();
+    api.send("");                    // ボードに残っている書きかけの行を終わらせる
+    api.send("ID");
+    api.send("INV STATUS");
+    api.send("INV GET");
+    schedule();
+    paint();
+  }
+  function onDisconnect() {
+    active = false;
+    if (run) run.cancel = true;
+    clearTimeout(pollTimer);
+    cancelAnimationFrame(raf);
+    root.hidden = true;
+  }
+
+  q(".d-speed").value = S.speed;
+  q(".d-target").value = S.target;
+  return { handleLine, onConnect, onDisconnect, logHost: q(".d-log"), get active() { return active; } };
+}

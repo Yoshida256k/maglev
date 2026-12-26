@@ -4,6 +4,7 @@
 // どちらも「1行受信ごとに onLine」「write(text)」の同じインターフェースにする。
 
 const RP2040_VID = 0x2e8a;
+const S3_VID = 0x303a, S3_PID = 0x1001;     // ESP32-S3 の内蔵 USB（USB-Serial/JTAG）。どの台も同じ
 const BAUD = 115200;
 
 class LineSplitter {
@@ -52,10 +53,18 @@ class SerialTransport extends Base {
   get kind() { return "Web Serial"; }
 
   async open() {
-    this.port = await navigator.serial.requestPort({ filters: [{ usbVendorId: RP2040_VID }] });
+    this.port = await navigator.serial.requestPort({ filters: [{ usbVendorId: RP2040_VID }, { usbVendorId: S3_VID, usbProductId: S3_PID }] });
+    this.s3 = this.port.getInfo?.().usbVendorId === S3_VID;
     await this.port.open({ baudRate: BAUD });
-    // arduino-pico は DTR が立っていないと送信しないことがある
-    await this.port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    if (this.s3) {
+      // S3 は「DTR = OFF・RTS = ON」になった瞬間にリセットがかかる。ブラウザは両方 ON で開くので、RTS を先に、別々に下げる。
+      // 両方 OFF にしておけば、閉じるときにもリセットされない
+      await this.port.setSignals({ requestToSend: false });
+      await this.port.setSignals({ dataTerminalReady: false });
+    } else {
+      // arduino-pico は DTR が立っていないと送信しないことがある
+      await this.port.setSignals({ dataTerminalReady: true, requestToSend: true });
+    }
     this.writer = this.port.writable.getWriter();
     this.reader = this.port.readable.getReader();
     const split = new LineSplitter((l) => this.onLine(l));
@@ -90,8 +99,9 @@ class UsbCdcTransport extends Base {
   get kind() { return "WebUSB"; }
 
   async open() {
-    this.dev = await navigator.usb.requestDevice({ filters: [{ vendorId: RP2040_VID }] });
+    this.dev = await navigator.usb.requestDevice({ filters: [{ vendorId: RP2040_VID }, { vendorId: S3_VID, productId: S3_PID }] });
     const dev = this.dev;
+    this.s3 = dev.vendorId === S3_VID;
     await dev.open();
     if (dev.configuration === null) await dev.selectConfiguration(1);
 
@@ -111,14 +121,14 @@ class UsbCdcTransport extends Base {
     await dev.claimInterface(data.interfaceNumber);
     this.ctrlIf = ctrl ? ctrl.interfaceNumber : data.interfaceNumber;
 
-    // SET_LINE_CODING (115200 8N1), SET_CONTROL_LINE_STATE (DTR | RTS)
+    // SET_LINE_CODING (115200 8N1), SET_CONTROL_LINE_STATE (DTR | RTS。S3 は両方 OFF: リセットに使われる線なので)
     const lc = new Uint8Array(7);
     new DataView(lc.buffer).setUint32(0, BAUD, true);
     lc[6] = 8;
     await dev.controlTransferOut({ requestType: "class", recipient: "interface",
                                    request: 0x20, value: 0, index: this.ctrlIf }, lc);
     await dev.controlTransferOut({ requestType: "class", recipient: "interface",
-                                   request: 0x22, value: 0x03, index: this.ctrlIf });
+                                   request: 0x22, value: this.s3 ? 0x00 : 0x03, index: this.ctrlIf });
 
     const split = new LineSplitter((l) => this.onLine(l));
     const size = this.epIn.packetSize || 64;

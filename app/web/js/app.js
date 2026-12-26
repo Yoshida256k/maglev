@@ -1,4 +1,5 @@
 // アプリの入口: 接続・受信の振り分け・描画のタイミング・前面パネル。
+// ESP32-S3（firmware/s3/）をつないだときは、オシロの画面の代わりに走行の画面 (drive.js) を出す。
 // 部品は generators.js (Gen1/2)、inverter.js、capture.js (計算)、scope.js / readouts.js (表示)、menudefs.js (メニュー)
 import { connect, availableMethods, isAndroid } from "./transport.js";
 import { calcPwm, calcWave } from "./sim.js";
@@ -11,8 +12,10 @@ import { frame, compute, fftDue, TDIVS, FFT_SPANS, FFT_DBDIV } from "./capture.j
 import { renderStatus, renderSidebar } from "./readouts.js";
 import { createSoftkeys } from "./menus.js";
 import { createMenus } from "./menudefs.js";
+import { createDrive } from "./drive.js";
 
 let link = null;                            // transport
+let drive = null;                           // 走行の画面。S3 を初めてつないだときに作る
 let wakeLock = null;
 let raf = 0, rafCompute = false, rafTimer = 0, animTimer = 0, lastSig = "";
 
@@ -27,6 +30,7 @@ function send(cmd) {
 
 let lastInvLog = "";
 function handleLine(line) {
+  if (/^(PRM |\[\w+\] (alive|1s) )/.test(line)) return void (link?.s3 && drive.handleLine(line));   // 定期の表示・パラメータの一覧はログに出さない
   if (line.startsWith("OK INV") || line.startsWith("AUD ")) {
     // ポーリング応答は状態が変わったときだけログに残す
     const st = line.startsWith("OK INV") ? (line.match(/state=(\S+)/) || [])[1] : null;
@@ -34,6 +38,7 @@ function handleLine(line) {
   } else {
     log(line, line.startsWith("ERR") ? "er" : "rx");
   }
+  if (link?.s3) return drive.handleLine(line);
   if (inv.handleLine(line)) return;
   const k = kv(line);
   try {
@@ -82,18 +87,46 @@ $("#connect").addEventListener("click", async () => {
   setStatus(true, link.kind);
   $("#connect").textContent = "切断";
   $("#connect").classList.remove("primary");
-  gens.onConnect();
+  if (!link.s3) gens.onConnect();
   log(`接続 (${link.kind})`, "rx");
+  if (link.s3) showDrive();
   try { wakeLock = await navigator.wakeLock?.request("screen"); } catch {}
+  if (!link || link.s3) return;
   inv.onConnect();
   send("ID");
   send("STATUS");
   redraw();
 });
 
+// S3: オシロの画面を隠して、走行の画面に替える。通信ログは共用
+function showDrive() {
+  if (!drive) {
+    const root = document.createElement("main");
+    root.className = "drive";
+    $(".inst").after(root);
+    drive = createDrive(root, { send, connected: () => !!link, toast, openCart: () => connect(S.method) });
+  }
+  setStatus(true, `地上の S3 (${link.kind})`);
+  $(".inst").hidden = true;
+  $(".brand").innerHTML = "浮いてるミニ四駆<small>運転</small>";
+  drive.logHost.append($("#log"));
+  drive.onConnect();
+}
+
+const brand = $(".brand").innerHTML;
+function hideDrive(lost) {
+  if (!drive?.active) return;
+  drive.onDisconnect();
+  $('[data-panel="util"]').append($("#log"));
+  $(".inst").hidden = false;
+  $(".brand").innerHTML = brand;
+  if (lost) toast("地上のボードとの USB が切れました。ボードは出力を止めます", true);
+}
+
 async function disconnect(closeLink = true) {
   const l = link;
   link = null;
+  hideDrive(!closeLink);
   if (l && closeLink) await l.close();
   gens.onDisconnect();
   setStatus(false);
@@ -151,6 +184,7 @@ function redraw() { schedule(true); }
 function rerender() { schedule(false); }
 // 描画は requestAnimationFrame で行うが、フレームが来ない場合 (裏に回った窓など) に備えてタイマーでも保険をかける
 function schedule(full) {
+  if (drive?.active) return;                          // オシロの画面は隠れている
   rafCompute = rafCompute || full;
   if (raf) return;
   const run = () => {

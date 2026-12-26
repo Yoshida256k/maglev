@@ -8,9 +8,9 @@
 | 作業 | 読むもの | 確認方法 |
 |---|---|---|
 | ファームウェア（`firmware/`、PlatformIO・arduino-pico） | `firmware/README.md`（配線・コマンド）、コードを直すなら `firmware/内部仕様.md` | `firmware/` で `pio run`（Windows では `%USERPROFILE%\.platformio\penv\Scripts\pio.exe`） |
-| ESP32-S3 のファームウェア（`firmware/s3/`、地上 `ground`・台車 `cart` の 2 環境、pioarduino） | `firmware/s3/README.md` | **PowerShell から** `firmware/s3` で `pio run`（Git Bash からは pioarduino の準備が失敗する）。書き込み先は `ports.local.ini` の MAC から自動で決まる |
+| ESP32-S3 のファームウェア（`firmware/s3/`、地上 `ground`・台車 `cart`・通信用 `bridge`、pioarduino） | `firmware/s3/README.md` | **PowerShell から** `firmware/s3` で `pio run`（Git Bash からは pioarduino の準備が失敗する）。書き込み先は `ports.local.ini` の MAC から自動で決まる |
 | 要求仕様の機能を足す | `docs/実装状況.md`、`docs/要求仕様_ファーム.md` の該当する節 | 同上 |
-| 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（変更前後の比較） |
+| 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（オシロの画面の変更前後の比較）、`tools/check_drive.mjs`（S3 用の走行の画面の操作） |
 | CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で各案の `check_clearance.py` |
 | 回路図（`circuit/`、circuitikz） | `circuit/inverter/README.md` | `lualatex` でビルド |
 | 寸法・コイル・電源・部品 | `docs/要求仕様_ハード.md`、`docs/材料表.md` | – |
@@ -24,8 +24,8 @@
 
 ## 決まっていること・未定のこと
 - 駆動方式（第一案：側面 / 第二案：床下）は **未定**（`docs/decisions/001_駆動方式.md`）。片方だけを前提にした変更をするときは、そう伝える。要求仕様の寸法は第一案のもの
-- 位置検出は **台車側のアナログホール＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
-- `firmware/` 直下は今の RP2040 版。S3 版は `firmware/s3/`（地上：Waveshare ESP32-S3-Nano、台車：ESP32-S3 Super Mini）。2 台が交わすデータの形は `firmware/s3/lib/protocol/protocol.h` の 1 か所で決め、変えたら `VERSION` を上げる
+- 位置検出は **台車側のアナログホール＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
+- `firmware/` 直下は今の RP2040 版。S3 版は `firmware/s3/`（地上：Waveshare ESP32-S3-Nano、台車・通信用：ESP32-S3 Super Mini）。2 台が交わすデータの形は `firmware/s3/lib/protocol/protocol.h` の 1 か所で決め、変えたら `VERSION` を上げる
 - 新しく決めたことは `docs/decisions/NNN_題名.md` に 1 件 1 ファイルで書く（状態・理由・採らなかった案）
 
 ## 守ること
