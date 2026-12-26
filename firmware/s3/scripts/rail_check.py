@@ -1,0 +1,222 @@
+"""直線のレールでの運転（センサーなし・ホールセンサーあり）を、S3 2 台だけで確かめる。約 1 分。
+
+台車のボードが走行を模擬する（SIM RAIL：両端に壁のある 600 mm のレール）。モーターも配線もいらない。
+本物の磁石・コイルでの推力や精度は、ここでは分からない（制御のつながりと、端で止まることの確認）。
+
+使い方（firmware/s3 で。モニターは閉じておく。ゲートドライバー・インバーターはつながない）:
+    python scripts/rail_check.py           # --log <ファイル> で受け取った行を残す
+"""
+import argparse
+import configparser
+import sys
+import time
+
+from inv_check import NG, ask, check, kv, state
+from serial_check import INI, Board
+
+
+def main():
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--log")
+    a = ap.parse_args()
+    log = open(a.log, "w", encoding="utf-8") if a.log else None
+
+    def emit(name, text):
+        if log:
+            log.write(f"{time.time():.3f} {name:6s} | {text}\n")
+            log.flush()
+
+    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp.read(INI, encoding="utf-8")
+    g, c = (Board(n, cp[f"env:{n}"].get("custom_mac", ""), cp[f"env:{n}"].get("upload_port"), emit)
+            for n in ("ground", "cart"))
+    time.sleep(0.5)
+
+    st = lambda cmd="STATUS": kv(ask(g, f"INV {cmd}", "INV"))
+    sim = lambda cmd="GET": kv(ask(c, f"SIM {cmd}", "OK SIM"))
+    text = lambda cmd: ask(g, f"INV {cmd}", "INV")
+
+    def setp(**kw):
+        for k, v in kw.items():
+            if "OK" not in ask(g, f"INV SET {k} {v}", "OK INV SET"):
+                check(f"SET {k} {v}", False)
+
+    def far(cmd):
+        """無線で台車へコマンドを送り、返事を待つ"""
+        n = len(g.lines)
+        g.send(f"INV CART {cmd}")
+        end = time.time() + 2
+        while time.time() < end:
+            for t in g.lines[n:]:
+                if t.startswith("CART "):
+                    return t[5:]
+            time.sleep(0.01)
+        return ""
+
+    def off():
+        st("RESET")
+        st("DISABLE")
+        state(g, "OFF", 6)
+
+    def go(place, *cmds, secs=20):
+        """place mm に置いて cmds を実行し、OFF になるまでの (状態, 届いた行, 模擬の台車)"""
+        off()
+        n = len(g.lines)
+        st(f"PLACE {place}")
+        time.sleep(0.25)
+        st("ENABLE")
+        state(g, "IDLE")
+        sim()
+        for x in cmds:
+            t = text(x)
+            if "ERR" in t:
+                return kv(""), [t], sim()
+        d = state(g, "OFF", secs)
+        return d, g.lines[n:], sim()
+
+    # --- 準備 ---
+    for b in (g, c):
+        b.send("ch 6")
+    off()
+    ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    check("最初の設定は直線", kv(ask(g, "INV GET COURSE", "PRM"))["COURSE"] == "1")
+    st("DIR FWD")
+    end = time.time() + 12
+    while time.time() < end and not float(st()["age_ms"]) < 20:
+        time.sleep(0.2)
+    if not check("無線で台車の値が届いている", float(st()["age_ms"]) < 20):
+        sys.exit("無線がつながらないので、ここで止める")
+    for x in ("0", "KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0"):
+        sim(x)
+    st("SIM 1")
+    r = far("SIM RAIL 600")
+    check("地上から無線で台車のコマンドを実行できる", "OK SIM" in r and "rail=600" in r, r[:60])
+    check("知らないコマンドは断る", far("ABC").startswith("ERR"))
+    far("SIM 1")
+
+    # --- センサーなし（MOVE） ---
+    off()
+    d = st()
+    lo, hi = float(d["xlo"]), float(d["xhi"])
+    st("ENABLE"), state(g, "IDLE")
+    check("置いた位置を教えるまで動かさない", "ERR" in text("MOVE 400 1 0.1") or d["est"] == "1")
+    off()
+    st("PLACE 260"), st("ENABLE"), state(g, "IDLE")
+    t = text(f"MOVE {hi - 10:.0f} 1 0.1")
+    check("端に近すぎる目標は断る", "ERR" in t and "out of range" in t, t)
+    d, ls, s = go(260, "MOVE 500 2 0.1")
+    check("MOVE：260 → 500 mm。着いてから SD = Low", d["sd"] == "0" and any("MOVED" in x for x in ls) and any("HOLD END" in x for x in ls)
+          and abs(float(s["x_mm"]) - 500) < 8, f"台車 {s['x_mm']} mm、電流の最大 {s['i_peak']} A")
+    check("　壁に当たらず、電流は 3.5 A 未満（引き寄せの間は少し超える）", s["hits"] == "0" and float(s["i_peak"]) < 3.5)
+    d, ls, s = go(490, "MOVE 270 2 0.1 2")
+    check("MOVE：2 往復して元の位置へ戻る", d["state"] == "OFF" and abs(float(s["x_mm"]) - 490) < 8 and s["hits"] == "0", f"{s['x_mm']} mm")
+    sim("OFFSET 60")
+    d, ls, s = go(300, "MOVE 480 1.5 0.1")
+    e = float(s["x_mm"]) - 480
+    check("MOVE：電気角が合っていなくても、ずれは磁極の間隔（37.5 mm）以内", abs(e) < 37.5 and s["hits"] == "0", f"ずれ {e:+.1f} mm")
+    sim("OFFSET 0")
+    off(), st("PLACE 260"), st("ENABLE"), state(g, "IDLE")
+    st("MOVE 500 1 0.1")
+    time.sleep(1.6)
+    st("DISABLE")
+    d = state(g, "OFF", 4)
+    s = sim()
+    check("MOVE の途中で止める → 減速して SD = Low", d["state"] == "OFF" and 262 < float(s["x_mm"]) < 480 and abs(float(d["xest"]) - float(s["x_mm"])) < 10,
+          f"{s['x_mm']} mm（推定 {d['xest']}）")
+    st("ENABLE"), state(g, "IDLE"), st("MOVE 500 1 0.1")
+    time.sleep(1.8)
+    g.send("INV ESTOP")
+    d = state(g, "FAULT", 1)
+    check("MOVE の途中の ESTOP → FAULT。位置は忘れる", d["fault"] == "CMD" and d["sd"] == "0" and d["est"] == "0")
+    st("RESET")
+
+    # --- 位置を見ながら（端で止まる） ---
+    for ke in (0, 0.9):
+        off()
+        setp(KE=ke)
+        for v, way, x0 in ((4, "FWD", 220), (29, "FWD", 220), (29, "REV", 560)):
+            off()
+            st(f"DIR {way}")
+            d, ls, s = go(x0, f"SPEED {v}", secs=10)
+            x = float(s["x_mm"])
+            ok = d["state"] == "OFF" and d["fault"] == "NONE" and any("EVT INV END" in t for t in ls) and s["hits"] == "0"
+            check(f"KE={ke}：SPEED {v} {way} → 端の手前で止まる", ok and (x < hi + 10 if way == "FWD" else x > lo - 10),
+                  f"{x:.1f} mm（範囲 {lo:.0f}〜{hi:.0f}）、{d['fault']}")
+    st("DIR FWD")
+    d, ls, s = go(230, "GOTO 540")
+    check("GOTO 540", abs(float(s["x_mm"]) - 540) < 5 and any("ARRIVED" in t for t in ls), f"{s['x_mm']} mm")
+    d, ls, s = go(230, "GOTO 540 BACK 2")
+    check("GOTO：2 往復", abs(float(s["x_mm"]) - 230) < 5 and s["hits"] == "0", f"{s['x_mm']} mm")
+    off(), st("ENABLE"), state(g, "IDLE")
+    check("範囲の外の GOTO は断る", "out of range" in text("GOTO 590"))
+    off(), st("PLACE 300"), time.sleep(0.2), st("ENABLE"), state(g, "IDLE"), st("GOTO 500")
+    time.sleep(0.3)
+    sim("JUMP 280")
+    d = state(g, "FAULT", 2)
+    check("レールの外の位置・飛びで止まる", d["fault"] in ("END", "POSJUMP") and d["sd"] == "0", d["fault"])
+
+    # --- ホールセンサー（模擬）：校正 → 位置を見て動かす ---
+    off()
+    sim("0")
+    def rate():  # 1 秒ごとの集計を 3 回分（切り替えた直後の 1 回は捨てる）
+        time.sleep(1.1)
+        n = len(g.lines)
+        time.sleep(3.2)
+        w = [kv(t) for t in g.lines[n:] if " 1s recv=" in t] or [{"recv": 0, "gap_max": 1e9}]
+        return sum(int(x["recv"]) for x in w) / len(w), max(int(x["gap_max"]) for x in w) / 1000
+
+    base, _ = rate()
+    far("HALL CAL 1")
+    k = kv(far("HALL GET"))
+    rx, gap = rate()
+    # 毎秒の回数は周りの Wi-Fi で大きく変わる（同じ条件で 400〜900 回）ので、読み取っていないときと比べる
+    check("本物の入力の読み取り（2 個）が 0.5 ms 以内で、無線の回数が 8 割以上残り、途切れは 20 ms 未満",
+          float(k["us"]) < 500 and rx > 0.8 * base > 0 and gap < 20, f"{k['us']} µs、毎秒 {base:.0f} → {rx:.0f} 回、途切れ 最大 {gap:.1f} ms")
+    check("つながっていない入力では校正できない", far("HALL CAL 0").startswith("ERR"))
+    sim("RAIL 600"), sim("1"), far("SIM HALL 1")
+    time.sleep(0.1)
+    check("校正する前は使えない", "not calibrated" in far("HALL 1"))
+    check("校正する前は、位置なし", st()["pos"] == "0")
+    r = far("HALL WAVE 24")
+    st("PLACE 260"), st("ENABLE"), state(g, "IDLE")
+    far("HALL CAL 1")
+    st("MOVE 340 1 0.1")
+    state(g, "OFF", 12)
+    r = far("HALL CAL 0")
+    k = kv(r)
+    check("センサーなしで動かしながら校正できる", "OK HALL" in r and abs(float(k["ha"]) - 310) < 15 and abs(float(k["hb"]) - 270) < 15 and k["sign"] == "1", r[:110])
+    r = far("HALL 1")
+    time.sleep(0.1)
+    check("使い始めても、置いた位置を教えるまでは位置なし", "on=1" in r and st()["pos"] == "0")
+    d, ls, s = go(240, "GOTO 540 BACK 1")
+    check("ホールセンサーで GOTO（1 往復）", d["fault"] == "NONE" and abs(float(s["x_mm"]) - 240) < 5 and s["hits"] == "0",
+          f"台車 {s['x_mm']} mm、センサー {d['x']} mm")
+    d, ls, s = go(230, "SPEED 6")
+    check("ホールセンサーで SPEED 6 → 端の手前で止まる", d["fault"] == "NONE" and any("EVT INV END" in t for t in ls) and s["hits"] == "0", f"{s['x_mm']} mm {d['fault']}")
+    k = kv(far("HALL GET"))
+    check("読み取りの計算は 0.5 ms 以内（模擬の値で）", float(k["us"]) < 500, f"{k['us']} µs")
+    st("PLACE 300"), time.sleep(0.25), st("ENABLE"), state(g, "IDLE"), st("GOTO 500")
+    time.sleep(0.3)
+    sim("HALL 0"), sim("0")
+    d = state(g, "FAULT", 2)
+    check("センサーの位置がなくなる → 止まる", d["state"] == "FAULT" and d["sd"] == "0", d["fault"])
+
+    bad = [t for b in (g, c) for t in b.lines if "radio restarted" in t or " send_err=" in t and (kv(t)["stuck"], kv(t)["send_err"]) != ("0", "0")]
+    check("この間、無線の送信が一度も固まらない", not bad, " / ".join(bad[:2]))
+
+    # --- 片付け ---
+    off()
+    st("SIM 0")
+    ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    sim("0")
+    for b in (g, c):
+        b.stop = True
+        b.thread.join(1)
+        b.ser.close()
+    print("\n合格" if not NG else f"\n不合格: {len(NG)} 件：" + "、".join(NG))
+    sys.exit(1 if NG else 0)
+
+
+if __name__ == "__main__":
+    main()

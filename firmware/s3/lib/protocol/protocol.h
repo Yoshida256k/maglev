@@ -6,7 +6,7 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 3;
+constexpr uint8_t VERSION = 4;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -15,6 +15,7 @@ enum Type : uint8_t {
   PONG = 4,       // 台車 → 地上：PING に台車の時刻を足して返す
   TELEMETRY = 5,  // 台車 → 地上：位置・速度・測った時刻（1 kHz）
   SIM_DRIVE = 6,  // 地上 → 台車：今の出力。台車が走行を模擬するときだけ使う（試験用）
+  TEXT = 7,       // 地上 → 台車：コマンド（HALL・SIM・PLACE）。台車 → 地上：その返事
 };
 
 struct __attribute__((packed)) Header {
@@ -53,6 +54,11 @@ struct __attribute__((packed)) SimDrive {
   uint8_t on;          // SD = High で出力中
   uint16_t sections;   // ON の区間（ビット 0 = 区間 1）
   uint16_t vdc_10mv;   // 母線電圧
+};
+
+struct __attribute__((packed)) Text {
+  Header h;
+  char s[220];  // 0 で終わる
 };
 
 // 相手（ユニキャスト）への送信の速さ。ESP-NOW の標準は 1 Mbps（802.11b）で、1 kHz の往復には遅すぎる。

@@ -104,7 +104,7 @@ function showDrive() {
     const root = document.createElement("main");
     root.className = "drive";
     $(".inst").after(root);
-    drive = createDrive(root, { send, connected: () => !!link, toast, openCart: () => connect(S.method) });
+    drive = createDrive(root, { send, connected: () => !!link, toast });
   }
   setStatus(true, `地上の S3 (${link.kind})`);
   $(".inst").hidden = true;

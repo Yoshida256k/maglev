@@ -3,6 +3,10 @@
 // INV DC <deg> <m> [秒]  直流励磁：電気角を固定する。既定 10 秒、最長 60 秒で止まる
 // INV SPEED <km/h>      位置に合わせて走る（向きは DIR。0 で減速して止まる）
 // INV GOTO <mm> [FWD|REV] [周]  その位置まで運んで止める。向きを省略すると近いほう
+// INV GOTO <mm> BACK <n>  その位置と今の位置の間を n 往復する
+// INV PLACE <mm>        台車を置いた位置（先頭）を教える。センサーなしの MOVE と、台車のホールセンサーの両方が使う
+// INV MOVE <mm> <km/h> <m> [n]  センサーなしで、その位置まで連れていく（直線だけ。n を付けると n 往復）
+// INV CART <コマンド>    台車へ無線で送る（HALL ...・SIM ...）。返事は "CART ..." で届く
 // INV CAL               直流励磁で引き寄せた状態で実行し、THETA_OFFSET を決める
 // INV SIM <0|1>         台車の模擬走行の値を受け付ける（試験用。1 のときは、インバーターをつながない）
 // INV RELAY <NONE|ALL|番号>...  区間リレーを手で選ぶ（SD = Low のとき。SPEED・GOTO では自動）
@@ -22,7 +26,9 @@
 #include <esp_task_wdt.h>
 #include <esp_cpu.h>
 #include <math.h>
+#include "course.h"
 #include "motion.h"
+#include "openloop.h"
 #include "params.h"
 #include "pwm3.h"
 #include "pwm_probe.h"
@@ -55,19 +61,19 @@ static void event(const char *fmt, ...) {
   xQueueSend(events, &e, 0);
 }
 
-static const double F_MIN = 1, F_MAX = 1500;
-static const double M_STOP_PER_S = 2.0;   // 止めるときに m を下げる速さ。パラメータで遅くできないようにする
+static const float F_MIN = 1, F_MAX = 1500;
+static const float M_STOP_PER_S = 2;   // 止めるときに m を下げる速さ。パラメータで遅くできないようにする
 static const uint32_t PRECHARGE_MS = 10;
-static const double DC_M_MAX = 0.3, DC_SLEW_DEG_S = 90, DC_SEC_DEF = 10, DC_SEC_MAX = 60;
+static const float DC_M_MAX = 0.3f, DC_SLEW_DEG_S = 90, DC_SEC_DEF = 10, DC_SEC_MAX = 60;
 static const uint32_t USB_LOST_MS = 50;   // USB の判定の一瞬の揺れでは止めない
 
-enum State { S_OFF, S_PRECHARGE, S_IDLE, S_RUN, S_DC, S_SYNC, S_GOTO, S_STOPPING, S_RAMPDOWN, S_FAULT };
-static const char *NAMES[] = {"OFF", "PRECHARGE", "IDLE", "RUN", "DC", "SYNC", "GOTO", "STOPPING", "RAMPDOWN", "FAULT"};
+enum State { S_OFF, S_PRECHARGE, S_IDLE, S_RUN, S_DC, S_SYNC, S_GOTO, S_MOVE, S_STOPPING, S_RAMPDOWN, S_FAULT };
+static const char *NAMES[] = {"OFF", "PRECHARGE", "IDLE", "RUN", "DC", "SYNC", "GOTO", "MOVE", "STOPPING", "RAMPDOWN", "FAULT"};
 static State state = S_OFF, afterRamp = S_IDLE;
 static const char *fault = "NONE";
-static double fCur = 0, fTgt = 0, mCur = 0, mTgt = 0;
-static double fRamp = 0;     // この運転での周波数の変化率 [Hz/s]
-static double dcDeg = 0, dcTgt = 0;
+static float fCur = 0, fTgt = 0, mCur = 0, mTgt = 0;
+static float fRamp = 0;     // この運転での周波数の変化率 [Hz/s]
+static float dcDeg = 0, dcTgt = 0;
 static uint32_t prechargeAt = 0, dcUntil = 0;
 static bool rev = false;
 static bool manual = false;   // リレーを手で選んだ
@@ -77,22 +83,30 @@ enum Switch : uint8_t { SW_READY, SW_DECAY, SW_MOVE, SW_CHARGE };  // 区間を�
 static Switch sw = SW_READY;
 static uint32_t swAt = 0, swWait = 0;
 static uint32_t loopMax = 0;  // 制御の計算の間隔の最大 [µs]（STATUS で 0 に戻る）
+static uint32_t ctrlSum = 0, ctrlN = 0, ctrlMax = 0;  // 制御の計算にかかった時間 [CPU サイクル]（STATUS で 0 に戻る）
 static uint32_t lateN = 0;    // 台車の下の区間が、まだ閉じていなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
 static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ回数
 static bool ready = false;
+static int backLegs = 0;      // GOTO の往復の残り（片道の数）
+static double backTo = 0;     // 次に向かう位置
+static bool moveHold = false; // MOVE で着いたら、しばらく保持する（途中で止めたときはしない）
+static float holdMs = 0;     // MOVE の後、保持している時間
 
-static double mLimit(double f) { return fmin(prm::M_ABS, motion::zLimit(f)); }
+static float mLimit(float f) { return fminf(prm::M_ABS, motion::zLimit(f)); }
 static bool synced() { return state == S_SYNC || state == S_GOTO || state == S_STOPPING; }
 
-static double toward(double v, double target, double step) {
-  return v < target ? fmin(v + step, target) : fmax(v - step, target);
+static float toward(float v, float target, float step) {
+  return v < target ? fminf(v + step, target) : fmaxf(v - step, target);
 }
 
-static uint32_t phase(double deg) { return (uint32_t)(int64_t)llround(deg / 360.0 * 4294967296.0); }
+static uint32_t phase(float deg) {
+  float t = deg * (1 / 360.0f);
+  return (uint32_t)(int64_t)((t - floorf(t)) * 4294967296.0f);
+}
 
-static int32_t stepOf(double f) { return (int32_t)(f / pwm3::CARRIER_HZ * 4294967296.0); }
-static int32_t q15(double m) { return (int32_t)lround(m * 32768.0); }
-static void output(double f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
+static int32_t stepOf(float f) { return (int32_t)(f * (4294967296.0f / pwm3::CARRIER_HZ)); }
+static int32_t q15(float m) { return (int32_t)lroundf(m * 32768); }
+static void output(float f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
 
 static void printReport() {
   for (Event e; xQueueReceive(events, &e, 0);) Serial.println(e.text);
@@ -108,19 +122,24 @@ static void printReport() {
   uint32_t th = pwm3::theta(), late = lateN, lm = loopMax;
   bool rv = rev, so = simOn, sd = pwm3::sdHigh();
   uint16_t rel = sections::on();
-  lateN = loopMax = 0;
+  bool est = openloop::known(), line = course::straight();
+  double xe = openloop::x();
+  int legs = state == S_MOVE ? openloop::legs() : state == S_GOTO ? backLegs + 1 : 0;
+  if (state == S_MOVE) vr = openloop::v();
+  uint32_t cs = ctrlN ? ctrlSum / ctrlN : 0, cm = ctrlMax;
+  lateN = loopMax = ctrlSum = ctrlN = ctrlMax = 0;
   xSemaphoreGiveRecursive(mtx);
 
-  double lap = floor(c.x / prm::L_TRACK_MM);
-  static char buf[768];
+  double lap = line ? 0 : floor(c.x / prm::L_TRACK_MM);
+  static char buf[896];
   int n = snprintf(
       buf, sizeof(buf),
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
-      "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f "
-      "isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
+      "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
+      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
-      lm / 1000.0, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
+      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
   Serial.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
@@ -133,6 +152,10 @@ static void toStop(State next) {
 }
 
 static void rampDown(State next) {
+  if (state == S_MOVE) {  // 磁界を止めて、そのまま振幅を下げる
+    if (openloop::v() != 0) openloop::forget();
+    fCur = 0;
+  }
   mTgt = 0;
   afterRamp = next;
   state = S_RAMPDOWN;
@@ -145,6 +168,7 @@ static void brake(State next) {  // 位置に合わせた運転を、減速し�
 }
 
 static void trip(const char *why) {  // すぐに SD = Low。RESET するまで動かせない
+  if (state != S_OFF && state != S_IDLE) openloop::forget();  // 惰性で動いたかもしれない
   toStop(S_FAULT);
   manual = false;  // リレーは T_DECAY の後に全部 OFF
   fault = why;
@@ -168,7 +192,7 @@ static bool sectionsReady(const radio::Cart &c) {
   if (sw == SW_READY) {
     if (sections::late(c.x)) lateN++;
     if (want == sections::on()) return true;
-    if (fabs(c.v) >= prm::V_HOTSWITCH) {  // 先読みしているので、台車が来る前に電流 0 から立ち上がる
+    if (fabsf(c.v) >= prm::V_HOTSWITCH) {  // 先読みしているので、台車が来る前に電流 0 から立ち上がる
       sections::set(want);
       return true;
     }
@@ -196,25 +220,34 @@ static bool sectionsReady(const radio::Cart &c) {
 }
 
 // 位置に合わせた運転の 1 回分
-static void syncStep(double dt) {
+static void syncStep(float dt) {
   radio::Cart c = radio::cart();
   if (const char *why = cartProblem(c)) return trip(why);
   if (!sectionsReady(c)) {
     mCur = 0;
     return;
   }
-  double m = 0;
+  float m = 0;
   motion::Result res = motion::step(dt, c.x, c.v, m);
   switch (res) {
     case motion::STALL: return trip("STALL");
     case motion::WRONG_WAY: return trip("WRONGWAY");
     case motion::OVERSPEED: return trip("OVERSPEED");
+    case motion::OFF_RAIL: return trip("END");
     default: break;
   }
   mCur = m;
   fCur = motion::freq(c.v);
   pwm3::setVector(phase(motion::electricalDeg(c.x, c.v)), stepOf(fCur), q15(m));
-  if (res == motion::ARRIVED) {
+  if (res == motion::ARRIVED && backLegs > 0) {  // 往復：次の端へ
+    double here = motion::target();
+    backLegs--;
+    motion::setTarget(backTo);
+    backTo = here;
+  } else if (res == motion::RAIL_END) {
+    event("EVT INV END x=%.1f", c.x);
+    brake(S_OFF);
+  } else if (res == motion::ARRIVED) {
     event("EVT INV ARRIVED err_mm=%.2f", c.x - motion::target());
   } else if (res == motion::HOLD_END) {
     toStop(S_OFF);  // 保持の電流でコイルが熱くなるので、あとは摩擦で止めておく
@@ -232,16 +265,40 @@ static void syncStep(double dt) {
   }
 }
 
+// センサーなしの運転の 1 回分。止まってから HOLD_TIMEOUT の間は、そのまま引き寄せておく
+static void moveStep(float dt) {
+  radio::Cart c = {};
+  c.x = openloop::x();
+  c.v = openloop::v();
+  bool out = sectionsReady(c);  // リレーの切り替え中は出力が切れる。台車は惰性で進むので、位置の計算は続ける
+  float top = fminf(mTgt, mLimit(fabsf(fCur)));
+  mCur = out ? toward(mCur, top, prm::RAMP_M_PER_S * dt) : 0;
+  mCur = fminf(mCur, top);
+  if (holdMs > 0) {
+    if ((holdMs -= dt * 1000) <= 0) {
+      rampDown(S_OFF);
+      event("EVT INV HOLD END");
+    }
+  } else if (openloop::step(dt, mCur >= top) == openloop::DONE) {
+    event("EVT INV MOVED x=%.1f", openloop::x());
+    if (moveHold) holdMs = fmaxf(prm::HOLD_TIMEOUT, 1);
+    else rampDown(afterRamp);
+  }
+  fCur = motion::freq(openloop::v());
+  // 釣り合うのは、出力の電気角 = 台車の電気角のとき。推力が最大の角度（THETA_OFFSET）より 90° 手前
+  if (out) pwm3::setVector(phase(motion::electricalDeg(openloop::x(), 0) - 90), stepOf(fCur), q15(mCur));
+}
+
 // 模擬走行の台車へ、今の出力を 5 ms ごとに（接点が変わったらすぐ）伝える
 static void feedSim() {
   static uint32_t last = 0;
   static uint16_t lastSec = 0;
   uint16_t sec = prm::RELAY ? sections::closed() : 0xFFFF;
   if (!simOn || (millis() - last < 5 && sec == lastSec)) return;
+  bool on = pwm3::sdHigh();
+  if (!radio::sendSim(pwm3::theta(), synced() || state == S_MOVE || !rev ? fCur : -fCur, on ? mCur : 0, on, sec, prm::VDC)) return;  // 送れなかったら、次の回にすぐ送り直す
   last = millis();
   lastSec = sec;
-  bool on = pwm3::sdHigh();
-  radio::sendSim(pwm3::theta(), synced() || !rev ? fCur : -fCur, on ? mCur : 0, on, sec, prm::VDC);
 }
 
 static void control();
@@ -252,7 +309,12 @@ static void controlTask(void *) {
     vTaskDelayUntil(&wake, 1);  // 1 tick = 1 ms
     esp_task_wdt_reset();
     Lock l;
+    uint32_t t0 = esp_cpu_get_cycle_count();
     control();
+    uint32_t t = esp_cpu_get_cycle_count() - t0;
+    ctrlSum += t;
+    ctrlN++;
+    if (t > ctrlMax) ctrlMax = t;
   }
 }
 
@@ -280,7 +342,7 @@ static void control() {
   static uint32_t lastUs = micros(), usbOkMs = 0;
   uint32_t nowUs = micros();
   feedSim();
-  double dt = (nowUs - lastUs) * 1e-6;
+  float dt = (nowUs - lastUs) * 1e-6f;
   if (nowUs - lastUs > loopMax) loopMax = nowUs - lastUs;
   lastUs = nowUs;
 
@@ -306,26 +368,27 @@ static void control() {
     if (pwm3::startSine()) state = S_IDLE;
     return;
   }
-  if (synced()) return syncStep(fmin(dt, 0.02));
+  if (synced()) return syncStep(fminf(dt, 0.02f));
+  if (state == S_MOVE) return moveStep(fminf(dt, 0.02f));
   if (state == S_RAMPDOWN) {
     mCur = toward(mCur, 0, M_STOP_PER_S * dt);
   } else if (state == S_RUN) {
     // 上げるときは f を先に、下げるときは m を先に。どの瞬間も m ≤ mLimit(f) になる。
     // m を 0 のまま f だけ上げきると台車がついてこないので、制限の内側では f と m を同時に動かす
-    double fNext = toward(fCur, fTgt, fRamp * dt), ms = prm::RAMP_M_PER_S * dt;
+    float fNext = toward(fCur, fTgt, fRamp * dt), ms = prm::RAMP_M_PER_S * dt;
     if (fNext < fCur) {
-      mCur = toward(mCur, fmin(mTgt, mLimit(fTgt)), ms);
+      mCur = toward(mCur, fminf(mTgt, mLimit(fTgt)), ms);
       if (mCur <= mLimit(fNext)) fCur = fNext;
     } else {
       fCur = fNext;
-      mCur = toward(mCur, fmin(mTgt, mLimit(fCur)), ms);
+      mCur = toward(mCur, fminf(mTgt, mLimit(fCur)), ms);
     }
-    mCur = fmin(mCur, mLimit(fCur));
+    mCur = fminf(mCur, mLimit(fCur));
   } else if (state == S_DC) {
-    double d = remainder(dcTgt - dcDeg, 360.0);
+    float d = remainderf(dcTgt - dcDeg, 360);
     dcDeg += toward(0, d, DC_SLEW_DEG_S * dt);
     pwm3::setTheta(phase(dcDeg));
-    mCur = fmin(toward(mCur, fmin(mTgt, mLimit(0)), prm::RAMP_M_PER_S * dt), mLimit(0));
+    mCur = fminf(toward(mCur, fminf(mTgt, mLimit(0)), prm::RAMP_M_PER_S * dt), mLimit(0));
     if ((int32_t)(millis() - dcUntil) >= 0) {
       event("EVT INV DC TIMEOUT");
       rampDown(S_IDLE);
@@ -389,7 +452,9 @@ static void test(const char *what) {
 static bool canSync() {
   if (state != S_IDLE && !synced()) return err("not ready (enable / stop first)"), false;
   double poles = prm::L_TRACK_MM / (2 * prm::TAU_MM);
-  if (fabs(poles - round(poles)) > 1e-3) return err("L_TRACK_MM must be a multiple of 2*TAU_MM"), false;
+  if (course::straight()) {
+    if (course::hi() - course::lo() < 10) return err("rail too short (L_RAIL_MM)"), false;
+  } else if (fabs(poles - round(poles)) > 1e-3) return err("L_TRACK_MM must be a multiple of 2*TAU_MM"), false;
   if (!synced()) jumps0 = radio::cart().jumps;
   if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track"), false;
   if (const char *why = cartProblem(radio::cart())) {
@@ -402,6 +467,8 @@ static bool canSync() {
 static void startSync(State s) {
   if (!synced()) motion::start(radio::cart().v);
   manual = false;
+  openloop::forget();
+  backLegs = 0;
   mTgt = fTgt = 0;
   state = s;
 }
@@ -411,15 +478,65 @@ static void go(const char *args) {
   char way[8] = "";
   int n = sscanf(args, "%lf %7s %lf", &mm, way, &laps);
   int dir = !strcmp(way, "FWD") ? 1 : !strcmp(way, "REV") ? -1 : 0;
-  if (n < 1 || (n > 1 && !dir)) return err("usage: INV GOTO <mm> [FWD|REV] [laps]");
-  if (!(mm >= 0 && mm < prm::L_TRACK_MM)) return errRange("mm", 0, prm::L_TRACK_MM);
+  bool back = !strcmp(way, "BACK"), line = course::straight();
+  if (n < 1 || (n > 1 && !dir && !back) || (back && n < 3)) return err("usage: INV GOTO <mm> [FWD|REV] [laps] | BACK <n>");
+  if (line && dir) return err("no direction on a straight rail");
+  if (line && !(mm >= course::lo() - 0.05 && mm <= course::hi() + 0.05)) return errRange("mm", course::lo(), course::hi());
+  if (!line && !(mm >= 0 && mm < prm::L_TRACK_MM)) return errRange("mm", 0, prm::L_TRACK_MM);
   if (!(laps >= 0 && laps <= 100)) return errRange("laps", 0, 100);
   if (!canSync()) return;
-  double x = radio::cart().x, d = remainder(mm - x, prm::L_TRACK_MM);  // 近いほう
+  double x = radio::cart().x, d = line ? mm - x : remainder(mm - x, prm::L_TRACK_MM);  // 円では近いほう
   if (dir > 0 && d < -prm::POS_TOL) d += prm::L_TRACK_MM;
   if (dir < 0 && d > prm::POS_TOL) d -= prm::L_TRACK_MM;
   startSync(S_GOTO);
+  if (back && laps >= 1) {
+    backLegs = 2 * (int)laps - 1;
+    backTo = line ? fmin(fmax(x, course::lo()), course::hi()) : x;
+  }
   motion::setTarget(x + d + dir * floor(laps) * prm::L_TRACK_MM);
+  report();
+}
+
+static void stopMove(State next) {  // 磁界を減速して止め、少し待って揺れが収まってから切る
+  if (holdMs > 0) return rampDown(next);
+  openloop::stop();
+  moveHold = false;
+  afterRamp = next;
+}
+
+static void move(const char *args) {
+  double mm, kmh, m, n = 0;
+  if (sscanf(args, "%lf %lf %lf %lf", &mm, &kmh, &m, &n) < 3) return err("usage: INV MOVE <mm> <km/h> <m> [n]");
+  if (!course::straight()) return err("straight rail only (COURSE)");
+  double lo = course::lo(true), hi = course::hi(true);
+  if (hi - lo < 10) return err("rail too short (L_RAIL_MM)");
+  if (!openloop::known()) return err("place the cart first (INV PLACE)");
+  if (!(mm >= lo - 0.05 && mm <= hi + 0.05)) return errRange("mm", lo, hi);
+  if (!(kmh >= 0.1 && kmh <= prm::V_MAX * 3.6 + 1e-4)) return errRange("km/h", 0.1, prm::V_MAX * 3.6);
+  if (!(m > 0 && m <= prm::M_ABS + 1e-6)) return errRange("m", 0, prm::M_ABS);
+  if (!(n >= 0 && n <= 100)) return errRange("n", 0, 100);
+  if (state != S_IDLE) return err("not ready (enable / stop first)");
+  if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track");
+  manual = false;
+  afterRamp = S_OFF;
+  moveHold = true;
+  holdMs = fCur = mCur = 0;
+  mTgt = m;
+  openloop::start(mm, kmh / 3.6, n >= 1 ? 2 * (int)n : 1);
+  state = S_MOVE;
+  report();
+}
+
+// 置いた位置を教える。台車のホールセンサーにも送る
+static void place(const char *args) {
+  double mm, lo = course::straight() ? prm::L_CART_MM : 0, hi = course::straight() ? prm::L_RAIL_MM : prm::L_TRACK_MM;
+  if (sscanf(args, "%lf", &mm) != 1) return err("usage: INV PLACE <mm>");
+  if (!(mm >= lo && mm <= hi)) return errRange("mm", lo, hi);
+  if (state != S_OFF && state != S_IDLE && state != S_FAULT) return err("stop first");
+  openloop::place(mm);
+  char t[32];
+  snprintf(t, sizeof(t), "PLACE %.1f", mm);
+  radio::sendText(t);  // 台車がいなくても、センサーなしなら使える
   report();
 }
 
@@ -451,13 +568,14 @@ static bool command(const char *line, const char *sub, const char *arg) {
     double f, m, a = prm::RAMP_F_HZ_PER_S;
     if (sscanf(line + 3, "%*s %lf %lf %lf", &f, &m, &a) < 2) return err("usage: INV RUN <f_hz> <m> [hz_per_s]"), true;
     if (!(f >= F_MIN && f <= F_MAX)) return err("f out of range 1-1500"), true;
-    if (!(m >= 0 && m <= prm::M_ABS + 1e-9)) return errRange("m", 0, prm::M_ABS), true;
+    if (!(m >= 0 && m <= prm::M_ABS + 1e-6)) return errRange("m", 0, prm::M_ABS), true;
     if (!(a >= 0.1 && a <= 100000)) return err("hz_per_s out of range 0.1-100000"), true;
     if (state != S_IDLE && state != S_RUN && state != S_DC) return err("not ready (enable first)"), true;
     if (state == S_DC) fCur = 0;  // 引き寄せた角度から回し始める
     fTgt = f;
     mTgt = m;
     fRamp = a;
+    openloop::forget();
     state = S_RUN;
     report();
   } else if (!strcmp(sub, "DC")) {
@@ -465,7 +583,7 @@ static bool command(const char *line, const char *sub, const char *arg) {
     if (sscanf(line + 3, "%*s %lf %lf %lf", &deg, &m, &sec) < 2) return err("usage: INV DC <deg> <m> [sec]"), true;
     if (!(fabs(deg) <= 3600)) return err("deg out of range"), true;
     double hi = fmin(DC_M_MAX, prm::M_ABS);
-    if (!(m >= 0 && m <= hi + 1e-9)) return errRange("m", 0, hi), true;
+    if (!(m >= 0 && m <= hi + 1e-6)) return errRange("m", 0, hi), true;
     if (!(sec >= 1 && sec <= DC_SEC_MAX)) return errRange("sec", 1, DC_SEC_MAX), true;
     if (state != S_IDLE && state != S_DC) return err("not ready (enable / stop first)"), true;
     dcTgt = deg;
@@ -473,18 +591,30 @@ static bool command(const char *line, const char *sub, const char *arg) {
     dcUntil = millis() + (uint32_t)(sec * 1000);
     fCur = fTgt = 0;
     mTgt = m;
+    openloop::forget();
     state = S_DC;
     report();
   } else if (!strcmp(sub, "SPEED")) {
     double kmh;
     if (sscanf(line + 3, "%*s %lf", &kmh) != 1) return err("usage: INV SPEED <km/h>"), true;
-    if (!(kmh >= 0 && kmh <= prm::V_MAX * 3.6 + 1e-6)) return errRange("km/h", 0, prm::V_MAX * 3.6), true;
+    if (!(kmh >= 0 && kmh <= prm::V_MAX * 3.6 + 1e-4)) return errRange("km/h", 0, prm::V_MAX * 3.6), true;
     if (!canSync()) return true;
     startSync(S_SYNC);
     motion::setSpeed(kmh / 3.6 * (rev ? -1 : 1));
     report();
   } else if (!strcmp(sub, "GOTO")) {
     go(strstr(line, "GOTO") + 4);
+  } else if (!strcmp(sub, "MOVE")) {
+    move(strstr(line, "MOVE") + 4);
+  } else if (!strcmp(sub, "PLACE")) {
+    place(strstr(line, "PLACE") + 5);
+  } else if (!strcmp(sub, "CART")) {
+    const char *t = strstr(line, "CART") + 4;
+    while (*t == ' ') t++;
+    if (synced()) return err("stop first"), true;
+    if (!*t) return err("usage: INV CART <command>"), true;
+    if (radio::sendText(t)) Serial.println("OK INV CART sent");
+    else err("cart not connected");
   } else if (!strcmp(sub, "CAL")) {
     radio::Cart c = radio::cart();
     if (state != S_DC || fabs(remainder(dcTgt - dcDeg, 360.0)) > 0.1) return err("run INV DC first and wait"), true;
@@ -523,6 +653,7 @@ static bool command(const char *line, const char *sub, const char *arg) {
   } else if (!strcmp(sub, "STOP")) {
     if (state == S_RUN || state == S_DC) rampDown(S_IDLE);
     if (synced()) brake(S_IDLE);
+    if (state == S_MOVE) stopMove(S_IDLE);
     report();
   } else if (!strcmp(sub, "ESTOP")) {
     trip("CMD");  // 止まっていても、RESET するまで動かせないようにする
@@ -538,6 +669,8 @@ static bool command(const char *line, const char *sub, const char *arg) {
   } else if (!strcmp(sub, "DISABLE")) {
     if (synced()) {
       brake(S_OFF);
+    } else if (state == S_MOVE) {
+      stopMove(S_OFF);
     } else if (state == S_RUN || state == S_DC || state == S_RAMPDOWN) {
       rampDown(S_OFF);
     } else if (state != S_FAULT) {  // FAULT は RESET でだけ解除する

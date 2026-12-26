@@ -6,6 +6,7 @@
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <protocol.h>
+#include <sender.h>
 #include "params.h"
 
 namespace radio {
@@ -131,6 +132,8 @@ static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
   portEXIT_CRITICAL(&mux);
 }
 
+static QueueHandle_t texts;  // 台車からの返事。loop() が表示する
+
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
   if (proto::valid(data, len, proto::TELEMETRY, sizeof(proto::Telemetry))) {
@@ -141,6 +144,8 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
     onPong(p, now);
+  } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
+    xQueueSend(texts, data, 0);
   } else if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
     if (!peerFound) {
       memcpy(peerMac, info->src_addr, 6);
@@ -159,11 +164,18 @@ static bool addPeer(const uint8_t *mac) {
   return esp_now_add_peer(&p) == ESP_OK;
 }
 
-// 相手がいないのに送り続けると、再送で送信待ちが詰まる。返事のある間だけ送り、失敗は数える
-static uint32_t txErr = 0;
+// 相手がいないのに送り続けると、再送で送信待ちが詰まる。返事のある間だけ送る
+static proto::Sender tx;
+static bool waiting = false;            // PING・コマンドが、送信の空きを待っている。その間、模擬の出力（1 ms ごと）は譲る
+static QueueHandle_t outTexts;          // 台車へのコマンドの送信待ち
 static bool cartAlive() { return peerAdded && millis() - lastPongMs < 1000; }
-static void send(const uint8_t *mac, const void *data, size_t len) {
-  if (esp_now_send(mac, (const uint8_t *)data, len) != ESP_OK) txErr++;
+static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
+
+static bool startEspNow() {
+  if (esp_now_init() != ESP_OK) return false;
+  esp_now_register_recv_cb(onRecv);
+  esp_now_register_send_cb(onSent);
+  return addPeer(BCAST);
 }
 
 static void printStats(const char *tag, const Stats &s) {
@@ -210,20 +222,25 @@ bool handleLine(const char *line) {
 }
 
 void begin() {
+  texts = xQueueCreate(4, sizeof(proto::Text));
+  outTexts = xQueueCreate(4, sizeof(proto::Text));
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);  // 省電力を切る（受信の遅れを減らす）
-  if (esp_now_init() != ESP_OK) {
+  if (!startEspNow()) {
     Serial.println("[ground] esp_now_init failed");
     return;
   }
-  esp_now_register_recv_cb(onRecv);
-  addPeer(BCAST);
   Serial.printf("[ground] ESP-NOW ready, channel=%d. searching cart...\n", (int)WiFi.channel());
 }
 
 void poll() {
   static uint32_t lastHello = 0, lastPing = 0, seq = 0;
   uint32_t nowMs = millis();
+  static proto::Text t;
+  while (xQueueReceive(texts, &t, 0)) {
+    t.s[sizeof(t.s) - 1] = 0;
+    Serial.printf("CART %s\n", t.s);
+  }
   if (!peerAdded && peerFound) {
     peerAdded = addPeer(peerMac);
     if (peerAdded) proto::setPeerRate(peerMac);
@@ -231,15 +248,26 @@ void poll() {
                   peerMac[2], peerMac[3], peerMac[4], peerMac[5]);
   }
   // 台車を探している間と、返事が 1 秒ないとき（台車の再起動など）は HELLO で呼びかける
+  waiting = false;
   if (!cartAlive() && nowMs - lastHello >= 500) {
-    lastHello = nowMs;
     proto::Header h{proto::VERSION, proto::HELLO};
-    send(BCAST, &h, sizeof(h));
+    if (tx.send(BCAST, &h, sizeof(h))) lastHello = nowMs;
+    else waiting = true;
   }
   if (cartAlive() && nowMs - lastPing >= PING_PERIOD_MS) {
-    lastPing = nowMs;
-    proto::Ping p{{proto::VERSION, proto::PING}, seq++, micros(), 0};
-    send(peerMac, &p, sizeof(p));
+    proto::Ping p{{proto::VERSION, proto::PING}, seq, micros(), 0};
+    if (tx.send(peerMac, &p, sizeof(p))) seq++, lastPing = nowMs;
+    else waiting = true;
+  }
+  if (xQueuePeek(outTexts, &t, 0)) {
+    if (!cartAlive() || tx.send(peerMac, &t, sizeof(t))) xQueueReceive(outTexts, &t, 0);
+    else waiting = true;
+  }
+  if (tx.broken()) {  // 送信だけが止まった。無線を入れ直す（途切れが長ければ、運転は FAULT RADIO で止まる）
+    peerAdded = false;
+    tx.restart();
+    startEspNow();
+    Serial.println("[ground] radio restarted");
   }
 }
 
@@ -250,7 +278,7 @@ void printSecond() {
   win = ZERO;
   portEXIT_CRITICAL(&mux);
   printStats("1s", s);
-  Serial.printf(" sync_rtt=%lu tx_err=%lu\n", (unsigned long)bestRtt, (unsigned long)txErr);
+  Serial.printf(" sync_rtt=%lu tx_err=%lu\n", (unsigned long)bestRtt, (unsigned long)tx.errors);
 }
 
 Cart cart() {
@@ -270,16 +298,23 @@ Cart cart() {
   c.ageUs = dt > 0 && (uint32_t)dt > quiet ? (uint32_t)dt : quiet;
   c.valid = t.flags & proto::POS_VALID;
   c.sim = t.flags & proto::SIMULATED;
-  c.v = t.vel_mm_s * 1e-3;
-  c.x = totalMm(t) + t.vel_mm_s * (dt * 1e-6);
+  c.v = t.vel_mm_s * 1e-3f;
+  c.x = totalMm(t) + t.vel_mm_s * (dt * 1e-6f);
   return c;
 }
 
-void sendSim(uint32_t theta, double fHz, double m, bool on, uint16_t sections, double vdc) {
-  if (!cartAlive() || !synced) return;
-  proto::SimDrive d{{proto::VERSION, proto::SIM_DRIVE}, micros() - (uint32_t)clockOfs, theta, (int32_t)lround(fHz * 1000),
-                    (int16_t)lround(m * 32767), on, sections, (uint16_t)lround(vdc * 100)};
-  send(peerMac, &d, sizeof(d));
+bool sendText(const char *s) {
+  if (!cartAlive()) return false;
+  proto::Text t{{proto::VERSION, proto::TEXT}, {}};
+  strlcpy(t.s, s, sizeof(t.s));
+  return xQueueSend(outTexts, &t, 0);
+}
+
+bool sendSim(uint32_t theta, float fHz, float m, bool on, uint16_t sections, float vdc) {
+  if (!cartAlive() || !synced || waiting) return false;
+  proto::SimDrive d{{proto::VERSION, proto::SIM_DRIVE}, micros() - (uint32_t)clockOfs, theta, (int32_t)lroundf(fHz * 1000),
+                    (int16_t)lroundf(m * 32767), on, sections, (uint16_t)lroundf(vdc * 100)};
+  return tx.send(peerMac, &d, sizeof(d));  // 前の送信が終わっていなければ false
 }
 
 }  // namespace radio

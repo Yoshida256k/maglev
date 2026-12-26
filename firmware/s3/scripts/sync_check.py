@@ -77,6 +77,7 @@ def main():
     st("INV DISABLE")
     state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    setp(COURSE=0)  # 円のコース（直線は rail_check.py）
     st("INV SIM 0")
     st("INV DIR FWD")
     end = time.time() + 12

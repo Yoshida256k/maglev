@@ -4,14 +4,14 @@
 
 namespace prm {
 
-#define X(name, def, lo, hi, unit) double name = def;
+#define X(name, def, lo, hi, unit) float name = def;
 PARAM_LIST(X)
 #undef X
 
 struct Entry {
   const char *name;
-  double *v;
-  double def, lo, hi;
+  float *v;
+  float def, lo, hi;
   const char *unit;
 };
 static const Entry TABLE[] = {
@@ -21,7 +21,7 @@ static const Entry TABLE[] = {
 };
 static const char *NVS_NAME = "maglev-inv";
 
-static bool inRange(const Entry &e, double v) { return v >= e.lo && v <= e.hi; }  // NaN は false
+static bool inRange(const Entry &e, float v) { return v >= e.lo && v <= e.hi; }  // NaN は false
 
 static const Entry *find(const char *name) {
   for (auto &e : TABLE)
@@ -42,7 +42,7 @@ void load() {
   char k[12];
   for (auto &e : TABLE) {
     key(e, k);
-    double v = p.isKey(k) ? p.getDouble(k, e.def) : e.def;
+    float v = p.isKey(k) ? (float)p.getDouble(k, e.def) : e.def;
     *e.v = inRange(e, v) ? v : e.def;
     if (*e.v != e.def) Serial.printf("[ground] saved param %s=%g\n", e.name, *e.v);
   }
@@ -56,7 +56,7 @@ bool save() {
   char k[12];
   for (auto &e : TABLE) {
     key(e, k);
-    if ((p.isKey(k) ? p.getDouble(k, e.def) : e.def) == *e.v) continue;  // 変わったものだけ書く
+    if ((p.isKey(k) ? (float)p.getDouble(k, e.def) : e.def) == *e.v) continue;  // 変わったものだけ書く
     ok &= p.putDouble(k, *e.v) == sizeof(double);
   }
   p.end();
@@ -67,7 +67,8 @@ void defaults() {
   for (auto &e : TABLE) *e.v = e.def;
 }
 
-bool set(const char *name, double v) {
+bool set(const char *name, double value) {
+  float v = value;
   const Entry *e = find(name);
   if (!e) {
     Serial.printf("ERR INV unknown parameter %s\n", name);

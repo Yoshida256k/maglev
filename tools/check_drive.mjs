@@ -1,4 +1,4 @@
-// 操作アプリの「走行の画面」（S3 用、app/web/js/drive.js）を、ブラウザで実際に操作して確かめる。約 40 秒
+// 操作アプリの「走行の画面」（S3 用、app/web/js/drive.js）を、ブラウザで実際に操作して確かめる。直線のレール → 円の順に、約 1 分
 //
 //   node tools/check_drive.mjs                    偽のボードで確かめる（機材はいらない）
 //   node tools/check_drive.mjs --real             USB につないだ本物の S3 で確かめる（地上と台車。台車は模擬走行）
@@ -54,8 +54,11 @@ async function fakeBoards() {
   const defs = [...src.matchAll(/^\s+X\((\w+),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*"([^"]*)"\)/gm)]
     .map((m) => [m[1], ...m.slice(2, 5).map((v) => (v.trim() === "M_CEIL" ? 0.3 : +v)), m[5]]);
   const prm = Object.fromEntries(defs.map((d) => [d[0], d[1]]));
-  const c = { on: false, x: 0, v: 0, mute: 0 };
-  const g = { st: "OFF", fault: "NONE", dir: "FWD", f: 0, m: 0, ft: 0, mt: 0, deg: 0, vt: 0, xt: 0, sim: 0, after: "OFF", t: 0, arrived: 0 };
+  const c = { on: false, x: 0, v: 0, mute: 0, rail: 0, simHall: 0, hall: 0, cal: 0, busy: 0, from: 0, placed: 0, wave: 24 };
+  const g = { st: "OFF", fault: "NONE", dir: "FWD", f: 0, m: 0, ft: 0, mt: 0, deg: 0, vt: 0, xt: 0, sim: 0, after: "OFF", t: 0, arrived: 0, est: 0, xe: 0, ve: 0, legs: 0, back: [] };
+  const line1 = () => prm.COURSE === 1, spare = (open) => prm.END_MM + (open ? prm.TAU_MM : 0);
+  const lo = (open) => prm.L_CART_MM + spare(open), hi = (open) => prm.L_RAIL_MM - spare(open);
+  const pos = () => +(c.on && (!c.simHall || (c.hall && c.placed)));
   const dev = {};
   const make = (role, cmd) => {
     let buf = "";
@@ -64,9 +67,9 @@ async function fakeBoards() {
   };
   const say = (s) => dev.ground.say(s), age = () => (Date.now() < c.mute ? 300 : 1.2);
   const status = () => say(`OK INV state=${g.st} f=${g.f.toFixed(3)} ftgt=${g.ft} m=${g.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${g.deg.toFixed(1)} dir=${g.dir} ` +
-    `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${+c.on} x=${(((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=0 xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0`);
-  const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = 0; };
+    `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}`);
+  const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
   const line = (n) => { const d = defs.find((x) => x[0] === n); return `PRM ${n}=${prm[n]} def=${d[1]} min=${d[2]} max=${d[3]} unit=${d[4]}`; };
@@ -97,25 +100,60 @@ async function fakeBoards() {
       case "CAL": prm.THETA_OFFSET = 87.5; say("OK INV CAL THETA_OFFSET=87.50"); return true;
       case "SPEED": case "GOTO":
         if (g.st !== "IDLE" && !sync) return err("not ready (enable / stop first)");
+        if (!pos()) return err("cart not ready (POS)");
         if (+c.on !== g.sim) return err("cart not ready (SIM)");
+        g.est = 0; g.back = [];
         if (a[1] === "SPEED") { g.st = "SYNC"; g.vt = +a[2] / 3.6 * (g.dir === "REV" ? -1 : 1); } else {
+          if (line1()) {
+            if (!(+a[2] >= lo() && +a[2] <= hi())) return err(`mm out of range ${lo()}-${hi()}`);
+            for (let i = 0; i < (a[3] === "BACK" ? +a[4] : 0) * 2 - 1; i++) g.back.push(i % 2 ? +a[2] : c.x);
+            g.st = "GOTO"; g.arrived = 0; g.xt = +a[2]; break;
+          }
           const d = +a[2] - (((c.x % 3000) + 3000) % 3000);
           g.st = "GOTO"; g.arrived = 0; g.xt = c.x + d - 3000 * Math.round(d / 3000);
         }
         break;
+      case "MOVE":
+        if (g.st !== "IDLE") return err("not ready (enable / stop first)");
+        if (!g.est) return err("place the cart first (INV PLACE)");
+        if (!(+a[2] >= lo(1) && +a[2] <= hi(1))) return err(`mm out of range ${lo(1)}-${hi(1)}`);
+        Object.assign(g, { st: "MOVE", from: g.xe, xt: +a[2], vm: +a[3] / 3.6, legs: Math.max(1, 2 * +(a[5] || 0)), t: Date.now(), mt: +a[4] });
+        break;
+      case "PLACE": g.est = 1; g.xe = +a[2]; setTimeout(() => cartCmd(`PLACE ${a[2]}`, (t) => say(`CART ${t}`)), 5); break;
+      case "CART": say("OK INV CART sent"); setTimeout(() => { const t = a.slice(2).join(" "); cartCmd(t, (x) => say(`CART ${x}`)) || say(`CART ERR unknown command ${t}`); }, 5); return true;
     }
     status();
     return true;
   });
-  make("cart", (l) => {
-    const a = l.trim().split(/\s+/);
-    if (a[0] !== "SIM") return false;
-    if (a[1] === "1") Object.assign(c, { on: true, x: 0, v: 0 });
-    if (a[1] === "0") c.on = false;
-    if (a[1] === "MUTE") c.mute = Date.now() + +a[2];
-    dev.cart.say(`OK SIM on=${+c.on}`);
+  // 台車のコマンド。USB と、地上からの無線（INV CART）の両方から使う
+  function cartCmd(l, out) {
+    const a = l.trim().split(/\s+/), used = () => c.on && c.simHall && c.hall;
+    if (a[0] === "PLACE") {
+      if (c.on) c.x = +a[1];
+      c.placed = +!!(c.hall && c.simHall);
+      out(`OK PLACE x=${a[1]} hall=${+!!used()} ok=${used() ? c.placed : +c.on}`);
+    } else if (a[0] === "SIM") {
+      if (a[1] === "1") Object.assign(c, { on: true, x: c.rail ? 250 : 0, v: 0 });
+      if (a[1] === "0") c.on = false;
+      if (a[1] === "RAIL") c.rail = +a[2];
+      if (a[1] === "HALL") Object.assign(c, { simHall: +a[2], hall: 0, cal: 0, busy: 0, placed: 0 });
+      if (a[1] === "MUTE") c.mute = Date.now() + +a[2];
+      out(`OK SIM on=${+c.on} rail=${c.rail} hits=0 hall=${c.simHall}`);
+    } else if (a[0] === "HALL") {
+      if (a[1] === "WAVE") c.wave = +a[2];
+      if (a[1] === "CAL" && a[2] === "1") { c.busy = 1; c.from = c.x; }
+      if (a[1] === "CAL" && a[2] === "0") {
+        if (!c.simHall) return out("ERR HALL signal too small a=3 b=2 mV"), true;
+        if (Math.abs(c.x - c.from) < c.wave * 0.8) return c.busy = 0, out("ERR HALL move more than one wave"), true;
+        c.busy = 0; c.cal = 1;
+      }
+      if (a[1] === "1" && !c.cal) return out("ERR HALL not calibrated"), true;
+      if (a[1] === "0" || a[1] === "1") c.hall = +a[1];
+      out(`OK HALL on=${c.hall} cal=${c.cal} busy=${c.busy} pos=${c.placed} x=${c.x.toFixed(1)} a=1650 b=1950 amp=1.00 wave=${c.wave.toFixed(2)} ha=300 hb=280 sign=1 moved=0 us=200`);
+    } else return false;
     return true;
-  });
+  }
+  make("cart", (l) => cartCmd(l, dev.cart.say));
   make("bridge", () => false);
   let t0 = Date.now();
   setInterval(() => {
@@ -129,10 +167,24 @@ async function fakeBoards() {
     if (g.st === "GOTO") {
       const e = (g.xt - c.x) / 1000;
       g.vt = Math.sign(e) * Math.min(1, Math.abs(e) * 5);
-      if (!g.arrived && Math.abs(e) < 0.002) { g.arrived = now; say(`EVT INV ARRIVED err_mm=${(e * 1000).toFixed(2)}`); }
+      if (g.back.length && Math.abs(e) < 0.002) g.xt = g.back.shift();
+      else if (!g.arrived && Math.abs(e) < 0.002) { g.arrived = now; say(`EVT INV ARRIVED err_mm=${(e * 1000).toFixed(2)}`); }
       if (g.arrived && now - g.arrived > 1000) { off("OFF"); say("EVT INV HOLD END"); status(); }
     }
-    c.v = to(c.v, ["SYNC", "GOTO", "STOPPING"].includes(g.st) ? g.vt : 0, g.st === "GOTO" ? 20 : 3);
+    if (g.st === "SYNC" && line1()) {
+      const room = (g.vt > 0 ? hi() - c.x : c.x - lo()) / 1000;
+      if (g.vt && room < 0.003) { g.st = "STOPPING"; g.vt = 0; say(`EVT INV END x=${c.x.toFixed(1)}`); }
+    }
+    if (g.st === "MOVE" && now - g.t > 400) {
+      const e = g.xt - g.xe, d = g.vm * dt * 1000;
+      g.ve = Math.sign(e) * g.vm;
+      if (Math.abs(e) > d) g.xe += Math.sign(e) * d;
+      else if (g.xe = g.xt, --g.legs) [g.xt, g.from] = [g.from, g.xt];
+      else { if (c.on) c.x = g.xe; say(`EVT INV MOVED x=${g.xe.toFixed(1)}`); off("OFF"); status(); }
+      if (c.on) c.x = g.xe;
+    }
+    if (g.st === "SYNC" && line1()) g.lim = Math.sign(g.vt) * Math.min(Math.abs(g.vt), Math.max(0, (g.vt > 0 ? hi() - c.x : c.x - lo()) / 1000) * 5); else g.lim = g.vt;
+    c.v = to(c.v, ["SYNC", "GOTO", "STOPPING"].includes(g.st) ? g.lim : 0, g.st === "GOTO" || line1() ? 20 : 3);
     c.x += c.v * dt * 1000;
     if (g.st === "STOPPING" && !c.v) { off("OFF"); status(); }
   }, 5).unref();
@@ -188,7 +240,11 @@ const connect = (role) => page.evaluate((r) => { window.__pick = r; document.que
 const OFF = "停止（出力なし）";
 const shot = async (name) => { if (SHOTS) { await mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
 
-if (REAL) { await sleep(1200); cart("SIM 0"); boards.ground.write("\nINV RESET\nINV DISABLE\nINV SIM 0\n"); await sleep(200); }
+if (REAL) {   // 前の試験で残った設定・置いた位置を消すため、地上を再起動してから始める
+  await sleep(1200); cart("SIM HALL 0"); cart("SIM 0");
+  boards.ground.write("\nINV DISABLE\nreboot\n"); await sleep(5000);
+  boards.ground.write("\nINV DEFAULTS\n"); await sleep(300);
+}
 
 // 1. 接続
 await connect("ground");
@@ -199,22 +255,93 @@ const nParam = [...(await readFile(path.join(ROOT, "firmware/s3/src/ground/param
 check("設定に全部のパラメータが出る", (await page.locator(".d-param").count()) === nParam, `${await page.locator(".d-param").count()} / ${nParam}`);
 check("説明のないパラメータがない", !(await text(".d-params")).includes("その他"));
 
-// 2. 台車の位置がないときは、出力を入れない
+// 2. 直線：位置を教える前・位置がないときは、出力を入れない
+const X = async () => parseFloat((await text(".d-x")).replace("約", ""));
+const idle = () => until(async () => (await text(".d-v")) === "0.0", 6000);
+check("最初は直線のコース", await until(async () => (await page.locator(".drive.line").count()) === 1) && await page.locator(".d-open").isVisible() && !(await page.locator(".d-run").isVisible()));
 tx.length = 0;
+await click(".d-mv");
+check("置いた位置を教えないと動かさない", await toast(/先に「位置合わせ」/) && !tx.length, tx.join());
+await click('.d-mode [data-v="hall"]');
+check("センサーありに切り替えると、走行と位置決めが出る", await page.locator(".d-run").isVisible() && await page.locator(".d-goto").isVisible() && !(await page.locator(".d-open").isVisible()));
 await click(".d-go");
 check("位置がないと走らせない", await toast(/位置を測れていません|無線が届いて/) && !tx.length, tx.join());
 
-// 3. 模擬走行
+// 3. 直線・センサーなし（模擬走行の台車で、本当に動いたかも見る）
+await click('.d-mode [data-v="open"]');
+await fill(".d-here", 260);
 await click(".d-test summary");
 await click(".d-simon");
-await page.evaluate(() => { window.__pick = "bridge"; });
-await click(".d-cart1");
-check("台車でないボードを選ぶと知らせる", await toast(/台車のボードではない/));
-await page.evaluate(() => { window.__pick = "cart"; });
-await click(".d-cart1");
-check("台車の模擬走行を始める", await toast(/模擬走行を始めました/) && await until(async () => (await text(".d-radio")) === "無線 OK"));
+check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 260), `${await text(".d-radio")} ${await text(".d-x")}`);
+const move = async (mm, trips = 0, kmh = 2) => { await fill('[data-k="mTarget"]', mm); await fill('[data-k="mSpeed"]', kmh); await fill('[data-k="trips"]', trips); await click(".d-mv"); };
+await move(590);
+check("動かせる範囲の外は断る", await toast(/目標は 255〜532 mm/), await text("#toast"));
+await move(420);
+check("センサーなしで動かす（確認が 1 回出る）", await isState("センサーなしで移動中") && dialogs.length === 1);
+await shot("直線_センサーなし_1280x800");
+check("着いたら知らせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000));
+check("台車が目標にいる", Math.abs(await X() - 420) <= 8, `${await text(".d-x")} mm`);
+await move(300, 1);
+await isState("センサーなしで移動中");
+check("往復して、元の位置に戻る", await toast(/目標まで動かしました/, 12000) && await isState(OFF, 4000) && Math.abs(await X() - 420) <= 8, `${await text(".d-x")} mm`);
+await move(300, 0, 0.3);
+await isState("センサーなしで移動中"); await sleep(1300);
+await click(".d-open .d-stop");
+check("途中で止められる", await isState(OFF, 4000) && await X() > 301 && await X() < 419, `${await text(".d-x")} mm`);
+await idle();
 
-// 4. 走る・速さを変える・止める
+// 4. 直線・位置を見ながら（端の手前で自分で止まる）
+await click(".d-set-here"); await sleep(200);
+await click('.d-mode [data-v="hall"]');
+await fill(".d-speed", 3);
+await click('.d-dir [data-v="FWD"]');
+await click(".d-go");
+check("端の手前で、自分で止まって知らせる", await toast(/レールの端の手前/, 6000) && await isState(OFF, 4000));
+await idle();
+check("止まった位置が、先頭の入ってよい範囲の中", await X() <= 571 && await X() > 540, `${await text(".d-x")} mm`);
+const rail = await page.locator(".d-course").boundingBox();
+await page.mouse.click(rail.x + rail.width * (30 + 740 * 0.6) / 800, rail.y + rail.height * 62 / 130);
+check("コース図をタップすると目標になる", Math.abs(+(await page.inputValue(".d-target")) - 360) <= 5, await page.inputValue(".d-target"));
+await fill(".d-back", 1);
+await click(".d-move");
+check("運んで、元の位置に戻る（往復）", await isState("位置決め中") && await toast(/着きました/, 12000) && await isState(OFF, 6000) && await X() > 540, `${await text(".d-x")} mm`);
+await fill(".d-back", 0);
+
+// 5. ホールセンサー（模擬）：校正 → 使う → 位置合わせ → 位置決め
+await click(".d-simhall");
+check("模擬のホールセンサーに切り替えると、位置なしになる", await until(async () => (await text(".d-radio")) === "位置なし"));
+await click(".d-hon");
+check("校正の前は使えない", await toast(/先にホールセンサーの校正/));
+await fill('[data-k="wave"]', 24);
+await click(".d-hcal1");
+check("校正を始める", await toast(/校正中です/));
+await click('.d-mode [data-v="open"]');
+await fill(".d-here", 260); await click(".d-set-here"); await sleep(300);
+await move(420);
+await toast(/目標まで動かしました/, 8000); await isState(OFF, 4000);
+await click(".d-hcal0");
+check("動かした後に、校正を終える", await toast(/校正しました/), await text("#toast"));
+await click(".d-hon");
+check("使う", await toast(/ホールセンサーを使います/) && await until(async () => /使用中・校正済み/.test(await text(".d-hallinfo"))), await text(".d-hallinfo"));
+await fill(".d-here", 420); await click(".d-set-here");
+check("位置合わせをすると、位置が決まる", await toast(/位置を合わせました/) && await until(async () => (await text(".d-radio")) === "無線 OK"));
+await click('.d-mode [data-v="hall"]');
+await fill(".d-target", 300);
+await click(".d-move");
+check("ホールセンサーの位置で運ぶ", await toast(/着きました/, 9000) && await isState(OFF, 6000) && Math.abs(await X() - 300) <= 5, `${await text(".d-x")} mm`);
+await click(".d-simhall"); await sleep(200);
+await click(".d-simon"); await until(async () => !(await page.locator(".d-simon").isChecked()) && (await text(".d-radio")) === "位置なし");
+
+// 6. 円に切り替える
+await click(".d-set summary");
+await fill('.d-param[data-name="COURSE"] input', 0);
+check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
+await click(".d-set summary");
+await click(".d-simon");
+check("円でも、模擬走行を始められる", await until(async () => (await text(".d-radio")) === "無線 OK" && await page.locator(".d-sim").isVisible()));
+dialogs.length = 0;
+
+// 7. 走る・速さを変える・止める
 await fill(".d-speed", 3);
 await click(".d-go");
 check("走る（確認が 1 回出る）", await isState("走行中") && dialogs.length === 1, tx.slice(-3).join(" / "));
@@ -224,7 +351,7 @@ await click('.d-step[data-d="1"]');
 check("走りながら 3.5 km/h に変える", await near(3.5), await text(".d-v"));
 check("走っている間は向きを変えられない", await page.locator('.d-dir [data-v="REV"]').isDisabled());
 await shot("走行中_1280x800");
-await click(".d-stop");
+await click(".d-run .d-stop");
 check("止める", await isState(OFF, 4000));
 await click('.d-dir [data-v="REV"]');
 await click(".d-go");
@@ -233,7 +360,7 @@ await sleep(400);
 const dx = ((+(await text(".d-x")) - x0 + 4500) % 3000) - 1500;
 check("後ろ向きに走る（確認は出ない）", dx < -50 && dialogs.length === 1, `0.4 秒で ${dx} mm`);
 
-// 5. 画面が隠れたら止まる
+// 8. 画面が隠れたら止まる
 const hide = (v) => page.evaluate((s) => { Object.defineProperty(document, "visibilityState", { configurable: true, value: s }); document.dispatchEvent(new Event("visibilitychange")); }, v);
 await hide("hidden");
 check("画面が隠れると止まる", await isState(OFF, 4000));
@@ -241,7 +368,7 @@ await hide("visible");
 check("戻ると知らせる", await toast(/隠れたので/));
 await click('.d-dir [data-v="FWD"]');
 
-// 6. 位置決め（コース図をタップして目標を決める）
+// 9. 円の位置決め（コース図をタップして目標を決める）
 const box = await page.locator(".d-course").boundingBox(), side = Math.min(box.width, box.height);
 const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
 await page.mouse.click(cx + side * 0.36, cy);
@@ -253,7 +380,7 @@ await shot("位置決め中_1280x800");
 check("着いたら知らせる", await toast(/着きました/, 9000), await text("#toast"));
 check("終わったら出力を切る", await isState(OFF, 6000) && Math.abs(+(await text(".d-x")) - goal) <= 5, `${await text(".d-x")} mm`);
 
-// 7. 異常
+// 10. 異常
 await click(".d-go"); await isState("走行中"); await sleep(300);
 await click(".d-estop");
 check("非常停止", await isState("異常で停止", 500) && /画面の非常停止/.test(await text(".d-what")));
@@ -268,7 +395,7 @@ await shot("異常_1280x800");
 await click(".d-reset"); await isState(OFF);
 await until(async () => (await text(".d-v")) === "0.0", 6000);
 
-// 8. 試験: 周波数で回す・直流励磁・校正
+// 11. 試験: 周波数で回す・直流励磁・校正
 await fill('.d-fields [data-k="f"]', 10); await fill('.d-fields [data-k="m"]', 0.1);
 await click(".d-freq");
 check("周波数で回す", await isState("周波数で運転中") && await until(async () => /今 10\.0 Hz/.test(await text(".d-info"))), await text(".d-info"));
@@ -281,7 +408,7 @@ for (let i = 0; i < 16 && !cal; i++) { await sleep(500); await click(".d-cal"); 
 check("直流励磁 → 校正", cal, await text("#toast"));
 await click(".d-test .d-stop"); await isState(OFF, 4000);
 
-// 9. 設定
+// 12. 設定
 await click(".d-set summary");
 const vdc = '.d-param[data-name="VDC"] input';
 await fill(vdc, 99);
@@ -291,12 +418,12 @@ check("値を変える", await until(async () => await page.locator('.d-param.ch
 await shot("設定_1280x800");
 if (!REAL) { await click(".d-save"); check("保存", await toast(/保存しました/) && !(await page.locator(".d-dirty").isVisible())); }
 await click(".d-def");
-check("既定に戻す", await until(async () => (await page.inputValue(vdc)) === "24"));
+check("既定に戻す（直線に戻る）", await until(async () => (await page.inputValue(vdc)) === "24" && (await page.locator(".drive.line").count()) === 1));
 await click(".d-log summary");
 check("通信ログが見える", await page.locator(".d-log #log").isVisible() && !/alive/.test(await text("#log")));
 for (const s of [".d-set", ".d-log", ".d-test"]) await click(`${s} summary`);
 
-// 10. 画面の大きさ
+// 13. 画面の大きさ（直線）
 for (const [w, h, n] of [[412, 915, "Pixel縦"], [915, 412, "Pixel横"], [800, 1280, "タブレット縦"], [1280, 800, "タブレット横"], [1920, 1080, "PC"]]) {
   await page.setViewportSize({ width: w, height: h });
   await page.evaluate(() => scrollTo(0, 0));
@@ -316,7 +443,7 @@ for (const [w, h, n] of [[412, 915, "Pixel縦"], [915, 412, "Pixel横"], [800, 1
   await page.evaluate(() => document.querySelectorAll(".drive details").forEach((d) => (d.open = false)));
 }
 
-// 11. 切断・つなぎ間違い
+// 14. 切断・つなぎ間違い
 await page.evaluate(() => window.__open.ground.error(new Error("lost")));
 check("USB が切れたら元の画面に戻って知らせる", await toast(/USB が切れました/) && await page.locator(".inst").isVisible() && !(await page.locator(".drive").isVisible()));
 await connect("bridge");

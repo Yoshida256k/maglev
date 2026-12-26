@@ -259,8 +259,22 @@ details.sub { margin-top: 12px; } details.sub summary { color: var(--dim); font-
 .d-course .c-mid { fill: var(--text); font-size: 26px; font-weight: 700; } .d-course .c-sub { font-size: 13px; }
 .d-map i { display: inline-block; width: 12px; height: 12px; margin: 0 2px 0 8px; vertical-align: -1px; }
 .k-on { background: var(--ok); } .k-cart { background: var(--accent); } .k-tgt { background: var(--c1); clip-path: polygon(0 0, 100% 0, 50% 100%); }
+/* 直線のレール: コース図を上に横長で置く */
+.drive:not(.line) .only-line, .drive.line .only-circle, .drive.line:not(.open-mode) .only-open, .drive.line.open-mode .need-pos { display: none; }
+.drive.line .d-grid { grid-template-rows: none; grid-template-areas: "map map" "place act" "more more"; }
+.drive.line:not(.open-mode) .d-grid { grid-template-areas: "map map" "place run" "place goto" "more more"; }
+.drive.line .d-map { position: static; } .d-place { grid-area: place; } .d-open { grid-area: act; }
+.d-place .d-mode { margin-top: 14px; } .d-set-here { flex: 1; }
+.c-est { fill: none; stroke: var(--c1); stroke-width: 2; stroke-dasharray: 6 4; } .c-est[hidden], .d-course text[hidden] { display: none; }
+.c-stop { fill: rgba(255, 69, 58, .28); } .c-tick { stroke: var(--dim); } .c-way { font-size: 14px !important; }
+.d-course.line { max-height: 220px; } .d-course.line .c-sec { stroke-width: 18; } .d-course.line .c-cart { stroke-width: 24; } .d-course.line text { font-size: 15px; }
+.k-est { border: 2px dashed var(--c1); } .k-stop { background: rgba(255, 69, 58, .45); }
+.d-keys span { white-space: nowrap; }
 @media (max-width: 760px) {
   .d-grid { grid-template-columns: minmax(0, 1fr); grid-template-rows: none; grid-template-areas: "run" "goto" "map" "more"; }
+  .drive.line .d-grid { grid-template-areas: "map" "place" "act" "more"; }
+  .drive.line:not(.open-mode) .d-grid { grid-template-areas: "map" "place" "run" "goto" "more"; }
+  .d-course.line text { font-size: 22px; } .c-way { font-size: 22px !important; } .d-map .card, .d-map h2 { margin-bottom: 4px; }
   .d-map { position: static; } .d-course { max-height: none; }
   .d-bar { gap: 8px; padding: 8px 10px; } .d-read { gap: 4px 10px; } .d-bar .pill { font-size: 12px; padding: 3px 8px; }
   .d-num b { font-size: 21px; } .d-num { font-size: 13px; } .d-num .d-lbl { display: none; }

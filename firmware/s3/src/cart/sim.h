@@ -6,6 +6,9 @@
 namespace sim {
 
 bool on();
+bool hallOn();                           // 模擬した台車の位置を、模擬のホールセンサー（hall.cpp）で読む
+void hallVolts(float wave, float &a, float &b);  // そのときの電圧 [mV]
+void place(double mm);                   // 台車をその位置に置く
 void onDrive(const proto::SimDrive &d);  // 受信コールバックから
 void step();                             // 1 ms ごとに呼ぶ
 void fill(proto::Telemetry &t);          // 位置・速度・印を入れる

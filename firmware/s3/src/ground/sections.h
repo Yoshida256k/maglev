@@ -14,8 +14,8 @@ void begin();             // 全部 OFF
 void set(uint16_t mask);
 uint16_t on();            // ON を指示している区間
 uint16_t closed();        // そのうち、接点が閉じるまでの時間（T_RELAY_ON_MAX）がたったもの
-uint16_t wanted(double x, double v);  // 台車の位置 [mm]・速度 [m/s] から、ON にすべき区間
-bool late(double x);      // 台車の下に、まだ接点が閉じていない区間がある（先読みが足りない）
-double vMax();            // 同時に ON にする数が N_ON_MAX を超えない速度 [m/s]
+uint16_t wanted(float x, float v);  // 台車の位置 [mm]・速度 [m/s] から、ON にすべき区間
+bool late(float x);      // 台車の下に、まだ接点が閉じていない区間がある（先読みが足りない）
+float vMax();            // 同時に ON にする数が N_ON_MAX を超えない速度 [m/s]
 
 }  // namespace sections

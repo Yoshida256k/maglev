@@ -3,7 +3,7 @@
 
 export const STATES = {
   OFF: "停止（出力なし）", PRECHARGE: "準備中", IDLE: "待機（出力あり）", RUN: "周波数で運転中", DC: "直流励磁中",
-  SYNC: "走行中", GOTO: "位置決め中", STOPPING: "減速中", RAMPDOWN: "停止中", FAULT: "異常で停止",
+  SYNC: "走行中", GOTO: "位置決め中", MOVE: "センサーなしで移動中", STOPPING: "減速中", RAMPDOWN: "停止中", FAULT: "異常で停止",
 };
 
 // [何が起きたか, どうするか]
@@ -19,9 +19,11 @@ export const FAULTS = {
   STALL: ["動かそうとしても台車が動きません", "引っかかり・コイルの接続・区間リレーを確かめてください"],
   WRONGWAY: ["目標と逆の向きに動きました", "「試験」の校正（THETA_OFFSET）と、U・V・W のつなぎ順を確かめてください"],
   OVERSPEED: ["速すぎます", "V_MAX と校正（THETA_OFFSET）を確かめてください"],
+  END: ["台車がレールの端を越えました", "台車を戻し、位置合わせをやり直してください。くり返すときは L_RAIL_MM・END_MM を見直してください"],
   CMD: ["画面の非常停止を押しました", "安全を確かめて、解除してください"],
 };
 
+const NAMES = { mm: "位置 (mm)", "km/h": "速度 (km/h)", m: "振幅 m", n: "往復の回数" };
 const ERRORS = [
   [/fault \(INV RESET/, "異常で止まっています。先に「解除」を押してください"],
   [/estop pressed/, "非常停止スイッチが押されています"],
@@ -31,6 +33,10 @@ const ERRORS = [
   [/cart not ready \(POS\)/, "台車が位置を測れていません"],
   [/cart not ready \(SIM\)/, "模擬走行の設定が、地上と台車で違います（「試験」の模擬走行）"],
   [/cart not ready/, "台車の位置が使えません"],
+  [/place the cart first/, "先に「位置合わせ」で、台車を置いた位置を入れてください"],
+  [/rail too short/, "レールが短すぎて動かせる範囲がありません。設定の L_RAIL_MM・END_MM を確かめてください"],
+  [/straight rail only/, "直線のコースのときだけ使えます（設定の COURSE）"],
+  [/cart not connected/, "台車と無線がつながっていません"],
   [/cart still moving/, "台車がまだ動いています。止まってから校正してください"],
   [/run INV DC first/, "先に直流励磁をして、台車が引き寄せられるまで待ってください"],
   [/disable first|stop first|not ready/, "動いている間はできません。先に「止める」を押してください"],
@@ -41,9 +47,21 @@ const ERRORS = [
 ];
 export function errorText(msg) {
   const r = msg.match(/^(\S+) out of range (\S+)-(\S+)/);
-  if (r) return `${r[1]} は ${r[2]}〜${r[3]} の範囲で入れてください`;
+  if (r) return `${NAMES[r[1]] || r[1]} は ${r[2]}〜${r[3]} の範囲で入れてください`;
   const hit = ERRORS.find(([re]) => re.test(msg));
   return hit ? hit[1] : `地上からのエラー: ${msg}`;
+}
+
+const HALL_ERRORS = [
+  [/not calibrated/, "先にホールセンサーの校正をしてください"],
+  [/signal too small a=(\S+) b=(\S+)/, "マーカーの信号が小さすぎます（A の振れ $1 mV、B の振れ $2 mV）。センサーの高さと配線を確かめてください"],
+  [/move more than one wave/, "動かした距離が足りません。マーカーの 1 波（N から次の N）より長く動かしてください"],
+  [/run HALL CAL 1/, "先に「校正を始める」を押してください"],
+  [/WAVE out of range/, "1 波の長さは 2〜500 mm で入れてください"],
+];
+export function cartErrorText(msg) {
+  for (const [re, t] of HALL_ERRORS) { const m = msg.match(re); if (m) return t.replace(/\$(\d)/g, (_, i) => m[i]); }
+  return `台車からのエラー: ${msg}`;
 }
 
 export const BOARDS = {
@@ -63,13 +81,15 @@ export const PARAM_GROUPS = [
     N_ON_MAX: "同時に ON にする区間の数", M_ABS: "振幅 m の上限",
   }],
   ["コースと台車の寸法", {
-    TAU_MM: "磁極の間隔（N から S まで）", L_TRACK_MM: "1 周の長さ。TAU_MM の 2 倍の整数倍",
-    N_SEC: "区間の数", L_CART_MM: "駆動磁石の列の長さ",
+    COURSE: "コースの形。1：直線のレール　0：円", L_RAIL_MM: "直線：コイルの列の長さ", END_MM: "直線：両端に残す余裕",
+    TAU_MM: "磁極の間隔（N から S まで）", L_TRACK_MM: "円：1 周の長さ。TAU_MM の 2 倍の整数倍",
+    N_SEC: "円の区間の数。1 区間の長さは L_TRACK_MM ÷ N_SEC（直線でも同じ）", L_CART_MM: "駆動磁石の列の長さ",
   }],
   ["速さと位置の制御", {
     V_MAX: "最高速度。1.2 倍を超えたら止める", V_GOTO: "位置決めの最高速度", ACC_MAX: "加速度の上限",
     KP_V: "速度の比例ゲイン", KI_V: "速度の積分ゲイン", KP_X: "位置の比例ゲイン", THETA_LEAD: "V_MAX のときの進角",
     POS_TOL: "到着とみなす範囲", T_SETTLE: "この時間続いたら到着", HOLD_TIMEOUT: "到着してから出力を切るまで",
+    ACC_OPEN: "センサーなしの加速度。ついてこないときは小さく", T_PULL: "センサーなしで、引き寄せてから動かすまで",
     RAMP_F_HZ_PER_S: "周波数の変化の速さ（試験の運転）", RAMP_M_PER_S: "振幅の変化の速さ",
   }],
   ["異常とみなす値", {
