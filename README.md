@@ -18,6 +18,18 @@
 
 どちらの案にするかはまだ決まっていません（[docs/decisions/001_駆動方式.md](docs/decisions/001_駆動方式.md)）。数値の多くは計算値なので、試作で確かめる必要があります。
 
+## 全体のイメージ
+
+最初の試験は、600 mm の直線のレールで行います。電源・基板・レールを並べると、次のようになります（基板の大きさと配置は仮、第二案の図）。
+
+![直線のレールと基板一式](cad/plan2_floor_drive/s_overall.png)
+
+つながりは次のとおりです。くわしい回路は [circuit/system](circuit/system/README.md) にあります。
+
+![回路全体](circuit/system/1_全体.png)
+
+円のコースに基板を置いた図は [cad/README.md](cad/README.md) にあります。
+
 ## フォルダ構成
 
 ```
@@ -32,11 +44,13 @@ firmware/             インバーター信号源（YD-RP2040）のファーム�
   s3/                   ESP32-S3（地上・台車・通信用）のファームウェア
 app/                  操作アプリ（スマホ・PC 共通の PWA と PC 起動用）
 cad/                  CAD モデル（CadQuery）と図
-  common/               両案で共通の形状・描画の関数、日本語フォントの選択
+  common/               両案で共通の形状・描画の関数、基板と電源の形、日本語フォントの選択
   plan1_side_drive/     第一案：側面駆動
-  plan2_floor_drive/    第二案：床下駆動
+  plan2_floor_drive/    第二案：床下駆動（円のコース・直線のレール・基板一式）
   comparison/           比較 PDF の生成スクリプトと切り抜き済みの図
-circuit/inverter/     インバーターの回路図（circuitikz のソース・PDF・PNG・手書きの原図）
+circuit/              回路図（circuitikz のソース・PDF・PNG。build.py で作る）
+  system/               回路全体（6 枚）
+  inverter/             主回路だけの図、リレーの代替案、手書きの原図
 tools/                アプリを確かめるスクリプト（変更前後の比較、走行の画面の操作）
 ```
 

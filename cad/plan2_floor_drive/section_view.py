@@ -25,18 +25,21 @@ ax.text(c.R_IN_FACE-3,c.WALL_H_IN+2,"内側 透明フェンス",ha="right",fonts
 ax.text(c.R_OUT_FACE+3,c.WALL_H_OUT+2,"外側 透明フェンス",fontsize=8)
 box(c.R_OUT_FACE+c.WALL_T,c.R_OUT_FACE+c.WALL_T+3,c.WALL_H_OUT-6,c.WALL_H_OUT-2,"#33e0f0")
 ax.text(c.R_OUT_FACE+8,c.WALL_H_OUT-4,"LED帯",fontsize=8,va="center")
-box(c.R_HALL_OUT-c.HALL_D,c.R_HALL_OUT,c.HALL_Z-2.25,c.HALL_Z+2.25,"#111")
-box(c.R_HALL_OUT-c.HALL_D-1.6,c.R_HALL_OUT-c.HALL_D,c.HALL_Z-7,c.HALL_Z+7,"#3c7a46")
-ax.text(c.R_HALL_OUT-6,c.HALL_Z+10,"ホール列",ha="right",fontsize=8)
+rm0=c.R_MARK_OUT-c.MARK[1]
+box(rm0,c.R_MARK_OUT,c.MARK_Z-c.MARK[2]/2,c.MARK_Z+c.MARK[2]/2,"#c62828")
+box(rm0-1.6,rm0,c.MARK_Z-6,c.MARK_Z+6,"#dadde2")
+ax.text(rm0-4,c.MARK_Z,"マーカー磁石",ha="right",va="center",fontsize=8)
 # 台車
 r_in_roll=c.R_IN_FACE+c.ROLLER_R+0.3; r_out_roll=c.R_OUT_FACE-c.ROLLER_R-0.3
 box(r_in_roll+4,r_out_roll-4,c.CH_Z0,c.CH_Z0+c.CH_T,"#2a2c31")
 for rr in c.LEV_ROWS: box(rr-c.LEV_W/2,rr+c.LEV_W/2,c.CH_Z0,c.CH_Z0+c.LEV_H,"#c62828")
 box(R-c.DRV[1]/2,R+c.DRV[1]/2,c.CH_Z0,c.CH_Z0+c.DRV[2],"#2b3fa8","駆動磁石（下向き）",tc="w",fs=7)
 box(R-46,R+46,c.CH_Z0+c.CH_T,c.CH_Z0+c.CH_T+24,"#1a5ce0",alpha=0.85)
-ax.text(R,c.CH_Z0+c.CH_T+17,"ミニ四駆風ボディ",ha="center",fontsize=9,color="w")
+ax.text(R,c.CH_Z0+c.CH_T+17,"ミニ四駆風ボディ（中に S3・IMU・電池）",ha="center",fontsize=9,color="w")
 sk=c.R_IN_FACE+c.SKIRT_GAP
-box(sk,sk+c.SENS_MAG[1],c.HALL_Z-5,c.HALL_Z+5,"#2b3fa8")
+box(sk+c.HALL[1],sk+c.HALL[1]+3,c.CH_Z0,c.MARK_Z+5,"#2a2c31")
+box(sk,sk+c.HALL[1],c.MARK_Z-c.HALL[2]/2,c.MARK_Z+c.HALL[2]/2,"#f39c12")
+ax.annotate("アナログホール\n（台車側）",(sk+1.5,c.MARK_Z+1),(c.R_BASE_IN-30,36),fontsize=8,arrowprops=dict(arrowstyle="-",lw=0.8))
 for rc in (r_in_roll,r_out_roll):
     for z in c.ROLLER_Z: box(rc-c.ROLLER_R,rc+c.ROLLER_R,z,z+c.ROLLER_H,"#c9ccd2")
     box(rc-1.6,rc+1.6,c.CH_Z0+1,c.ROLLER_Z[1]+c.ROLLER_H+2,"#999")
