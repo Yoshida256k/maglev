@@ -55,7 +55,8 @@ async function fakeBoards() {
     .map((m) => [m[1], ...m.slice(2, 5).map((v) => (v.trim() === "M_CEIL" ? 0.3 : +v)), m[5]]);
   const prm = Object.fromEntries(defs.map((d) => [d[0], d[1]]));
   const c = { on: false, x: 0, v: 0, mute: 0, rail: 0, simHall: 0, hall: 0, cal: 0, busy: 0, from: 0, placed: 0, wave: 24 };
-  const g = { st: "OFF", fault: "NONE", dir: "FWD", f: 0, m: 0, ft: 0, mt: 0, deg: 0, vt: 0, xt: 0, sim: 0, after: "OFF", t: 0, arrived: 0, est: 0, xe: 0, ve: 0, legs: 0, back: [] };
+  const g = { st: "OFF", fault: "NONE", dir: "FWD", f: 0, m: 0, ft: 0, mt: 0, deg: 0, vt: 0, xt: 0, sim: 0, after: "OFF", t: 0, arrived: 0, est: 0, xe: 0, ve: 0, legs: 0, back: [], beat: 0, old: false };
+  const link = () => (!g.beat ? 0 : Date.now() - g.beat > prm.LINK_TIMEOUT ? 2 : 1);
   const line1 = () => prm.COURSE === 1, spare = (open) => prm.END_MM + (open ? prm.TAU_MM : 0);
   const lo = (open) => prm.L_CART_MM + spare(open), hi = (open) => prm.L_RAIL_MM - spare(open);
   const pos = () => +(c.on && (!c.simHall || (c.hall && c.placed)));
@@ -68,7 +69,7 @@ async function fakeBoards() {
   const say = (s) => dev.ground.say(s), age = () => (Date.now() < c.mute ? 300 : 1.2);
   const status = () => say(`OK INV state=${g.st} f=${g.f.toFixed(3)} ftgt=${g.ft} m=${g.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${g.deg.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}`);
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()}`}`);
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -78,6 +79,7 @@ async function fakeBoards() {
     if (a[0] !== "INV") return false;
     const live = !["OFF", "FAULT"].includes(g.st), sync = ["SYNC", "GOTO", "STOPPING"].includes(g.st);
     switch (a[1]) {
+      case "BEAT": g.beat = Date.now(); return true;
       case "GET": if (a[2]) say(line(a[2])); else defs.forEach((d) => say(line(d[0]))); say("OK INV GET"); return true;
       case "SET": {
         const d = defs.find((x) => x[0] === a[2]);
@@ -89,7 +91,7 @@ async function fakeBoards() {
       case "SAVE": say("OK INV SAVE"); return true;
       case "SIM": g.sim = +a[2]; break;
       case "DIR": if (live && g.st !== "IDLE") return err("stop first"); g.dir = a[2]; break;
-      case "ENABLE": if (g.st === "FAULT") return err("fault (INV RESET first)"); if (g.st === "OFF") { g.st = "PRECHARGE"; g.t = Date.now(); g.fault = "NONE"; } break;
+      case "ENABLE": if (link() === 2) return err("no beat from the app"); if (g.st === "FAULT") return err("fault (INV RESET first)"); if (g.st === "OFF") { g.st = "PRECHARGE"; g.t = Date.now(); g.fault = "NONE"; } break;
       case "RESET": if (g.st === "FAULT") { g.st = "OFF"; g.fault = "NONE"; } break;
       case "ESTOP": trip("CMD"); return true;
       case "DISABLE": case "STOP":
@@ -159,6 +161,10 @@ async function fakeBoards() {
   setInterval(() => {
     const now = Date.now(), dt = (now - t0) / 1000; t0 = now;
     const to = (v, w, r) => (v < w ? Math.min(w, v + r * dt) : Math.max(w, v - r * dt));
+    if (!["OFF", "FAULT", "STOPPING", "RAMPDOWN"].includes(g.st) && link() === 2) {
+      if (["SYNC", "GOTO"].includes(g.st)) { g.st = "STOPPING"; g.vt = 0; } else off("OFF");
+      g.fault = "LINK"; say("EVT INV LINK LOST"); status();
+    }
     if (g.st === "PRECHARGE" && now - g.t > 10) g.st = "IDLE";
     if (g.st === "RUN") g.f = to(g.f, g.ft, 50);
     if (["RUN", "DC", "RAMPDOWN"].includes(g.st)) g.m = to(g.m, Math.min(g.mt, 0.1), 2);
@@ -188,6 +194,7 @@ async function fakeBoards() {
     c.x += c.v * dt * 1000;
     if (g.st === "STOPPING" && !c.v) { off("OFF"); status(); }
   }, 5).unref();
+  dev.ground.old = (v) => { g.old = v; };
   return dev;
 }
 
@@ -222,7 +229,7 @@ const tx = [], errors = [], dialogs = [];
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(); });
-await page.exposeFunction("__write", (role, text) => { if (role === "ground") tx.push(...text.split("\n").filter((l) => l && l !== "INV STATUS")); boards[role].write(text); });
+await page.exposeFunction("__write", (role, text) => { if (role === "ground") tx.push(...text.split("\n").filter((l) => l && l !== "INV STATUS" && l !== "INV BEAT")); boards[role].write(text); });
 let cartLine = "";
 for (const [role, b] of Object.entries(boards)) b.onData = (t) => { if (role === "cart") cartLine = t; page.evaluate(([r, x]) => window.__push?.(r, x), [role, t]).catch(() => {}); };
 await page.addInitScript(fakeSerial);
@@ -368,6 +375,17 @@ await hide("visible");
 check("戻ると知らせる", await toast(/隠れたので/));
 await click('.d-dir [data-v="FWD"]');
 
+// 画面が固まったら、合図が途切れて地上が止める
+const freeze = (ms) => page.evaluate((t) => { for (const e = performance.now() + t; performance.now() < e;); }, ms);
+await idle();
+await click(".d-go"); await isState("走行中"); await sleep(400);
+await freeze(250);
+check("画面が 0.25 秒固まっても走り続ける", await isState("走行中", 100) && !(await sleep(400)) && (await state()) === "走行中");
+await freeze(1200);
+check("画面が 1.2 秒固まると、地上が止めて知らせる", await toast(/合図が途切れた/, 1500) && await isState(OFF, 4000), await text("#toast"));
+check("固まりが直っても動き出さず、理由が残る", !(await sleep(500)) && (await state()) === OFF && /合図が途切れた/.test(await text(".d-hint")), await text(".d-hint"));
+await idle();
+
 // 9. 円の位置決め（コース図をタップして目標を決める）
 const box = await page.locator(".d-course").boundingBox(), side = Math.min(box.width, box.height);
 const [cx, cy] = [box.x + box.width / 2, box.y + box.height / 2];
@@ -446,6 +464,14 @@ for (const [w, h, n] of [[412, 915, "Pixel縦"], [915, 412, "Pixel横"], [800, 1
 // 14. 切断・つなぎ間違い
 await page.evaluate(() => window.__open.ground.error(new Error("lost")));
 check("USB が切れたら元の画面に戻って知らせる", await toast(/USB が切れました/) && await page.locator(".inst").isVisible() && !(await page.locator(".drive").isVisible()));
+if (!REAL) {   // 合図を知らない、古い地上のプログラム
+  boards.ground.old(true);
+  await connect("ground");
+  check("地上のプログラムが古いと知らせる", await toast(/プログラムが古い/) && await isState(OFF));
+  boards.ground.old(false);
+  await page.evaluate(() => window.__open.ground.error(new Error("lost")));
+  await until(() => page.locator(".inst").isVisible());
+}
 await connect("bridge");
 check("通信用のボードにつなぐと知らせる", await until(async () => /通信用のボード/.test(await text(".d-what"))) && await page.locator(".d-go").isDisabled());
 check("アプリのエラーがない", !errors.length, errors.join(" | "));

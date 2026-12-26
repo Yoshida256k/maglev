@@ -16,6 +16,8 @@
 // INV ESTOP             すぐに SD = Low、FAULT へ
 // INV RESET             FAULT の解除（OFF へ）
 // INV SET <名前> <値> / GET [名前] / DEFAULTS / SAVE   パラメータ（params.h）
+// INV BEAT [0]          操作する側が動いている合図（返事なし）。1 回でも送ると見張りを始め、出力中に LINK_TIMEOUT 途切れたら
+//                       減速して SD = Low にする。0 で見張りをやめる。送らない相手（モニターなど）には関係しない
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
@@ -87,12 +89,15 @@ static uint32_t ctrlSum = 0, ctrlN = 0, ctrlMax = 0;  // 制御の計算にか�
 static uint32_t lateN = 0;    // 台車の下の区間が、まだ閉じていなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
 static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ回数
 static bool ready = false;
+static bool beatOn = false, beatLost = false;  // 合図を見張っているか、途切れて止めたか（次の合図で戻る）
+static uint32_t beatAt = 0;   // 最後の合図の時刻
 static int backLegs = 0;      // GOTO の往復の残り（片道の数）
 static double backTo = 0;     // 次に向かう位置
 static bool moveHold = false; // MOVE で着いたら、しばらく保持する（途中で止めたときはしない）
 static float holdMs = 0;     // MOVE の後、保持している時間
 
 static float mLimit(float f) { return fminf(prm::M_ABS, motion::zLimit(f)); }
+static bool beatStale() { return beatOn && millis() - beatAt > prm::LINK_TIMEOUT; }
 static bool synced() { return state == S_SYNC || state == S_GOTO || state == S_STOPPING; }
 
 static float toward(float v, float target, float step) {
@@ -122,6 +127,7 @@ static void printReport() {
   uint32_t th = pwm3::theta(), late = lateN, lm = loopMax;
   bool rv = rev, so = simOn, sd = pwm3::sdHigh();
   uint16_t rel = sections::on();
+  int link = !beatOn ? 0 : beatStale() ? 2 : 1;
   bool est = openloop::known(), line = course::straight();
   double xe = openloop::x();
   int legs = state == S_MOVE ? openloop::legs() : state == S_GOTO ? backLegs + 1 : 0;
@@ -136,10 +142,10 @@ static void printReport() {
       buf, sizeof(buf),
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
       "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
-      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
+      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
-      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
+      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
   Serial.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
@@ -301,6 +307,32 @@ static void feedSim() {
   lastSec = sec;
 }
 
+static void stopMove(State next) {  // 磁界を減速して止め、少し待って揺れが収まってから切る
+  if (holdMs > 0) return rampDown(next);
+  openloop::stop();
+  moveHold = false;
+  afterRamp = next;
+}
+
+// 「止めてから SD = Low」。FAULT は RESET でだけ解除する
+static void disable() {
+  if (synced()) {
+    brake(S_OFF);
+  } else if (state == S_MOVE) {
+    stopMove(S_OFF);
+  } else if (state == S_RUN || state == S_DC || state == S_RAMPDOWN) {
+    rampDown(S_OFF);
+  } else if (state != S_FAULT) {
+    toStop(S_OFF);
+    fault = "NONE";
+  }
+}
+
+// もう、止めて SD = Low にする途中か
+static bool stoppingToOff() {
+  return afterRamp == S_OFF && (state == S_STOPPING || state == S_RAMPDOWN || (state == S_MOVE && !moveHold));
+}
+
 static void control();
 static void controlTask(void *) {
   esp_task_wdt_add(nullptr);
@@ -356,11 +388,23 @@ static void control() {
   if (!on && !manual && sections::on() && millis() - offAt > prm::T_DECAY + 1) sections::set(0);
   // USB が抜けた・COM ポートが閉じられた（アプリの終了など）
   if (Serial.isConnected()) usbOkMs = millis();
+  if (millis() - usbOkMs > USB_LOST_MS) beatOn = beatLost = false;  // 次につなぐ相手は、合図を送らないかもしれない
   if (on && millis() - usbOkMs > USB_LOST_MS && !(state == S_RAMPDOWN && afterRamp == S_OFF)) {
     fault = "USB";  // 次につないだときに分かるように残す
     // 走っている台車には、m → 0 ではなくすぐ SD = Low にする（m = 0 はコイルの短絡と同じで、逆起電力の電流が流れる）
     if (state == S_PRECHARGE || synced()) toStop(S_OFF);
     else rampDown(S_OFF);
+  }
+
+  // 操作アプリの合図が途切れた（画面が固まった、無線が切れたなど）。地上と台車は動いているので、流さずに減速して止める
+  if (on && !beatLost && beatStale()) {
+    beatLost = true;
+    if (!stoppingToOff()) {
+      disable();
+      fault = "LINK";  // 次に合図が戻ったときに分かるように残す。FAULT ではないので、RESET はいらない
+      event("EVT INV LINK LOST");
+      report();
+    }
   }
 
   if (state == S_PRECHARGE) {
@@ -497,13 +541,6 @@ static void go(const char *args) {
   report();
 }
 
-static void stopMove(State next) {  // 磁界を減速して止め、少し待って揺れが収まってから切る
-  if (holdMs > 0) return rampDown(next);
-  openloop::stop();
-  moveHold = false;
-  afterRamp = next;
-}
-
 static void move(const char *args) {
   double mm, kmh, m, n = 0;
   if (sscanf(args, "%lf %lf %lf %lf", &mm, &kmh, &m, &n) < 3) return err("usage: INV MOVE <mm> <km/h> <m> [n]");
@@ -547,7 +584,12 @@ static bool command(const char *line, const char *sub, const char *arg) {
     report();
   } else if (!ready) {
     err("pwm init failed");
+  } else if (!strcmp(sub, "BEAT")) {
+    beatOn = strcmp(arg, "0") != 0;
+    beatAt = millis();
+    beatLost = false;
   } else if (!strcmp(sub, "ENABLE")) {
+    if (beatStale()) return err("no beat from the app"), true;
     if (state == S_FAULT) return err("fault (INV RESET first)"), true;
     if (state == S_OFF) {
       if (pwm3::estopPressed()) return err("estop pressed"), true;
@@ -667,16 +709,7 @@ static bool command(const char *line, const char *sub, const char *arg) {
     }
     report();
   } else if (!strcmp(sub, "DISABLE")) {
-    if (synced()) {
-      brake(S_OFF);
-    } else if (state == S_MOVE) {
-      stopMove(S_OFF);
-    } else if (state == S_RUN || state == S_DC || state == S_RAMPDOWN) {
-      rampDown(S_OFF);
-    } else if (state != S_FAULT) {  // FAULT は RESET でだけ解除する
-      toStop(S_OFF);
-      fault = "NONE";
-    }
+    disable();
     report();
   } else if (!strcmp(sub, "SET") || !strcmp(sub, "DEFAULTS")) {
     if (state != S_OFF && state != S_IDLE && state != S_FAULT) return err("stop first"), true;

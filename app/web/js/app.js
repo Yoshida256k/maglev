@@ -24,7 +24,7 @@ let raf = 0, rafCompute = false, rafTimer = 0, animTimer = 0, lastSig = "";
 // ---------------------------------------------------------------------
 function send(cmd) {
   if (!link) return;
-  if (cmd !== "INV STATUS") log(cmd, "tx");     // 定期ポーリングはログに出さない
+  if (cmd !== "INV STATUS" && cmd !== "INV BEAT") log(cmd, "tx");     // 定期の問い合わせと合図はログに出さない
   link.write(cmd + "\n");
 }
 
