@@ -1,44 +1,82 @@
-// 台車（ESP32-S3 Super Mini）：通信テスト
-//   USB シリアル：起動情報・1 秒ごとの表示・エコー
-//   ESP-NOW：地上の HELLO に HELLO_ACK を返し、PING を受けたら PONG としてすぐ返す
+// 台車（ESP32-S3 Super Mini）：無線の片道テスト
+//   1 kHz で TELEMETRY（位置・速度・時刻。今はダミー値）を地上へ送る
+//   PING には台車の時刻を足して PONG を返す（地上が 2 台の時計を合わせるため）
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <protocol.h>
+#include <atomic>
 #include "../common/board_info.h"
 
 static uint8_t groundMac[6];
 static volatile bool helloSeen = false;  // 受信コールバックで立てる
 static volatile bool peerAdded = false;
-static uint32_t pongs = 0, pongErr = 0;  // 受信コールバックと loop() で共有（mux で守る）
-static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
+
+// 送信を頼んでから完了通知が来るまでの数。0 でなければ TELEMETRY は見送り、古い値を待ち行列にためない
+static std::atomic<int> pending{0};
+static std::atomic<uint32_t> teleSent{0}, teleSkip{0}, sendErr{0}, txFail{0}, stuck{0};
+
+static bool sendTracked(const void *data, size_t len) {
+  pending++;
+  if (esp_now_send(groundMac, (const uint8_t *)data, len) == ESP_OK) return true;
+  pending--;
+  sendErr++;
+  return false;
+}
+
+static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
+  if (status != ESP_NOW_SEND_SUCCESS) txFail++;
+  if (pending > 0) pending--;
+}
+
+static void rememberGround(const uint8_t *mac) {
+  if (helloSeen) return;
+  memcpy(groundMac, mac, 6);
+  helloSeen = true;
+}
 
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
+  uint32_t now = micros();
   if (proto::valid(data, len, proto::HELLO, sizeof(proto::Header))) {
-    if (!helloSeen) {
-      memcpy(groundMac, info->src_addr, 6);
-      helloSeen = true;
+    rememberGround(info->src_addr);
+  } else if (proto::valid(data, len, proto::PING, sizeof(proto::Ping))) {
+    if (!peerAdded) {  // 台車だけ再起動したとき：PING の送り主を地上として登録する
+      rememberGround(info->src_addr);
+      return;
     }
-    return;
-  }
-  if (!peerAdded && proto::valid(data, len, proto::PING, sizeof(proto::Ping))) {
-    // 台車だけ再起動したとき：地上は HELLO を止めて PING を送り続けているので、PING の送り主を地上として登録する
-    if (!helloSeen) {
-      memcpy(groundMac, info->src_addr, 6);
-      helloSeen = true;
-    }
-    return;
-  }
-  if (peerAdded && proto::valid(data, len, proto::PING, sizeof(proto::Ping))) {
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
     p.h.type = proto::PONG;
-    bool ok = esp_now_send(info->src_addr, (const uint8_t *)&p, sizeof(p)) == ESP_OK;
-    portENTER_CRITICAL(&mux);
-    if (ok) pongs++;
-    else pongErr++;
-    portEXIT_CRITICAL(&mux);
+    p.t_cart_us = now;
+    sendTracked(&p, sizeof(p));
+  }
+}
+
+static void telemetryTask(void *) {
+  uint32_t seq = 0;
+  int stuckMs = 0;
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(1));  // FreeRTOS の 1 tick = 1 ms
+    if (!peerAdded) continue;
+    if (pending > 0) {
+      teleSkip++;
+      if (++stuckMs >= 200) {  // 完了通知が来なくなったときの保険
+        pending = 0;
+        stuck++;
+        stuckMs = 0;
+      }
+      continue;
+    }
+    stuckMs = 0;
+    uint32_t now = micros();
+    proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, (int32_t)(now % 3000000u), 1000};
+    if (sendTracked(&t, sizeof(t))) {
+      seq++;
+      teleSent++;
+    }
   }
 }
 
@@ -55,12 +93,15 @@ void setup() {
     return;
   }
   esp_now_register_recv_cb(onRecv);
+  esp_now_register_send_cb(onSent);
+  // 無線の処理はコア 0。送信タスクはコア 1 で、loop()（表示）より優先する
+  xTaskCreatePinnedToCore(telemetryTask, "telemetry", 4096, nullptr, 5, nullptr, 1);
   Serial.printf("[cart] ESP-NOW ready, channel=%d. waiting for ground...\n", (int)WiFi.channel());
 }
 
 void loop() {
   static uint32_t lastReport = 0, lastAck = 0;
-  serviceSerialEcho();
+  serviceSerial(handleCommonCommand);
 
   if (helloSeen && !peerAdded) {
     esp_now_peer_info_t p = {};
@@ -79,17 +120,16 @@ void loop() {
     lastAck = millis();
     helloSeen = false;
     proto::Header h{proto::VERSION, proto::HELLO_ACK};
-    esp_now_send(groundMac, (const uint8_t *)&h, sizeof(h));
+    sendTracked(&h, sizeof(h));
   }
 
   if (millis() - lastReport >= 1000) {
     lastReport = millis();
     printHeartbeat();
-    portENTER_CRITICAL(&mux);
-    uint32_t n = pongs, e = pongErr;
-    pongs = 0;
-    pongErr = 0;
-    portEXIT_CRITICAL(&mux);
-    Serial.printf("[cart] pong_sent=%lu pong_err=%lu (last 1s)\n", (unsigned long)n, (unsigned long)e);
+    Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu\n",
+                  (unsigned long)teleSent.exchange(0), (unsigned long)teleSkip.exchange(0),
+                  (unsigned long)sendErr.exchange(0), (unsigned long)txFail.exchange(0),
+                  (unsigned long)stuck.exchange(0));
   }
+  delay(1);
 }

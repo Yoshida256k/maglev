@@ -3,5 +3,7 @@
 #include <Arduino.h>
 
 void printBoardInfo();       // 役割・チップ・MAC・フラッシュ・PSRAM・空きメモリを表示
-void serviceSerialEcho();    // 1 行受け取るたびに "echo: <行>" を返す。loop() から呼ぶ
+// 1 行受け取るたびに onLine(行) を呼び、false が返れば "echo: <行>" を返す。loop() から呼ぶ
+void serviceSerial(bool (*onLine)(const char *line));
+bool handleCommonCommand(const char *line);  // 両方の台で共通: "ch <1-13>"、"reboot"
 void printHeartbeat();       // "[role] alive ..." を表示（1 秒ごとに呼ぶ）

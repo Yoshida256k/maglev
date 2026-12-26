@@ -1,16 +1,21 @@
-"""2 台のシリアルを同時に開いて一定時間読み、エコーが返るかを確かめる（通信テスト用）。
+"""2 台のシリアルを同時に開き、エコーと無線の片道テストの結果を確かめる。
 
-使い方（firmware/s3 で）:
-    python scripts/serial_check.py [秒数]          # 既定 12 秒
+使い方（firmware/s3 で。モニターは閉じておく）:
+    python scripts/serial_check.py                          # 今のチャンネルで 10 秒
+    python scripts/serial_check.py --secs 20 --channels 1,6,11
+    python scripts/serial_check.py --secs 600 --log radio.log --quiet
+    python scripts/serial_check.py --reboot                 # 片方ずつ再起動し、つながり直すかも見る
 ポートは ports.local.ini の custom_mac から探す。pyserial が要る（PlatformIO の penv に入っている）。
 """
+import argparse
 import configparser
 import os
+import re
 import sys
 import threading
 import time
 
-from serial import Serial
+from serial import Serial, SerialException
 from serial.tools import list_ports
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -23,72 +28,161 @@ def norm(s):
 
 def find_port(mac):
     for p in list_ports.comports():
-        if norm(mac) in (norm(p.serial_number), ) or norm(mac) in norm(p.hwid):
+        if norm(mac) and (norm(mac) == norm(p.serial_number) or norm(mac) in norm(p.hwid)):
             return p.device
     return None
 
 
-def boards():
-    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
-    cp.read(INI, encoding="utf-8")
-    out = {}
-    for sec in cp.sections():
-        if sec.startswith("env:"):
-            name = sec[4:]
-            port = cp[sec].get("upload_port") or find_port(cp[sec].get("custom_mac", ""))
-            out[name] = port
-    return out
+class Board:
+    def __init__(self, name, mac, port, emit):
+        self.name, self.mac, self.fixed, self.emit = name, mac, port, emit
+        self.lines, self.stop, self.ser = [], False, None
+        self.open()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
 
+    def open(self):
+        port = self.fixed or find_port(self.mac)
+        if not port:
+            raise SerialException(f"{self.name}: ポートが見つからない")
+        s = Serial()
+        s.port, s.baudrate, s.timeout, s.write_timeout = port, 115200, 0.1, 2
+        s.dtr = s.rts = False  # 開いたときにリセットしないように
+        s.open()
+        self.ser = s
 
-def reader(name, ser, stop, log):
-    buf = b""
-    while not stop.is_set():
-        data = ser.read(256)
-        if data:
-            buf += data
+    def run(self):
+        buf = b""
+        while not self.stop:
+            try:
+                buf += self.ser.read(256)
+            except (SerialException, OSError):  # 再起動で USB がつなぎ直された
+                try:
+                    self.ser.close()
+                    time.sleep(0.5)
+                    self.open()
+                except (SerialException, OSError):
+                    pass
+                continue
             while b"\n" in buf:
                 line, buf = buf.split(b"\n", 1)
                 text = line.decode("utf-8", "replace").rstrip("\r")
-                log.append((name, text))
-                print(f"{time.strftime('%H:%M:%S')} {name:6s} | {text}", flush=True)
+                self.lines.append(text)
+                self.emit(self.name, text)
+
+    def send(self, cmd):
+        self.ser.write((cmd + "\n").encode())
+
+    def wait(self, needle, secs, start=0):
+        end = time.time() + secs
+        while time.time() < end:
+            for t in self.lines[start:]:
+                if needle in t:
+                    return t
+            time.sleep(0.05)
+        return None
+
+
+def fields(line):
+    return {k: int(v) for k, v in re.findall(r"([a-z_0-9>]+)=(-?\d+)", line)}
+
+
+def measure(ground, cart, secs):
+    """集計を 0 にして secs 秒待ち、(地上の集計, 台車の送信の合計) を返す"""
+    g0 = len(ground.lines)
+    ground.send("reset")
+    ground.wait("stats reset", 2, g0)
+    c0 = len(cart.lines)
+    time.sleep(secs)
+    g1, c1 = len(ground.lines), len(cart.lines)
+    ground.send("stats")
+    line = ground.wait("] total ", 3, g1)
+    tx = [fields(t) for t in cart.lines[c0:c1] if "] tele " in t]
+    return (fields(line) if line else None), {k: sum(d.get(k, 0) for d in tx)
+                                              for k in ("sent", "skip", "send_err", "tx_fail", "stuck")}
+
+
+def report(title, secs, g, tx):
+    print(f"\n--- {title}（{secs:g} 秒）")
+    if not g or not g["recv"]:
+        print("受信なし")
+        return False
+    print(f"受信 {g['recv']}（毎秒 {g['recv'] / secs:.0f}）  取りこぼし {g['lost']}  重複 {g['dup']}")
+    print(f"台車の送信 {tx['sent']}  見送り {tx['skip']}  送信エラー {tx['send_err']}  確認なし {tx['tx_fail']}  "
+          f"通知なし {tx['stuck']}")
+    print(f"片道の遅れ [ms]  平均 {g['lat_avg'] / 1000:.2f}  50% {g['lat_p50'] / 1000:.2f}  99% {g['lat_p99'] / 1000:.2f}  "
+          f"99.9% {g['lat_p999'] / 1000:.2f}  最大 {g['lat_max'] / 1000:.2f}  最小 {g['lat_min'] / 1000:.2f}")
+    print(f"受信の間隔  最大 {g['gap_max'] / 1000:.1f} ms  5ms超 {g['gap>5ms']} 回  10ms超 {g['gap>10ms']} 回  "
+          f"20ms超 {g['gap>20ms']} 回  50ms超 {g['gap>50ms']} 回")
+    return True
 
 
 def main():
-    secs = float(sys.argv[1]) if len(sys.argv) > 1 else 12
-    found = boards()
-    for name, port in found.items():
-        print(f"{name}: {port or '見つからない'}")
-    sers, threads, log, stop = {}, [], [], threading.Event()
-    for name, port in found.items():
-        if not port:
-            continue
-        s = Serial()
-        s.port, s.baudrate, s.timeout = port, 115200, 0.1
-        s.dtr = False  # 開いたときにリセットしないように
-        s.rts = False
-        s.open()
-        sers[name] = s
-        t = threading.Thread(target=reader, args=(name, s, stop, log), daemon=True)
-        t.start()
-        threads.append(t)
-    time.sleep(2)
-    for name, s in sers.items():
-        s.write(f"hello {name}\n".encode())
-    time.sleep(max(0, secs - 2))
-    stop.set()
-    for t in threads:
-        t.join(1)
-    print("\n=== 結果 ===")
+    sys.stdout.reconfigure(encoding="utf-8")
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--secs", type=float, default=10)
+    ap.add_argument("--channels", default="", help="例: 1,6,11（省略時は今のまま）")
+    ap.add_argument("--log", help="受け取った行をすべて書き出すファイル")
+    ap.add_argument("--quiet", action="store_true", help="結果だけ表示する")
+    ap.add_argument("--reboot", action="store_true", help="片方ずつ再起動し、つながり直すかを見る")
+    a = ap.parse_args()
+
+    log = open(a.log, "w", encoding="utf-8") if a.log else None
+    lock = threading.Lock()
+
+    def emit(name, text):
+        with lock:
+            line = f"{time.strftime('%H:%M:%S')} {name:6s} | {text}"
+            if log:
+                log.write(line + "\n")
+                log.flush()
+            if not a.quiet:
+                print(line, flush=True)
+
+    cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
+    cp.read(INI, encoding="utf-8")
+    b = {}
+    for name in ("ground", "cart"):
+        sec = cp[f"env:{name}"]
+        b[name] = Board(name, sec.get("custom_mac", ""), sec.get("upload_port"), emit)
+        print(f"{name}: {b[name].ser.port}")
+    ground, cart = b["ground"], b["cart"]
+
     ok = True
-    for name in sers:
-        lines = [t for n, t in log if n == name]
-        alive = sum("alive" in t for t in lines)
-        echo = any(t == f"echo: hello {name}" for t in lines)
-        print(f"{name}: 受信 {len(lines)} 行、alive {alive} 回、エコー {'OK' if echo else 'なし'}")
-        ok &= alive > 0 and echo
-    for s in sers.values():
-        s.close()
-    sys.exit(0 if ok and sers else 1)
+    for x in b.values():
+        x.send(f"hello {x.name}")
+    for x in b.values():
+        e = x.wait(f"echo: hello {x.name}", 3)
+        print(f"{x.name}: エコー {'OK' if e else 'なし'}")
+        ok &= bool(e)
+
+    if a.reboot:
+        for x, y in ((cart, ground), (ground, cart)):
+            x.send("reboot")
+            time.sleep(1)
+            n, t0 = len(ground.lines), time.time()
+            back = False
+            while time.time() - t0 < 15 and not back:
+                time.sleep(0.2)
+                back = any("] 1s " in t and fields(t)["recv"] > 500 and fields(t)["lat_n"] > 0
+                           for t in ground.lines[n:])
+            print(f"{x.name} の再起動: " + (f"{time.time() - t0 + 1:.0f} 秒でつながり直した" if back else "つながり直さない"))
+            ok &= back
+
+    for ch in [c for c in a.channels.split(",") if c] or [None]:
+        if ch:
+            for x in b.values():
+                x.send(f"ch {ch}")
+            time.sleep(2.5)  # つながり直しと時計合わせを待つ
+        g, tx = measure(ground, cart, a.secs)
+        ok &= report(f"チャンネル {ch}" if ch else "今のチャンネル", a.secs, g, tx)
+
+    for x in b.values():
+        x.stop = True
+        x.thread.join(1)
+        x.ser.close()
+    print("\n合格" if ok else "\n不合格")
+    sys.exit(0 if ok else 1)
 
 
 if __name__ == "__main__":
