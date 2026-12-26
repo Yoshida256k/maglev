@@ -1,13 +1,16 @@
-// 地上（Waveshare ESP32-S3-Nano）：無線の片道テスト
+// 地上（Waveshare ESP32-S3-Nano）：無線の片道テストと、3 相 PWM の試験（INV コマンド。inverter_test.cpp）
 //   台車の TELEMETRY（1 kHz）を受け、片道の遅れ・受信の間隔・取りこぼしを集計する
 //   片道の遅れは、10 回/秒の PING で 2 台の時計の差を求めて計算する（行きと帰りの遅れが同じという仮定つき）
 //   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"（集計を 0 に）・"stats"（集計を表示）・"reboot"
 #include <Arduino.h>
 #include <WiFi.h>
+#include <esp_task_wdt.h>
 #include <esp_now.h>
 #include <esp_wifi.h>
 #include <protocol.h>
 #include "../common/board_info.h"
+#include "inverter_test.h"
+#include "pwm3.h"
 
 static const uint8_t BCAST[6] = {0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF};
 static const uint32_t PING_PERIOD_MS = 100;
@@ -176,15 +179,10 @@ static bool onLine(const char *line) {
                   (unsigned long)percentile(h, s.latN, 0.99), (unsigned long)percentile(h, s.latN, 0.999));
     return true;
   }
-  return handleCommonCommand(line);
+  return inv::handleLine(line) || handleCommonCommand(line);
 }
 
-void setup() {
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
-  delay(1500);
-  printBoardInfo();
-
+static void setupRadio() {
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);  // 省電力を切る（受信の遅れを減らす）
   if (esp_now_init() != ESP_OK) {
@@ -196,10 +194,28 @@ void setup() {
   Serial.printf("[ground] ESP-NOW ready, channel=%d. searching cart...\n", (int)WiFi.channel());
 }
 
+void setup() {
+  pwm3::safePins();  // 必ず最初：SD = Low、全 IN = Low
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
+  delay(1500);
+  printBoardInfo();
+  pwm3::loadLastCrash();
+  pwm3::printLastCrash();
+  inv::begin();  // setup() はコア 1 で動くので、PWM の割り込みもコア 1。無線はコア 0
+  setupRadio();
+
+  // loop() が 500 ms 止まったら再起動する（PWM はその前に、100 ms で割り込みが止める）
+  esp_task_wdt_config_t w = {500, 0, true};
+  esp_task_wdt_reconfigure(&w);
+  enableLoopWDT();
+}
+
 void loop() {
   static uint32_t lastHello = 0, lastReport = 0, lastPing = 0, seq = 0;
   uint32_t nowMs = millis();
   serviceSerial(onLine);
+  inv::poll();
 
   if (!peerAdded && peerFound) {
     peerAdded = addPeer(peerMac);
