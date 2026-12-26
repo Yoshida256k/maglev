@@ -1,0 +1,24 @@
+// 台車との無線（ESP-NOW）。受信はコア 0、ほかはコア 1（loop）で動く
+#pragma once
+#include <stdint.h>
+
+namespace radio {
+
+struct Cart {
+  bool valid;      // 台車が位置を決められている
+  bool sim;        // 模擬走行の値
+  uint32_t ageUs;  // 最後の値の古さ。一度も受けていない・時計が合っていないときは最大値
+  uint32_t jumps;  // 位置が飛んだ回数（増えたら異常）
+  double x;        // 今の位置の予測 [mm]。周回数 × 1 周の長さ ＋ 1 周の中の位置
+  double v;        // 速度 [m/s]（FWD が正）
+};
+
+void begin();
+void poll();         // loop() から呼び続ける
+void printSecond();  // この 1 秒の受信の集計を表示する
+bool handleLine(const char *line);  // "reset"（集計を 0 に）・"stats"（集計を表示）
+Cart cart();
+// 模擬走行の台車へ、今の出力を伝える（試験用）
+void sendSim(uint32_t theta, double fHz, double m, bool on, uint16_t sections, double vdc);
+
+}  // namespace radio

@@ -1,7 +1,12 @@
 // INV ENABLE            全 IN = Low で SD = High → 10 ms 充電 → 全脚 50 %（FAULT のときは先に RESET）
 // INV RUN <f> <m> [変化率]  3 相正弦波。f 1〜1500 Hz、m 0〜M_ABS、変化率 [Hz/s]（省略すると RAMP_F_HZ_PER_S）
 // INV DC <deg> <m> [秒]  直流励磁：電気角を固定する。既定 10 秒、最長 60 秒で止まる
-// INV DIR <FWD|REV>     回る向き（止めてから）
+// INV SPEED <km/h>      位置に合わせて走る（向きは DIR。0 で減速して止まる）
+// INV GOTO <mm> [FWD|REV] [周]  その位置まで運んで止める。向きを省略すると近いほう
+// INV CAL               直流励磁で引き寄せた状態で実行し、THETA_OFFSET を決める
+// INV SIM <0|1>         台車の模擬走行の値を受け付ける（試験用。1 のときは、インバーターをつながない）
+// INV RELAY <NONE|ALL|番号>...  区間リレーを手で選ぶ（SD = Low のとき。SPEED・GOTO では自動）
+// INV DIR <FWD|REV>     走る向き・回る向き（止めてから）
 // INV STOP              m を 0 まで下げて待機（全脚 50 %）
 // INV DISABLE           m を 0 まで下げてから SD = Low
 // INV ESTOP             すぐに SD = Low、FAULT へ
@@ -10,17 +15,45 @@
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
-// INV TEST ESTOP|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
+// INV TEST ESTOP|OC|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
 #include "inverter.h"
 #include <Arduino.h>
 #include <driver/gpio.h>
+#include <esp_task_wdt.h>
 #include <esp_cpu.h>
 #include <math.h>
+#include "motion.h"
 #include "params.h"
 #include "pwm3.h"
 #include "pwm_probe.h"
+#include "radio.h"
+#include "sections.h"
 
 namespace inv {
+
+// 制御の計算（control）は優先度の高いタスクで 1 ms ごと、コマンドと表示（handleLine・service）は loop() で動く。
+// 下の状態は両方が触るので、mtx で守る。文字列づくりは数 ms かかるので、mtx の外でする
+static SemaphoreHandle_t mtx;
+struct Lock {
+  Lock() { xSemaphoreTakeRecursive(mtx, portMAX_DELAY); }
+  ~Lock() { xSemaphoreGiveRecursive(mtx); }
+};
+static volatile bool reportReq = false;
+static void report() { reportReq = true; }  // 表示は loop() がする
+
+// 通知（EVT ...）。2 つのタスクが同時にシリアルへ書くと片方が捨てられるので、順番待ちに入れて loop() が書く
+struct Event {
+  char text[64];
+};
+static QueueHandle_t events;
+static void event(const char *fmt, ...) {
+  Event e;
+  va_list ap;
+  va_start(ap, fmt);
+  vsnprintf(e.text, sizeof(e.text), fmt, ap);
+  va_end(ap);
+  xQueueSend(events, &e, 0);
+}
 
 static const double F_MIN = 1, F_MAX = 1500;
 static const double M_STOP_PER_S = 2.0;   // 止めるときに m を下げる速さ。パラメータで遅くできないようにする
@@ -28,8 +61,8 @@ static const uint32_t PRECHARGE_MS = 10;
 static const double DC_M_MAX = 0.3, DC_SLEW_DEG_S = 90, DC_SEC_DEF = 10, DC_SEC_MAX = 60;
 static const uint32_t USB_LOST_MS = 50;   // USB の判定の一瞬の揺れでは止めない
 
-enum State { S_OFF, S_PRECHARGE, S_IDLE, S_RUN, S_DC, S_RAMPDOWN, S_FAULT };
-static const char *NAMES[] = {"OFF", "PRECHARGE", "IDLE", "RUN", "DC", "RAMPDOWN", "FAULT"};
+enum State { S_OFF, S_PRECHARGE, S_IDLE, S_RUN, S_DC, S_SYNC, S_GOTO, S_STOPPING, S_RAMPDOWN, S_FAULT };
+static const char *NAMES[] = {"OFF", "PRECHARGE", "IDLE", "RUN", "DC", "SYNC", "GOTO", "STOPPING", "RAMPDOWN", "FAULT"};
 static State state = S_OFF, afterRamp = S_IDLE;
 static const char *fault = "NONE";
 static double fCur = 0, fTgt = 0, mCur = 0, mTgt = 0;
@@ -37,15 +70,19 @@ static double fRamp = 0;     // この運転での周波数の変化率 [Hz/s]
 static double dcDeg = 0, dcTgt = 0;
 static uint32_t prechargeAt = 0, dcUntil = 0;
 static bool rev = false;
+static bool manual = false;   // リレーを手で選んだ
+static bool simOn = false;    // 模擬走行の値を受け付ける
+static uint32_t offAt = 0;    // SD = Low にした時刻
+enum Switch : uint8_t { SW_READY, SW_DECAY, SW_MOVE, SW_CHARGE };  // 区間を切り替える手順
+static Switch sw = SW_READY;
+static uint32_t swAt = 0, swWait = 0;
+static uint32_t loopMax = 0;  // 制御の計算の間隔の最大 [µs]（STATUS で 0 に戻る）
+static uint32_t lateN = 0;    // 台車の下の区間が、まだ閉じていなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
+static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ回数
 static bool ready = false;
 
-// V/f 制限（要求仕様_ファーム 3.3）：コイルのインピーダンスから、その周波数で流してよい振幅を求める。
-// 逆起電力は入れていないので、加速中は安全側になる。区間は並列なので、台数分がインバーターの電流になる
-static double mLimit(double f) {
-  double x = 2 * M_PI * fabs(f) * prm::L_COIL * 1e-3;
-  double i = fmin(prm::I_COIL_MAX, prm::I_INV_MAX / prm::N_ON_MAX);
-  return fmin(prm::M_ABS, i * sqrt(prm::R_COIL * prm::R_COIL + x * x) / (prm::VDC / 2));
-}
+static double mLimit(double f) { return fmin(prm::M_ABS, motion::zLimit(f)); }
+static bool synced() { return state == S_SYNC || state == S_GOTO || state == S_STOPPING; }
 
 static double toward(double v, double target, double step) {
   return v < target ? fmin(v + step, target) : fmax(v - step, target);
@@ -53,23 +90,44 @@ static double toward(double v, double target, double step) {
 
 static uint32_t phase(double deg) { return (uint32_t)(int64_t)llround(deg / 360.0 * 4294967296.0); }
 
-static void output(double f) {
-  double s = f / pwm3::CARRIER_HZ * 4294967296.0;
-  pwm3::setWave((int32_t)(rev ? -s : s), (int32_t)lround(mCur * 32768.0));
-}
+static int32_t stepOf(double f) { return (int32_t)(f / pwm3::CARRIER_HZ * 4294967296.0); }
+static int32_t q15(double m) { return (int32_t)lround(m * 32768.0); }
+static void output(double f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
 
-static void report() {
-  pwm3::IsrStats s = pwm3::takeStats();
-  Serial.printf("OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s isr_n=%lu isr_miss=%lu "
-                "isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
-                NAMES[state], fCur, fTgt, mCur, mTgt, mLimit(fCur), pwm3::theta() * (360.0 / 4294967296.0),
-                rev ? "REV" : "FWD", pwm3::sdHigh(), pwm3::estopPressed(), fault,
-                (unsigned long)s.count, (unsigned long)s.missed, s.execAvg / 240.0, s.execMax / 240.0,
-                s.periodMax / 240.0);
+static void printReport() {
+  for (Event e; xQueueReceive(events, &e, 0);) Serial.println(e.text);
+  if (!reportReq) return;
+  xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
+  reportReq = false;
+  pwm3::IsrStats p = pwm3::takeStats();
+  radio::Cart c = radio::cart();
+  State st = state;
+  const char *fl = fault;
+  double f = fCur, ft = fTgt, m = mCur, mt = mTgt, vr = synced() ? motion::vRef() : 0;
+  double xt = state == S_GOTO ? motion::target() : 0;
+  uint32_t th = pwm3::theta(), late = lateN, lm = loopMax;
+  bool rv = rev, so = simOn, sd = pwm3::sdHigh();
+  uint16_t rel = sections::on();
+  lateN = loopMax = 0;
+  xSemaphoreGiveRecursive(mtx);
+
+  double lap = floor(c.x / prm::L_TRACK_MM);
+  static char buf[768];
+  int n = snprintf(
+      buf, sizeof(buf),
+      "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
+      "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f "
+      "isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
+      NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
+      c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
+      lm / 1000.0, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
+  Serial.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
 static void toStop(State next) {
   pwm3::hardStop();
+  offAt = millis();
+  sw = SW_READY;
   state = next;
   fCur = fTgt = mCur = mTgt = 0;
 }
@@ -80,36 +138,166 @@ static void rampDown(State next) {
   state = S_RAMPDOWN;
 }
 
+static void brake(State next) {  // 位置に合わせた運転を、減速して止める
+  motion::stop();
+  afterRamp = next;
+  state = S_STOPPING;
+}
+
+static void trip(const char *why) {  // すぐに SD = Low。RESET するまで動かせない
+  toStop(S_FAULT);
+  manual = false;  // リレーは T_DECAY の後に全部 OFF
+  fault = why;
+  event("EVT INV FAULT %s", why);
+  report();
+}
+
+// 台車の位置を使ってよいか。だめなら理由を返す
+static const char *cartProblem(const radio::Cart &c) {
+  if (c.ageUs > prm::RADIO_TIMEOUT * 1000) return "RADIO";
+  if (!c.valid) return "POS";
+  if (c.sim != simOn) return "SIM";  // 模擬の値で本物を動かさない。その逆も
+  if (c.jumps != jumps0) return "POSJUMP";
+  return nullptr;
+}
+
+// 台車の位置に合わせてリレーを切り替える。出力してよければ true
+static bool sectionsReady(const radio::Cart &c) {
+  if (!prm::RELAY) return true;
+  uint16_t want = sections::wanted(c.x, c.v);
+  if (sw == SW_READY) {
+    if (sections::late(c.x)) lateN++;
+    if (want == sections::on()) return true;
+    if (fabs(c.v) >= prm::V_HOTSWITCH) {  // 先読みしているので、台車が来る前に電流 0 から立ち上がる
+      sections::set(want);
+      return true;
+    }
+    pwm3::hardStop();  // 遅いときは、電流を切ってから切り替える
+    sw = SW_DECAY;
+    swWait = (uint32_t)ceil(prm::T_DECAY);
+  } else {
+    if (millis() - swAt <= swWait) return false;
+    if (sw == SW_DECAY) {
+      swWait = (uint32_t)ceil(want & ~sections::on() ? prm::T_RELAY_ON_MAX : prm::T_RELAY_OFF_MAX);
+      sections::set(want);
+      sw = SW_MOVE;
+    } else if (sw == SW_MOVE) {
+      if (!pwm3::enableLow()) return false;  // 非常停止・過電流。次の poll() が FAULT にする
+      swWait = PRECHARGE_MS;                 // 止めている間に減ったブートストラップを充電し直す
+      sw = SW_CHARGE;
+    } else {
+      if (!pwm3::startSine()) return false;
+      sw = SW_READY;
+      return true;
+    }
+  }
+  swAt = millis();
+  return false;
+}
+
+// 位置に合わせた運転の 1 回分
+static void syncStep(double dt) {
+  radio::Cart c = radio::cart();
+  if (const char *why = cartProblem(c)) return trip(why);
+  if (!sectionsReady(c)) {
+    mCur = 0;
+    return;
+  }
+  double m = 0;
+  motion::Result res = motion::step(dt, c.x, c.v, m);
+  switch (res) {
+    case motion::STALL: return trip("STALL");
+    case motion::WRONG_WAY: return trip("WRONGWAY");
+    case motion::OVERSPEED: return trip("OVERSPEED");
+    default: break;
+  }
+  mCur = m;
+  fCur = motion::freq(c.v);
+  pwm3::setVector(phase(motion::electricalDeg(c.x, c.v)), stepOf(fCur), q15(m));
+  if (res == motion::ARRIVED) {
+    event("EVT INV ARRIVED err_mm=%.2f", c.x - motion::target());
+  } else if (res == motion::HOLD_END) {
+    toStop(S_OFF);  // 保持の電流でコイルが熱くなるので、あとは摩擦で止めておく
+    event("EVT INV HOLD END");
+    report();
+  } else if (res == motion::STOPPED) {
+    if (afterRamp == S_OFF) {
+      toStop(S_OFF);
+    } else {
+      fCur = mCur = 0;
+      pwm3::setWave(0, 0);
+      state = S_IDLE;
+    }
+    report();
+  }
+}
+
+// 模擬走行の台車へ、今の出力を 5 ms ごとに（接点が変わったらすぐ）伝える
+static void feedSim() {
+  static uint32_t last = 0;
+  static uint16_t lastSec = 0;
+  uint16_t sec = prm::RELAY ? sections::closed() : 0xFFFF;
+  if (!simOn || (millis() - last < 5 && sec == lastSec)) return;
+  last = millis();
+  lastSec = sec;
+  bool on = pwm3::sdHigh();
+  radio::sendSim(pwm3::theta(), synced() || !rev ? fCur : -fCur, on ? mCur : 0, on, sec, prm::VDC);
+}
+
+static void control();
+static void controlTask(void *) {
+  esp_task_wdt_add(nullptr);
+  TickType_t wake = xTaskGetTickCount();
+  for (;;) {
+    vTaskDelayUntil(&wake, 1);  // 1 tick = 1 ms
+    esp_task_wdt_reset();
+    Lock l;
+    control();
+  }
+}
+
 void begin() {
+  mtx = xSemaphoreCreateRecursiveMutex();
+  events = xQueueCreate(8, sizeof(Event));
+  sections::begin();
   ready = pwm3::begin();
   Serial.printf("[ground] pwm3 %s: U/V/W=GPIO%d/%d/%d SD=GPIO%d ESTOP=GPIO%d\n", ready ? "ready" : "FAILED",
                 pwm3::PIN_U, pwm3::PIN_V, pwm3::PIN_W, pwm3::PIN_SD, pwm3::PIN_ESTOP);
 }
 
-void poll() {
-  pwm3::kick();
+// setup() の最後に呼ぶ。PWM の割り込みと同じコア 1 で、loop()（優先度 1）より優先する
+void startControl() { xTaskCreatePinnedToCore(controlTask, "control", 6144, nullptr, 5, nullptr, 1); }
+
+void service() {
+  pwm3::kick(pwm3::BEAT_LOOP);
   probe::poll();
+  printReport();
+}
+
+static void control() {
+  pwm3::kick(pwm3::BEAT_CONTROL);
 
   static uint32_t lastUs = micros(), usbOkMs = 0;
   uint32_t nowUs = micros();
+  feedSim();
   double dt = (nowUs - lastUs) * 1e-6;
-  if (dt < 0.001) return;
+  if (nowUs - lastUs > loopMax) loopMax = nowUs - lastUs;
   lastUs = nowUs;
 
   bool on = state != S_OFF && state != S_FAULT;
-  if (on && pwm3::estopPressed()) pwm3::hardStop();  // 割り込みを逃しても、押されている間は必ず止める
-  if (on && (pwm3::trip() != pwm3::TRIP_NONE || pwm3::estopPressed())) {
-    fault = pwm3::trip() == pwm3::TRIP_LOOP ? "LOOP" : "ESTOP";
-    toStop(S_FAULT);
-    Serial.printf("EVT INV FAULT %s\n", fault);
-    report();
-    return;
+  if (on && (pwm3::estopPressed() || pwm3::ocActive())) pwm3::hardStop();  // 割り込みを逃しても、出ている間は必ず止める
+  if (on && (pwm3::trip() != pwm3::TRIP_NONE || pwm3::estopPressed() || pwm3::ocActive())) {
+    pwm3::Trip t = pwm3::trip();
+    return trip(t == pwm3::TRIP_LOOP ? "LOOP" : t == pwm3::TRIP_OC || (t == pwm3::TRIP_NONE && pwm3::ocActive()) ? "OC" : "ESTOP");
   }
+  if (on && pwm3::sdHeldLow()) return trip("SDLOW");  // 外の保護回路が SD を引いている
+  if (!on && !manual && sections::on() && millis() - offAt > prm::T_DECAY + 1) sections::set(0);
   // USB が抜けた・COM ポートが閉じられた（アプリの終了など）
   if (Serial.isConnected()) usbOkMs = millis();
   if (on && millis() - usbOkMs > USB_LOST_MS && !(state == S_RAMPDOWN && afterRamp == S_OFF)) {
     fault = "USB";  // 次につないだときに分かるように残す
-    if (state == S_PRECHARGE) toStop(S_OFF);
+    // 走っている台車には、m → 0 ではなくすぐ SD = Low にする（m = 0 はコイルの短絡と同じで、逆起電力の電流が流れる）
+    if (state == S_PRECHARGE || synced()) toStop(S_OFF);
     else rampDown(S_OFF);
   }
 
@@ -118,6 +306,7 @@ void poll() {
     if (pwm3::startSine()) state = S_IDLE;
     return;
   }
+  if (synced()) return syncStep(fmin(dt, 0.02));
   if (state == S_RAMPDOWN) {
     mCur = toward(mCur, 0, M_STOP_PER_S * dt);
   } else if (state == S_RUN) {
@@ -138,7 +327,7 @@ void poll() {
     pwm3::setTheta(phase(dcDeg));
     mCur = fmin(toward(mCur, fmin(mTgt, mLimit(0)), prm::RAMP_M_PER_S * dt), mLimit(0));
     if ((int32_t)(millis() - dcUntil) >= 0) {
-      Serial.println("EVT INV DC TIMEOUT");
+      event("EVT INV DC TIMEOUT");
       rampDown(S_IDLE);
     }
   } else {
@@ -164,9 +353,10 @@ static void errRange(const char *what, double lo, double hi) {
 }
 
 static void test(const char *what) {
-  if (!strcmp(what, "ESTOP")) {
-    // 非常停止ピンを内側から Low に引く（オープンドレインなので、スイッチがつながっていてもぶつからない）
-    gpio_num_t p = (gpio_num_t)pwm3::PIN_ESTOP;
+  bool oc = !strcmp(what, "OC");
+  if (oc || !strcmp(what, "ESTOP")) {
+    // 非常停止・過電流のピンを内側から Low に引く（オープンドレインなので、スイッチがつながっていてもぶつからない）
+    gpio_num_t p = (gpio_num_t)(oc ? pwm3::PIN_OC : pwm3::PIN_ESTOP);
     bool was = pwm3::sdHigh();
     gpio_set_level(p, 1);
     gpio_set_direction(p, GPIO_MODE_INPUT_OUTPUT_OD);
@@ -177,10 +367,10 @@ static void test(const char *what) {
     bool now = pwm3::sdHigh();
     gpio_set_level(p, 1);
     gpio_set_direction(p, GPIO_MODE_INPUT);
-    if (pwm3::trip() == pwm3::TRIP_ESTOP)
-      Serial.printf("OK INV TEST ESTOP sd %d->%d in %.2f us\n", was, now, dt / 240.0);
+    if (pwm3::trip() == (oc ? pwm3::TRIP_OC : pwm3::TRIP_ESTOP))
+      Serial.printf("OK INV TEST %s sd %d->%d in %.2f us\n", what, was, now, dt / 240.0);
     else
-      err("estop interrupt did not fire");
+      err("interrupt did not fire");
   } else if (!strcmp(what, "HANG")) {
     Serial.println("OK INV TEST HANG");
     delay(20);
@@ -191,14 +381,50 @@ static void test(const char *what) {
     delay(20);
     abort();
   } else {
-    err("usage: INV TEST ESTOP|HANG|PANIC");
+    err("usage: INV TEST ESTOP|OC|HANG|PANIC");
   }
 }
 
-bool handleLine(const char *line) {
-  if (strncmp(line, "INV", 3) || (line[3] && line[3] != ' ')) return false;
-  char sub[12] = "", arg[20] = "";
-  sscanf(line + 3, "%11s %19s", sub, arg);
+// SPEED・GOTO を始めてよいか。だめなら理由を表示する
+static bool canSync() {
+  if (state != S_IDLE && !synced()) return err("not ready (enable / stop first)"), false;
+  double poles = prm::L_TRACK_MM / (2 * prm::TAU_MM);
+  if (fabs(poles - round(poles)) > 1e-3) return err("L_TRACK_MM must be a multiple of 2*TAU_MM"), false;
+  if (!synced()) jumps0 = radio::cart().jumps;
+  if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track"), false;
+  if (const char *why = cartProblem(radio::cart())) {
+    Serial.printf("ERR INV cart not ready (%s)\n", why);
+    return false;
+  }
+  return true;
+}
+
+static void startSync(State s) {
+  if (!synced()) motion::start(radio::cart().v);
+  manual = false;
+  mTgt = fTgt = 0;
+  state = s;
+}
+
+static void go(const char *args) {
+  double mm, laps = 0;
+  char way[8] = "";
+  int n = sscanf(args, "%lf %7s %lf", &mm, way, &laps);
+  int dir = !strcmp(way, "FWD") ? 1 : !strcmp(way, "REV") ? -1 : 0;
+  if (n < 1 || (n > 1 && !dir)) return err("usage: INV GOTO <mm> [FWD|REV] [laps]");
+  if (!(mm >= 0 && mm < prm::L_TRACK_MM)) return errRange("mm", 0, prm::L_TRACK_MM);
+  if (!(laps >= 0 && laps <= 100)) return errRange("laps", 0, 100);
+  if (!canSync()) return;
+  double x = radio::cart().x, d = remainder(mm - x, prm::L_TRACK_MM);  // 近いほう
+  if (dir > 0 && d < -prm::POS_TOL) d += prm::L_TRACK_MM;
+  if (dir < 0 && d > prm::POS_TOL) d -= prm::L_TRACK_MM;
+  startSync(S_GOTO);
+  motion::setTarget(x + d + dir * floor(laps) * prm::L_TRACK_MM);
+  report();
+}
+
+static bool command(const char *line, const char *sub, const char *arg) {
+  Lock l;
 
   if (!sub[0] || !strcmp(sub, "STATUS")) {
     report();
@@ -208,6 +434,10 @@ bool handleLine(const char *line) {
     if (state == S_FAULT) return err("fault (INV RESET first)"), true;
     if (state == S_OFF) {
       if (pwm3::estopPressed()) return err("estop pressed"), true;
+      if (pwm3::ocActive()) return err("overcurrent signal is active"), true;
+      // 充電中は全脚が下アーム ON = コイルの短絡。走っている台車だと、逆起電力で大きな電流が流れる
+      radio::Cart c = radio::cart();
+      if (c.valid && c.ageUs < 1000000 && fabs(c.v) > prm::V_HOTSWITCH) return err("cart is moving"), true;
       pwm3::hardStop();
       pwm3::clearTrip();
       if (!pwm3::enableLow()) return err("estop pressed"), true;
@@ -245,6 +475,45 @@ bool handleLine(const char *line) {
     mTgt = m;
     state = S_DC;
     report();
+  } else if (!strcmp(sub, "SPEED")) {
+    double kmh;
+    if (sscanf(line + 3, "%*s %lf", &kmh) != 1) return err("usage: INV SPEED <km/h>"), true;
+    if (!(kmh >= 0 && kmh <= prm::V_MAX * 3.6 + 1e-6)) return errRange("km/h", 0, prm::V_MAX * 3.6), true;
+    if (!canSync()) return true;
+    startSync(S_SYNC);
+    motion::setSpeed(kmh / 3.6 * (rev ? -1 : 1));
+    report();
+  } else if (!strcmp(sub, "GOTO")) {
+    go(strstr(line, "GOTO") + 4);
+  } else if (!strcmp(sub, "CAL")) {
+    radio::Cart c = radio::cart();
+    if (state != S_DC || fabs(remainder(dcTgt - dcDeg, 360.0)) > 0.1) return err("run INV DC first and wait"), true;
+    if (c.ageUs > prm::RADIO_TIMEOUT * 1000 || !c.valid || c.sim != simOn) return err("cart not ready"), true;
+    if (fabs(c.v) > 0.01) return err("cart still moving"), true;
+    // 引き寄せが釣り合うのは、出力の電気角 = 台車の電気角のとき。推力が最大になるのは、そこから 90° 先
+    double ofs = remainder(90 + dcDeg - c.x / (2 * prm::TAU_MM) * 360, 360.0);
+    if (prm::set("THETA_OFFSET", ofs)) Serial.printf("OK INV CAL THETA_OFFSET=%.2f\n", ofs);
+  } else if (!strcmp(sub, "RELAY")) {
+    if (state != S_OFF) return err("disable first"), true;
+    uint16_t m = 0;
+    char buf[64];
+    strlcpy(buf, strstr(line, "RELAY") + 5, sizeof(buf));
+    int n = 0;
+    for (char *t = strtok(buf, " "); t; t = strtok(nullptr, " "), n++) {
+      int k = atoi(t);
+      if (!strcmp(t, "ALL")) m = 0xFFFF;
+      else if (k >= 1 && k <= sections::MAX_SEC) m |= 1u << (k - 1);
+      else if (strcmp(t, "NONE")) return err("usage: INV RELAY <NONE|ALL|1-10 ...>"), true;
+    }
+    if (n) {
+      manual = m != 0;
+      sections::set(m);
+    }
+    report();
+  } else if (!strcmp(sub, "SIM")) {
+    if (state != S_OFF) return err("disable first"), true;
+    simOn = !strcmp(arg, "1");
+    report();
   } else if (!strcmp(sub, "DIR")) {
     if (state != S_OFF && state != S_IDLE) return err("stop first"), true;
     if (!strcmp(arg, "FWD")) rev = false;
@@ -253,14 +522,13 @@ bool handleLine(const char *line) {
     report();
   } else if (!strcmp(sub, "STOP")) {
     if (state == S_RUN || state == S_DC) rampDown(S_IDLE);
+    if (synced()) brake(S_IDLE);
     report();
   } else if (!strcmp(sub, "ESTOP")) {
-    toStop(S_FAULT);  // 止まっていても、RESET するまで動かせないようにする
-    fault = "CMD";
-    Serial.println("EVT INV FAULT CMD");
-    report();
+    trip("CMD");  // 止まっていても、RESET するまで動かせないようにする
   } else if (!strcmp(sub, "RESET")) {
     if (pwm3::estopPressed()) return err("estop pressed"), true;
+    if (pwm3::ocActive()) return err("overcurrent signal is active"), true;
     if (state == S_FAULT) {
       toStop(S_OFF);
       pwm3::clearTrip();
@@ -268,7 +536,9 @@ bool handleLine(const char *line) {
     }
     report();
   } else if (!strcmp(sub, "DISABLE")) {
-    if (state == S_RUN || state == S_DC || state == S_RAMPDOWN) {
+    if (synced()) {
+      brake(S_OFF);
+    } else if (state == S_RUN || state == S_DC || state == S_RAMPDOWN) {
       rampDown(S_OFF);
     } else if (state != S_FAULT) {  // FAULT は RESET でだけ解除する
       toStop(S_OFF);
@@ -287,8 +557,6 @@ bool handleLine(const char *line) {
       prm::print(arg);
       Serial.printf("OK INV SET %s\n", arg);
     }
-  } else if (!strcmp(sub, "GET")) {
-    if (prm::print(arg[0] ? arg : nullptr)) Serial.println("OK INV GET");
   } else if (!strcmp(sub, "SAVE")) {
     // フラッシュに書く間は PWM の割り込みが止まるので、SD = Low のときだけ
     if (state != S_OFF && state != S_FAULT) return err("disable first"), true;
@@ -303,6 +571,19 @@ bool handleLine(const char *line) {
   } else {
     err("unknown INV command");
   }
+  return true;
+}
+
+bool handleLine(const char *line) {
+  if (strncmp(line, "INV", 3) || (line[3] && line[3] != ' ')) return false;
+  char sub[12] = "", arg[20] = "";
+  sscanf(line + 3, "%11s %19s", sub, arg);
+  if (!strcmp(sub, "GET")) {  // 読むだけで長くかかるので、制御を待たせない
+    if (prm::print(arg[0] ? arg : nullptr)) Serial.println("OK INV GET");
+    return true;
+  }
+  command(line, sub, arg);
+  printReport();
   return true;
 }
 

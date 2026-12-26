@@ -42,7 +42,7 @@ void load() {
   char k[12];
   for (auto &e : TABLE) {
     key(e, k);
-    double v = p.getDouble(k, e.def);
+    double v = p.isKey(k) ? p.getDouble(k, e.def) : e.def;
     *e.v = inRange(e, v) ? v : e.def;
     if (*e.v != e.def) Serial.printf("[ground] saved param %s=%g\n", e.name, *e.v);
   }
@@ -56,7 +56,7 @@ bool save() {
   char k[12];
   for (auto &e : TABLE) {
     key(e, k);
-    if (p.getDouble(k, e.def) == *e.v) continue;  // 変わったものだけ書く
+    if ((p.isKey(k) ? p.getDouble(k, e.def) : e.def) == *e.v) continue;  // 変わったものだけ書く
     ok &= p.putDouble(k, *e.v) == sizeof(double);
   }
   p.end();

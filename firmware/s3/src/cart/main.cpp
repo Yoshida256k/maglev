@@ -1,7 +1,8 @@
-// 台車（ESP32-S3 Super Mini）：無線の片道テスト
-//   1 kHz で TELEMETRY（位置・速度・時刻。今はダミー値）を地上へ送る
+// 台車（ESP32-S3 Super Mini）
+//   1 kHz で TELEMETRY（位置・速度・時刻）を地上へ送る。センサーはまだないので、位置は「決まっていない」とする
+//   SIM 1 で走行を模擬し、その位置と速度を送る（sim.cpp）
 //   PING には台車の時刻を足して PONG を返す（地上が 2 台の時計を合わせるため）
-//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
@@ -9,6 +10,7 @@
 #include <protocol.h>
 #include <atomic>
 #include "../common/board_info.h"
+#include "sim.h"
 
 static uint8_t groundMac[6];
 static volatile bool helloSeen = false;  // 受信コールバックで立てる
@@ -37,8 +39,11 @@ static void rememberGround(const uint8_t *mac) {
   helloSeen = true;
 }
 
+static volatile uint32_t lastHeardMs = 0;  // 地上から最後に受けた時刻
+
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
+  if (len >= (int)sizeof(proto::Header) && data[0] == proto::VERSION) lastHeardMs = millis();
   if (proto::valid(data, len, proto::HELLO, sizeof(proto::Header))) {
     rememberGround(info->src_addr);
   } else if (proto::valid(data, len, proto::PING, sizeof(proto::Ping))) {
@@ -51,6 +56,10 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     p.h.type = proto::PONG;
     p.t_cart_us = now;
     sendTracked(&p, sizeof(p));
+  } else if (proto::valid(data, len, proto::SIM_DRIVE, sizeof(proto::SimDrive))) {
+    proto::SimDrive d;
+    memcpy(&d, data, sizeof(d));
+    sim::onDrive(d);
   }
 }
 
@@ -60,7 +69,8 @@ static void telemetryTask(void *) {
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     vTaskDelayUntil(&wake, pdMS_TO_TICKS(1));  // FreeRTOS の 1 tick = 1 ms
-    if (!peerAdded) continue;
+    sim::step();
+    if (!peerAdded || sim::muted()) continue;
     if (pending > 0) {
       teleSkip++;
       if (++stuckMs >= 200) {  // 完了通知が来なくなったときの保険
@@ -72,7 +82,8 @@ static void telemetryTask(void *) {
     }
     stuckMs = 0;
     uint32_t now = micros();
-    proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, (int32_t)(now % 3000000u), 1000};
+    proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, 0, 0, 0, 0};
+    sim::fill(t);
     if (sendTracked(&t, sizeof(t))) {
       seq++;
       teleSent++;
@@ -101,7 +112,7 @@ void setup() {
 
 void loop() {
   static uint32_t lastReport = 0, lastAck = 0;
-  serviceSerial(handleCommonCommand);
+  serviceSerial([](const char *line) { return sim::handleLine(line) || handleCommonCommand(line); });
 
   if (helloSeen && !peerAdded) {
     esp_now_peer_info_t p = {};
@@ -114,6 +125,15 @@ void loop() {
       Serial.printf("[cart] ground found: %02X:%02X:%02X:%02X:%02X:%02X\n", groundMac[0], groundMac[1],
                     groundMac[2], groundMac[3], groundMac[4], groundMac[5]);
     }
+  }
+  // 地上の声が 2 秒聞こえなければ、チャンネルを替えて探す（台車は再起動すると 1 に戻るため）。HELLO は 0.5 秒ごと
+  static uint32_t lastHop = 0;
+  if (millis() - lastHeardMs > 2000 && millis() - lastHop > 700) {
+    static const uint8_t CHANNELS[] = {1, 6, 11};
+    static int k = 0;
+    lastHop = millis();
+    k = (k + 1) % 3;
+    esp_wifi_set_channel(CHANNELS[k], WIFI_SECOND_CHAN_NONE);
   }
   // 地上が再起動したときに備え、HELLO を受けている間は ACK を返す（0.5 秒に 1 回まで）
   if (peerAdded && helloSeen && millis() - lastAck >= 500) {

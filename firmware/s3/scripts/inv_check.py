@@ -20,6 +20,7 @@ def check(name, ok, detail=""):
     print(f"{'OK ' if ok else 'NG '} {name}  {detail}", flush=True)
     if not ok:
         NG.append(name)
+    return ok
 
 
 def kv(line):
