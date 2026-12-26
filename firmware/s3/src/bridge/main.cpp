@@ -3,14 +3,15 @@
 //   途中のどこが切れても合図が途切れ、地上が台車を止めるようにするため
 //   USB シリアル："KEY"（暗証番号を見る）・"KEY <6 桁>"（変える）・"BLE"（状態）・"ID"・"reboot"
 //     "LINK USB"：試験用。地上の代わりに USB の先とやり取りする（"G> <行>" が地上へ行く分、"G< <行>" と送ると地上から来た分）
+//     "RAW <文字>"：試験用。符号を付けずに、そのまま地上へ送る（化けた行を地上が捨てるかを確かめる）
 //     "LINK UART"：いつもの状態（電源を入れ直すとこちらに戻る）
 #include <Arduino.h>
 #include <Preferences.h>
 #include "../common/board_info.h"
 #include "ble.h"
+#include "wire.h"
 
-static const int PIN_RX = 4, PIN_TX = 5;  // 地上とつなぐ線。仮
-static const uint32_t BAUD = 921600;
+static const int PIN_RX = 4, PIN_TX = 5;  // 地上とつなぐ線。地上の TX1（D1）→ GPIO4、GPIO5 → 地上の RX0（D0）
 static const uint32_t GROUND_MS = 2500;   // 地上は 1 秒ごとに何か送ってくる。これより静かなら、つながっていない
 
 static bool viaUsb = false;
@@ -43,11 +44,13 @@ struct Lines {
     return false;
   }
 };
-static Lines usb, uart;
+static Lines usb;
+static wire::Reader uart;  // 地上から
+static uint32_t wireDrop = 0;
 
 static void toGround(const char *line) {
   if (viaUsb) Serial.printf("G> %s\n", line);
-  else Serial1.printf("%s\n", line);
+  else if (!wire::send(Serial1, line, strlen(line))) wireDrop++;
 }
 
 static void fromGround(const char *line) {
@@ -66,8 +69,7 @@ static void fromApp(const char *line) {
 }
 
 static void appLost() {
-  toGround("");             // 書きかけの行を終わらせる
-  toGround("INV DISABLE");  // 合図の途切れ（0.5 秒）を待たずに止め始める
+  toGround("INV BEAT LOST");  // 合図の途切れ（0.5 秒）を待たずに止め始める。USB から操作している分は止めない
 }
 
 static void saveKey(uint32_t k) {
@@ -98,8 +100,12 @@ static void onUsb(const char *line) {
     if (k < 100000 || k > 999999) return (void)Serial.println("ERR KEY must be 100000-999999");
     saveKey(k);
     Serial.printf("OK KEY %06lu\n", k);
+  } else if (!strncmp(line, "RAW ", 4)) {
+    Serial1.printf("%s\n", line + 4);
+    Serial.println("OK RAW");
   } else if (!strcmp(line, "BLE")) {
     ble::printStatus();
+    Serial.printf("OK WIRE rx=%lu bad=%lu tx_drop=%lu\n", (unsigned long)uart.good, (unsigned long)uart.bad, (unsigned long)wireDrop);
   } else if (!strcmp(line, "LINK USB") || !strcmp(line, "LINK UART")) {
     viaUsb = line[6] == 'S';
     groundSeen = false;
@@ -118,7 +124,7 @@ void setup() {
   printBoardInfo();
   Serial1.setRxBufferSize(8192);
   Serial1.setTxBufferSize(1024);
-  Serial1.begin(BAUD, SERIAL_8N1, PIN_RX, PIN_TX);
+  Serial1.begin(wire::BAUD, SERIAL_8N1, PIN_RX, PIN_TX);
   ble::setKey(loadKey());
   Serial.printf("[bridge] ble %s\n", ble::begin("MAGLEV") ? "ready" : "FAILED");
 }

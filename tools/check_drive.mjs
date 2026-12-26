@@ -274,7 +274,11 @@ const state = () => text(".d-state");
 const until = async (f, ms = 3000) => { for (const t = Date.now(); Date.now() - t < ms; await sleep(20)) if (await f()) return true; return false; };
 const isState = (s, ms) => until(async () => (await state()) === s, ms);
 const toast = (re, ms) => until(async () => re.test(await text("#toast")), ms);
-const click = (s) => page.locator(s).first().click();
+// 押せないままなら、画面に出ている理由を付けて終わる
+const click = (s) => page.locator(s).first().click({ timeout: 10000 }).catch(async (e) => {
+  const now = await page.evaluate(() => [".d-state", ".d-radio", ".d-what", ".d-how", "#toast"].map((q) => document.querySelector(q)?.textContent).join(" / "));
+  console.log(`NG  ${s} を押せない  (${now})`); throw e;
+});
 const fill = async (s, v) => { await page.locator(s).fill(String(v)); await page.locator(s).blur(); };
 const cart = (s) => boards.cart.write(s + "\n");
 const connect = (role) => page.evaluate((r) => { window.__pick = r; document.querySelector("#connect").click(); }, role);

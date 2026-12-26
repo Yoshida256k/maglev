@@ -79,6 +79,7 @@ def main():
     for b in (g, c):
         b.send("ch 6")
     off()
+    g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
     check("最初の設定は直線", kv(ask(g, "INV GET COURSE", "PRM"))["COURSE"] == "1")
     st("DIR FWD")

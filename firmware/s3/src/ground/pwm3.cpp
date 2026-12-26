@@ -8,6 +8,7 @@
 #include <esp_task_wdt.h>
 #include <math.h>
 #include <soc/gpio_reg.h>
+#include "console.h"
 
 namespace pwm3 {
 
@@ -300,7 +301,7 @@ void loadLastCrash() {
 }
 
 void printLastCrash() {
-  Serial.printf("OK INV CRASH loop_stop=%d wdt=%d panic=%d sd_after_stop=%s\n", !!(lastFlags & (1u << CRASH_LOOP)),
+  out.printf("OK INV CRASH loop_stop=%d wdt=%d panic=%d sd_after_stop=%s\n", !!(lastFlags & (1u << CRASH_LOOP)),
                 !!(lastFlags & (1u << CRASH_WDT)), !!(lastFlags & (1u << CRASH_PANIC)),
                 !lastFlags ? "-" : lastSd ? "HIGH(NG)" : "low");
 }

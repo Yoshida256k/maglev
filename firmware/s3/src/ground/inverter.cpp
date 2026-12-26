@@ -18,6 +18,8 @@
 // INV SET <名前> <値> / GET [名前] / DEFAULTS / SAVE   パラメータ（params.h）
 // INV BEAT [0]          操作する側が動いている合図（返事なし）。1 回でも送ると見張りを始め、出力中に LINK_TIMEOUT 途切れたら
 //                       減速して SD = Low にする。0 で見張りをやめる。送らない相手（モニターなど）には関係しない
+//                       LOST は、通信用の S3 が「相手が切れた」と伝えるもの。すぐ途切れたとみなす
+//                       合図が届いている間、もう片方（USB と、通信用の S3 への線）からは、止める・見る命令しか受けない
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
@@ -36,6 +38,7 @@
 #include "pwm_probe.h"
 #include "radio.h"
 #include "sections.h"
+#include "console.h"
 
 namespace inv {
 
@@ -91,6 +94,7 @@ static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ�
 static bool ready = false;
 static bool beatOn = false, beatLost = false;  // 合図を見張っているか、途切れて止めたか（次の合図で戻る）
 static uint32_t beatAt = 0;   // 最後の合図の時刻
+static bool beatWire = false;  // 合図が、USB ではなく通信用の S3 への線から届いている
 static int backLegs = 0;      // GOTO の往復の残り（片道の数）
 static double backTo = 0;     // 次に向かう位置
 static bool moveHold = false; // MOVE で着いたら、しばらく保持する（途中で止めたときはしない）
@@ -114,7 +118,7 @@ static int32_t q15(float m) { return (int32_t)lroundf(m * 32768); }
 static void output(float f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
 
 static void printReport() {
-  for (Event e; xQueueReceive(events, &e, 0);) Serial.println(e.text);
+  for (Event e; xQueueReceive(events, &e, 0);) out.println(e.text);
   if (!reportReq) return;
   xSemaphoreTakeRecursive(mtx, portMAX_DELAY);
   reportReq = false;
@@ -146,7 +150,7 @@ static void printReport() {
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
       lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
-  Serial.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
+  out.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
 static void toStop(State next) {
@@ -387,7 +391,8 @@ static void control() {
   if (on && pwm3::sdHeldLow()) return trip("SDLOW");  // 外の保護回路が SD を引いている
   if (!on && !manual && sections::on() && millis() - offAt > prm::T_DECAY + 1) sections::set(0);
   // USB が抜けた・COM ポートが閉じられた（アプリの終了など）
-  if (Serial.isConnected()) usbOkMs = millis();
+  // 通信用の S3 を通して操作しているときは、USB は関係ない（合図の途切れで止める）
+  if (Serial.isConnected() || (beatOn && beatWire)) usbOkMs = millis();
   if (millis() - usbOkMs > USB_LOST_MS) beatOn = beatLost = false;  // 次につなぐ相手は、合図を送らないかもしれない
   if (on && millis() - usbOkMs > USB_LOST_MS && !(state == S_RAMPDOWN && afterRamp == S_OFF)) {
     fault = "USB";  // 次につないだときに分かるように残す
@@ -453,10 +458,10 @@ static void control() {
   }
 }
 
-static void err(const char *msg) { Serial.printf("ERR INV %s\n", msg); }
+static void err(const char *msg) { out.printf("ERR INV %s\n", msg); }
 
 static void errRange(const char *what, double lo, double hi) {
-  Serial.printf("ERR INV %s out of range %g-%g\n", what, lo, hi);
+  out.printf("ERR INV %s out of range %g-%g\n", what, lo, hi);
 }
 
 static void test(const char *what) {
@@ -475,16 +480,16 @@ static void test(const char *what) {
     gpio_set_level(p, 1);
     gpio_set_direction(p, GPIO_MODE_INPUT);
     if (pwm3::trip() == (oc ? pwm3::TRIP_OC : pwm3::TRIP_ESTOP))
-      Serial.printf("OK INV TEST %s sd %d->%d in %.2f us\n", what, was, now, dt / 240.0);
+      out.printf("OK INV TEST %s sd %d->%d in %.2f us\n", what, was, now, dt / 240.0);
     else
       err("interrupt did not fire");
   } else if (!strcmp(what, "HANG")) {
-    Serial.println("OK INV TEST HANG");
+    out.println("OK INV TEST HANG");
     delay(20);
     for (;;) {
     }  // 100 ms で割り込みが SD = Low、500 ms でウォッチドッグが再起動
   } else if (!strcmp(what, "PANIC")) {
-    Serial.println("OK INV TEST PANIC");
+    out.println("OK INV TEST PANIC");
     delay(20);
     abort();
   } else {
@@ -502,7 +507,7 @@ static bool canSync() {
   if (!synced()) jumps0 = radio::cart().jumps;
   if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track"), false;
   if (const char *why = cartProblem(radio::cart())) {
-    Serial.printf("ERR INV cart not ready (%s)\n", why);
+    out.printf("ERR INV cart not ready (%s)\n", why);
     return false;
   }
   return true;
@@ -577,15 +582,38 @@ static void place(const char *args) {
   report();
 }
 
-static bool command(const char *line, const char *sub, const char *arg) {
+// 操作できるのは、USB と線のどちらか片方だけ。止める・見る命令は、どちらからでも受ける
+static bool allowed(const char *sub, bool wire) {
+  for (const char *s : {"", "STATUS", "STOP", "DISABLE", "ESTOP", "CRASH"})
+    if (!strcmp(sub, s)) return true;
+  bool on = state != S_OFF && state != S_FAULT, beat = !strcmp(sub, "BEAT");  // BEAT 0・LOST も含む
+  if (beatOn && beatWire != wire) {
+    if (on || !beatStale()) {
+      if (!beat) err("operated from the other side");  // 合図は 0.1 秒ごとに来るので、返事をしない
+      return false;
+    }
+    beatOn = beatLost = false;  // 前の相手はもういない。止まっているので、交代する
+  }
+  // 線では、相手がいなくなったことが合図でしか分からない。合図なしでは動かさない
+  if (wire && !beat && (!beatOn || beatStale())) return err("no beat from the app"), false;
+  return true;
+}
+
+static bool command(const char *line, const char *sub, const char *arg, bool wire) {
   Lock l;
+  if (!allowed(sub, wire)) return true;
 
   if (!sub[0] || !strcmp(sub, "STATUS")) {
     report();
   } else if (!ready) {
     err("pwm init failed");
   } else if (!strcmp(sub, "BEAT")) {
+    if (!strcmp(arg, "LOST")) {
+      if (beatOn && beatWire == wire) beatAt = millis() - (uint32_t)prm::LINK_TIMEOUT - 1;
+      return true;
+    }
     beatOn = strcmp(arg, "0") != 0;
+    beatWire = wire;
     beatAt = millis();
     beatLost = false;
   } else if (!strcmp(sub, "ENABLE")) {
@@ -655,7 +683,7 @@ static bool command(const char *line, const char *sub, const char *arg) {
     while (*t == ' ') t++;
     if (synced()) return err("stop first"), true;
     if (!*t) return err("usage: INV CART <command>"), true;
-    if (radio::sendText(t)) Serial.println("OK INV CART sent");
+    if (radio::sendText(t)) out.println("OK INV CART sent");
     else err("cart not connected");
   } else if (!strcmp(sub, "CAL")) {
     radio::Cart c = radio::cart();
@@ -664,7 +692,7 @@ static bool command(const char *line, const char *sub, const char *arg) {
     if (fabs(c.v) > 0.01) return err("cart still moving"), true;
     // 引き寄せが釣り合うのは、出力の電気角 = 台車の電気角のとき。推力が最大になるのは、そこから 90° 先
     double ofs = remainder(90 + dcDeg - c.x / (2 * prm::TAU_MM) * 360, 360.0);
-    if (prm::set("THETA_OFFSET", ofs)) Serial.printf("OK INV CAL THETA_OFFSET=%.2f\n", ofs);
+    if (prm::set("THETA_OFFSET", ofs)) out.printf("OK INV CAL THETA_OFFSET=%.2f\n", ofs);
   } else if (!strcmp(sub, "RELAY")) {
     if (state != S_OFF) return err("disable first"), true;
     uint16_t m = 0;
@@ -716,17 +744,17 @@ static bool command(const char *line, const char *sub, const char *arg) {
     double v;
     if (sub[0] == 'D') {
       prm::defaults();
-      Serial.println("OK INV DEFAULTS");
+      out.println("OK INV DEFAULTS");
     } else if (sscanf(line + 3, "%*s %*s %lf", &v) != 1) {
       err("usage: INV SET <name> <value>");
     } else if (prm::set(arg, v)) {
       prm::print(arg);
-      Serial.printf("OK INV SET %s\n", arg);
+      out.printf("OK INV SET %s\n", arg);
     }
   } else if (!strcmp(sub, "SAVE")) {
     // フラッシュに書く間は PWM の割り込みが止まるので、SD = Low のときだけ
     if (state != S_OFF && state != S_FAULT) return err("disable first"), true;
-    if (prm::save()) Serial.println("OK INV SAVE");
+    if (prm::save()) out.println("OK INV SAVE");
     else err("save failed");
   } else if (!strcmp(sub, "PROBE")) {
     if (!probe::start(rev ? -fCur : fCur)) err("probe busy");
@@ -740,15 +768,15 @@ static bool command(const char *line, const char *sub, const char *arg) {
   return true;
 }
 
-bool handleLine(const char *line) {
+bool handleLine(const char *line, bool wire) {
   if (strncmp(line, "INV", 3) || (line[3] && line[3] != ' ')) return false;
   char sub[12] = "", arg[20] = "";
   sscanf(line + 3, "%11s %19s", sub, arg);
   if (!strcmp(sub, "GET")) {  // 読むだけで長くかかるので、制御を待たせない
-    if (prm::print(arg[0] ? arg : nullptr)) Serial.println("OK INV GET");
+    if (prm::print(arg[0] ? arg : nullptr)) out.println("OK INV GET");
     return true;
   }
-  command(line, sub, arg);
+  command(line, sub, arg, wire);
   printReport();
   return true;
 }

@@ -86,6 +86,7 @@ def main():
         b.send("ch 6")  # 2 台のチャンネルをそろえる（電源を入れ直すと 1 に戻るため）
 
     # --- 状態の移り変わりと、受け付けない指令 ---
+    g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
     ask(g, "INV RESET")
     ask(g, "INV DISABLE")
     d = state(g, "OFF")

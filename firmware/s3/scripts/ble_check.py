@@ -149,7 +149,7 @@ async def run(g, c, b, relay):
           f"中央 {rtt[len(rtt) // 2]:.0f} ms、95 % {rtt[int(len(rtt) * .95)]:.0f} ms、最大 {rtt[-1]:.0f} ms、{usb(b, 'BLE', 'OK BLE')[7:]}")
 
     # --- 運転 ---
-    async def go():
+    async def go(secs=2):
         a.beating = True
         await asyncio.sleep(0.2)
         await a.ask("INV PLACE 250", "OK INV state=")
@@ -157,16 +157,54 @@ async def run(g, c, b, relay):
         await a.ask("INV ENABLE", "INV")
         await a.state("IDLE")
         await a.ask("INV GOTO 500 BACK 30", "INV")
-        await asyncio.sleep(6)
-        return await a.state("GOTO")
+        await asyncio.sleep(secs)
+        d = await a.state("GOTO")
+        if d["state"] != "GOTO":
+            print("   往復していない:", d["state"], d["fault"])
+        return d
 
     n = len(g.lines)
-    d = await go()
+    d = await go(6)
     check("合図を送りながら、6 秒間 往復し続ける", d["state"] == "GOTO" and d["link"] == "1" and not any("LINK LOST" in t for t in g.lines[n:]), d["state"])
     t0 = time.perf_counter()
     r = await a.ask("INV ESTOP", "state=FAULT")
     check("非常停止が届く", "sd=0" in r, f"返事まで {(time.perf_counter() - t0) * 1000:.0f} ms")
     await a.ask("INV RESET", "state=OFF")
+
+    if not relay:   # 線でつないだときだけ
+        bad = int(usb(g, "UART", "OK UART").split("bad=")[1].split()[0])
+        n = len(g.lines)
+        for x in ("INV ESTOP", "INV ESTOP*00", "INV ESTOP*", "*"):   # 符号がない・違う
+            b.send("RAW " + x)
+        await asyncio.sleep(0.5)
+        r = usb(g, "UART", "OK UART")
+        check("化けた行は捨てる", f"bad={bad + 4} " in r and not any("FAULT" in t for t in g.lines[n:]), r)
+        d = await go()
+        r = usb(g, "INV SPEED 3", "ERR INV")
+        check("Bluetooth で操作中は、USB から動かせない", "other side" in r and (await a.state("GOTO"))["state"] == "GOTO", r)
+        usb(g, "INV BEAT", "ERR", 0.3)
+        await asyncio.to_thread(g.pause, 1.5)
+        d = await a.state("GOTO", 1)
+        check("操作中に地上の USB が閉じられても、続ける", d["state"] == "GOTO" and d["link"] == "1", f"{d['state']} {d['fault']}")
+        await asyncio.to_thread(g.resume)
+        await asyncio.sleep(0.5)
+        r = usb(g, "INV ESTOP", "state=FAULT")
+        check("USB からの非常停止は、いつでも効く", "sd=0" in r)
+        await a.ask("INV RESET", "state=OFF")
+        await go()
+        n = len(g.lines)
+        t0 = time.perf_counter()
+        b.send("LINK USB")   # 線を抜いたのと同じ（通信用が、地上へ送るのをやめる）
+        ok = g.wait("state=OFF", 4, n)
+        check("操作中に線が切れると、地上が止める", "fault=LINK" in (ok or ""), f"出力を切るまで {(time.perf_counter() - t0) * 1000:.0f} ms")
+        check("線が切れたことを、アプリに知らせる", "GROUND 0" in await a.wait("EVT BRIDGE GROUND 0", 4))
+        n2 = len(a.lines)
+        b.send("LINK UART")
+        check("線が戻ると、知らせる", "GROUND 1" in await a.wait("EVT BRIDGE GROUND 1", 4, n2))
+        a.beating = False
+        await asyncio.sleep(0.8)
+        r = await a.ask("INV ENABLE", "ERR INV")
+        check("合図がなければ、線からは動かせない", "no beat" in r, r)
 
     await go()
     n = len(g.lines)
@@ -203,11 +241,21 @@ async def run(g, c, b, relay):
     a = App(dev)
     check("切れた後、つなぎ直せる", await a.open(key) == "OK KEY")
     d = await a.state("OFF")
-    check("つなぎ直しても、勝手に動き出さない", d["state"] == "OFF" and d["sd"] == "0")
+    check("つなぎ直しても、勝手に動き出さない", d["state"] == "OFF" and d["sd"] == "0", f"state={d['state']} fault={d['fault']} sd={d['sd']}")
     if relay:
         relay.clear()
         check("地上との線が切れると、知らせる", "GROUND 0" in await a.wait("EVT BRIDGE GROUND 0", 5))
+        return await a.c.disconnect()
+    a.beating = False
+    await asyncio.sleep(1)
+    usb(g, "INV BEAT 0", "ERR", 0.2)
+    usb(g, "INV ENABLE", "OK INV state=")
+    n = len(b.lines)
     await a.c.disconnect()
+    ok = b.wait("app disconnected", 8, n)
+    await asyncio.sleep(0.5)
+    r = usb(g, "INV STATUS", "OK INV state=")
+    check("USB から操作している分は、Bluetooth が切れても止めない", bool(ok) and "state=IDLE" in r, kv(r)["state"])
 
 
 def main():

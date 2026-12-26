@@ -73,6 +73,7 @@ def main():
     check("台車が模擬走行に応える", sim("0")["on"] == "0")
     for x in ("KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0"):
         sim(x)
+    g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
     st("INV RESET")
     st("INV DISABLE")
     state(g, "OFF")

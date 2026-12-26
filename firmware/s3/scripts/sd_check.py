@@ -1,14 +1,16 @@
 """地上の SD が、書き込み中・リセット中・電源投入の瞬間などに一瞬でも High にならないかを自動で確かめる。約 3 分。
 
 つなぐもの（どちらのボードも USB を抜いた状態で配線する。ゲートドライバーはつながない）:
-    地上の D5（GPIO8）― 見張り役（台車の Super Mini）の GPIO4
+    地上の D5（GPIO8）― 見張り役（Super Mini。既定は台車のボード）の GPIO4
     地上の GND         ― 見張り役の GND
     地上の D5 ― 10 kΩ ― GND（本番と同じ。付いていないと不合格になる）
 
 使い方（firmware/s3 で。モニターは閉じておく）:
-    pio run -e watch -t upload          # 台車のボードを見張り役にする
+    pio run -e watch -t upload          # 見張り役のプログラムを書き込む
     python scripts/sd_check.py          # --no-manual で、手で行う 2 項目を飛ばす
-    pio run -e cart -t upload           # 終わったら台車のプログラムに戻す
+    pio run -e cart -t upload           # 終わったら、元のプログラムに戻す（通信用のボードを使ったなら -e bridge）
+
+見張り役に台車と別のボードを使うときは、ports.local.ini に [env:watch] の custom_mac を書く。
 """
 import argparse
 import configparser
@@ -152,7 +154,7 @@ def main():
     cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
     cp.read(INI, encoding="utf-8")
     try:
-        r = Rig(cp["env:ground"], cp["env:cart"], open(a.log, "w", encoding="utf-8") if a.log else None)
+        r = Rig(cp["env:ground"], cp["env:watch" if cp.has_section("env:watch") else "env:cart"], open(a.log, "w", encoding="utf-8") if a.log else None)
     except SerialException as e:
         sys.exit(f"{e}。2 台とも USB でつながっているか、モニターが閉じているかを確かめる")
     run(r, not a.no_manual)
@@ -170,7 +172,7 @@ def main():
 def run(r, manual):
     # --- 配線：上がったときに気づけることを先に確かめる（ここが通らないと、後の「Low のまま」に意味がない） ---
     if not check("見張り役が動いている", r.watch()["level"] != "nan"):
-        print("   → pio run -e watch -t upload で、台車のボードを見張り役にする")
+        print("   → pio run -e watch -t upload で、見張り役のプログラムを書き込む")
         return
     ask(r.g, "INV RESET", "OK INV state=")
     ask(r.g, "INV DISABLE", "OK INV state=")
