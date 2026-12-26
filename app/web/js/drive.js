@@ -7,6 +7,7 @@ import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText } from "
 const STORE_KEY = "fgen-drive-v1";
 const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 250, mTarget: 400, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 20, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
+const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
 const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
 const NO_REPLY_MS = 2500;        // つないでからこの時間、状態が返らなければ別のボードとみなす
 const PREDICT_MS = 300;          // コース図の台車を、最後の返事からこの時間までは速度で進めて描く
@@ -25,7 +26,7 @@ export function createDrive(root, api) {
   let armed = false;                           // この接続で、出力を入れる確認をしたか
   let run = null;                              // 実行中の手順（start()）
   let unsaved = false, stoppedHidden = false;
-  let pollTimer = 0, askedAt = 0, raf = 0, active = false;
+  let pollTimer = 0, beatTimer = 0, askedAt = 0, raf = 0, active = false;
 
   root.innerHTML = `
     <div class="d-bar">
@@ -178,6 +179,7 @@ export function createDrive(root, api) {
     let enabled = false;
     try {
       if (useDir && dev.dir !== S.dir) await step(`INV DIR ${S.dir}`, () => dev.dir === S.dir);
+      beat();                                                // 出力を入れる前に、必ず見張りを始める
       if (st() === "OFF") { enabled = true; await step("INV ENABLE", () => st() === "IDLE"); }
       await step(cmd, () => st() === want);
     } catch (e) {
@@ -258,7 +260,7 @@ export function createDrive(root, api) {
     });
   });
   on(".d-freq", () => start(`INV RUN ${S.f} ${S.m} ${S.accel}`, "RUN", true,
-    line() ? "周波数で回すと、台車は端で止まりません。\n台車をレールから外しましたか？" : ""));
+    line() && st() !== "RUN" ? "周波数で回すと、台車は端で止まりません。\n台車をレールから外しましたか？" : ""));
   on(".d-dc", () => start(`INV DC ${S.deg} ${S.dcM} ${S.dcSec}`, "DC", false));
   on(".d-cal", () => api.send("INV CAL"));
   q(".d-simon").addEventListener("change", (e) => {
@@ -368,7 +370,7 @@ export function createDrive(root, api) {
       dev = kv(msg);
       devAt = performance.now();
       askedAt = 0;
-      if (!prev) seg(".d-dir", S.dir);
+      if (!prev) { seg(".d-dir", S.dir); if (beats()) beat(); else api.toast("地上のプログラムが古いため、アプリの合図が途切れても止まりません。書き込み直してください", true); }
       if (MOVING.includes(st()) !== MOVING.includes(prev)) schedule();
       paint();
     } else if (msg.startsWith("PRM ")) {
@@ -395,6 +397,8 @@ export function createDrive(root, api) {
       paint();
     } else if (msg.startsWith("CART ")) {
       onCart(msg.slice(5));
+    } else if (msg.startsWith("EVT INV LINK LOST")) {
+      api.toast("アプリの合図が途切れたので、減速して止めました", true);
     } else if (msg.startsWith("EVT INV END")) {
       api.toast("レールの端の手前まで来たので止めました");
     } else if (msg.startsWith("EVT INV MOVED")) {
@@ -449,7 +453,8 @@ export function createDrive(root, api) {
     seg(".d-mode", S.mode);
     q(".d-set-here").disabled = !live || !(off || state === "IDLE");
     $$(".d-mode button", root).forEach((b) => (b.disabled = MOVING.includes(state)));
-    text(".d-est", !line() || !live ? "" : S.mode === "open" ? (dev.est === "1" ? "" : "まだ位置を合わせていません") : cartProblem());
+    const past = { USB: "前回は、USB が切れたので止めました", LINK: "前回は、アプリの合図が途切れたので止めました" }[dev.fault] || "";
+    text(".d-est", !line() || !live ? "" : S.mode === "open" ? [past, dev.est === "1" ? "" : "まだ位置を合わせていません"].filter(Boolean).join("。") : cartProblem());
     text(".d-modetext", S.mode === "open"
       ? "コイルの磁界で台車を引き寄せ、決めた距離だけ動かす。センサーはいらない。動かせる範囲は両端で少しせまい。"
       : "台車のホールセンサーの位置を見ながら走る。先に「試験」で校正する。");
@@ -464,7 +469,7 @@ export function createDrive(root, api) {
     q(".d-def").disabled = !live || !(off || state === "IDLE");
     $$(".d-param input", root).forEach((i) => (i.disabled = !live || !(off || state === "IDLE")));
     q(".d-dirty").hidden = !unsaved;
-    text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || (dev.fault === "USB" ? "前回は、USB が切れたので止めました" : ""));
+    text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
     drawCourse();
@@ -505,6 +510,10 @@ export function createDrive(root, api) {
     }, run ? POLL_BUSY_MS : MOVING.includes(st()) ? POLL_FAST_MS : POLL_MS);
   }
 
+  // 合図。画面が固まったら途切れるように、画面と同じスレッドから送る（Web Worker にしない）
+  const beats = () => dev.link !== undefined && !wrong;   // 古いファームウェアは合図を知らない
+  const beat = () => { if (beats()) api.send("INV BEAT"); };
+
   // 画面が隠れたら止める（見ていないところで走り続けないように）
   document.addEventListener("visibilitychange", () => {
     if (!active) return;
@@ -528,12 +537,15 @@ export function createDrive(root, api) {
     api.send("INV GET");
     H = {}; hAt = hallWait = 0;
     schedule();
+    clearInterval(beatTimer);
+    beatTimer = setInterval(beat, BEAT_MS);
     paint();
   }
   function onDisconnect() {
     active = false;
     if (run) run.cancel = true;
     clearTimeout(pollTimer);
+    clearInterval(beatTimer);
     cancelAnimationFrame(raf);
     root.hidden = true;
   }

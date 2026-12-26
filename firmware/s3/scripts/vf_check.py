@@ -105,16 +105,20 @@ def main():
           and any("DC TIMEOUT" in t for t in g.lines))
 
     # --- 回る向き ---
+    # ピンの読み取りが約 0.4 µs 刻みなので、m が 0.1 だと位相の読みが ±1.5° ほど揺れる。電流の上限を一時的に上げ、m = 0.3 で見る
+    ask(g, "INV SET I_COIL_MAX 10", "OK INV SET")
     for way, sign in (("REV", -1), ("FWD", 1)):
         st(f"INV DIR {way}")
         check(f"DIR {way}", st()["dir"] == way)
-        st("INV RUN 100 0.1 1000")
-        watch(lambda d: d["f"] == "100.000" and float(d["m"]) > 0.099, 3)
+        st("INV RUN 100 0.3 1000")
+        watch(lambda d: d["f"] == "100.000" and float(d["m"]) > 0.299, 3)
         d = kv(ask(g, "INV PROBE", "INV PROBE"))
         check(f"{way}：回る向きと 3 相の順番", abs(float(d["f"]) - sign * 100) < 0.5 and abs(float(d["phV"]) + 120) < 1.5
               and abs(float(d["phW"]) - 120) < 1.5, f"f {d['f']}  V {d['phV']}  W {d['phW']}")
         st("INV STOP")
         state(g, "IDLE")
+
+    ask(g, "INV SET I_COIL_MAX 2.5", "OK INV SET")
 
     # --- ESTOP コマンドと RESET ---
     st("INV RUN 100 0.1 1000")

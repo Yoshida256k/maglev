@@ -32,6 +32,7 @@
 | `scripts/vf_check.py` | パラメータ・V/f 制限・直流励磁・向き・`RESET` を確かめる（約 15 秒） |
 | `scripts/rail_check.py` | 直線のレールの運転（センサーなし・あり、端での停止、ホールセンサーの校正）を、模擬走行で確かめる（約 1 分） |
 | `scripts/sync_check.py` | 円のコースで台車に走行を模擬させ、速度の制御・位置決め・リレー・異常での停止を確かめる（約 1 分） |
+| `scripts/link_check.py` | 操作アプリの合図が途切れたら止まることを、模擬走行で確かめる（約 40 秒） |
 | `scripts/sd_check.py` | 見張り役を使い、リセット・書き込み・電源投入で SD が High にならないかを確かめる |
 | `scripts/serial_check.py` | 2 台のシリアルを同時に読み、エコーと無線の片道テストの結果をまとめる |
 
@@ -153,12 +154,13 @@ python scripts/serial_check.py --reboot                   # 片方ずつ再起�
 | `INV ESTOP` / `INV RESET` | すぐに SD = Low で `FAULT` / `FAULT` の解除。**解除できるのは `RESET` だけ** |
 | `INV RELAY <NONE\|ALL\|番号 ...>` | 区間リレーを手で選ぶ（SD = Low のとき）。`SPEED`・`GOTO` では自動 |
 | `INV SET <名前> <値>` / `GET [名前]` / `DEFAULTS` / `SAVE` | パラメータ。`SAVE` しないと、電源を切ると元に戻る |
-| `INV STATUS` | 状態 |
+| `INV STATUS` | 状態（`link`：0 = 合図を見張っていない、1 = 届いている、2 = 途切れている） |
+| `INV BEAT [0]` | 操作する側が動いている合図。1 回送ると見張りが始まる（返事なし）。0 で見張りをやめる |
 | `INV SIM <0\|1>` | 台車の模擬走行の値を受け付ける（試験用） |
 | `INV PROBE` / `INV CRASH` | 出力ピンの読み戻し / 前回のリセット前に異常で止めたか |
 | `INV TEST ESTOP` / `OC` / `HANG` / `PANIC` | 非常停止・過電流・プログラムの停止・異常終了をわざと起こす（後の 2 つは再起動する） |
 
-起きたことは `EVT INV ...`（`FAULT <理由>`・`ARRIVED`・`HOLD END`・`DC TIMEOUT`・`MOVED`・`END`＝端の手前で止めた）で届きます。
+起きたことは `EVT INV ...`（`FAULT <理由>`・`ARRIVED`・`HOLD END`・`DC TIMEOUT`・`MOVED`・`END`＝端の手前で止めた・`LINK LOST`＝合図が途切れた）で届きます。
 
 ### 休み明けに最初に決めるパラメータ
 
@@ -195,8 +197,11 @@ python scripts/serial_check.py --reboot                   # 片方ずつ再起�
 | `INV ESTOP`（`CMD`） | SD = Low |
 | 表示・コマンド側か、制御側のプログラムが 100 ms 止まった（`LOOP`） | PWM の割り込みが SD = Low にする。500 ms でウォッチドッグが再起動する |
 | 異常終了（パニック）・再起動 | 最初に SD = Low にする |
+| 操作アプリの合図（`INV BEAT`）が `LINK_TIMEOUT`（500 ms）途切れた | **減速して止めてから** SD = Low（`fault=LINK`）。合図が戻っても動き出さない |
 | USB が抜けた、COM ポートが閉じられた | `SPEED`・`GOTO` ではすぐ SD = Low。ほかは m を 0 まで下げてから SD = Low |
 
+- 合図は、操作アプリが 0.1 秒ごとに送ります。見張るのは一度でも合図が届いた相手だけなので、モニターや確認スクリプトからは今までどおり使えます。`INV STATUS` は合図になりません。通信用の S3 を作るときも、**合図は操作アプリのものを中継し、自分では作らない**こと（途中のどこが切れても止まるようにするため）
+- 合図の途切れでは、地上と台車が正常なので、流さずに減速します。最高速度からは止まるまで約 3 秒かかります（`ACC_MAX` による）。すぐ止めたいときは、物理の非常停止スイッチを使います
 - 上の 6 行は `FAULT` になり、`INV RESET` するまで動かせません。無線が戻っても、勝手には動き出しません
 - 走っている台車に m = 0 を出すと、コイルの短絡と同じで、逆起電力の電流が流れます（30 km/h の計算で約 13 A）。だから `SPEED`・`GOTO` の異常停止は、m を下げずにすぐ SD = Low にします
 - フラッシュに書き込む間は PWM の割り込みが止まるので、`SAVE` は SD = Low のときだけ受け付けます
@@ -233,6 +238,7 @@ python scripts/inv_check.py
 python scripts/vf_check.py       # 約 15 秒。地上だけでよい
 python scripts/sync_check.py     # 約 1 分。円のコース。2 台とも USB でつなぐ
 python scripts/rail_check.py     # 約 1 分。直線のレール。同上
+python scripts/link_check.py     # 約 40 秒。操作アプリの合図の途切れ。同上
 ```
 
 `sync_check.py` では、台車が「届いた出力なら、こう動くはず」と計算した位置を無線で返し、地上がそれを追いかけます。台車の質量は 0.5 kg、逆起電力は 0.9 V/(m/s) と仮定しています。台車のシリアルに `SIM ...` を送ると、質量・摩擦・無線の途切れなどを変えられます（[sim.cpp](src/cart/sim.cpp) の先頭）。
