@@ -1,9 +1,11 @@
 % 浮いてるミニ四駆：駆動回路（電源・インバーター・区間コイル）
-% ビルド: lualatex inverter_circuit.tex
+% ビルド: python circuit/build.py inverter
 \documentclass[border=8pt]{standalone}
 \usepackage{luatexja-fontspec}
-\setmainjfont{Noto Sans CJK JP}
-\setsansjfont{Noto Sans CJK JP}
+% Noto Sans CJK JP がなければ（Windows など）、BIZ UD ゴシックを使う
+\IfFontExistsTF{Noto Sans CJK JP}{\newcommand{\jpfont}{Noto Sans CJK JP}}{\newcommand{\jpfont}{BIZ UDGothic}}
+\setmainjfont{\jpfont}
+\setsansjfont{\jpfont}
 \usepackage[RPvoltages]{circuitikz}
 \usetikzlibrary{calc, backgrounds}
 

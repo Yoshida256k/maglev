@@ -1,5 +1,7 @@
 # インバーター回路図（circuitikz 版）
 
+> **回路全体の図は [circuit/system](../system/README.md) にあります。** この図は主回路だけのもので、リレーの代わりに MOSFET を使う案（④）も載っています。
+
 手書きの原図 `手書きの回路図.jpg` を circuitikz で清書したものです（電源・インバーター・区間コイル。絶縁トランスを入れた版）。
 
 | ファイル | 内容 |
@@ -32,11 +34,11 @@ TeX Live（または MacTeX）を入れたうえで、次を実行します。
 tlmgr install circuitikz luatexja
 ```
 
-- `.tex` は日本語フォントに **Noto Sans CJK JP** を指定しています。Windows には標準で入っていないので、Noto Sans CJK JP を入れるか、`.tex` 冒頭の `\setmainjfont` / `\setsansjfont` を `BIZ UDGothic` などに変えてください（Windows の Noto Sans JP は可変フォントのため、細い字になります）。
+- 日本語フォントは **Noto Sans CJK JP** があればそれを、なければ Windows の BIZ UD ゴシックを使います
+- TeX Live より小さい TinyTeX で済ませる方法は [circuit/system/README.md](../system/README.md) にあります
 
 ## ビルド
 
 ```
-cd circuit/inverter
-lualatex inverter_circuit.tex
+python circuit/build.py inverter      # PDF と PNG を作る。pypdfium2 と pillow が要る
 ```
