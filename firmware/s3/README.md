@@ -1,6 +1,6 @@
-# firmware/s3 — ESP32-S3（地上・台車）
+# firmware/s3 — ESP32-S3（地上・台車・通信用）
 
-地上と台車の 2 台の ESP32-S3 のファームウェアです。1 つの PlatformIO プロジェクトに環境を 2 つ置いています（[decisions/002](../../docs/decisions/002_位置検出方式.md)）。地上は、3 相インバーターの運転（周波数を決めて回す・直流励磁・台車の位置に合わせた運転・位置決め）と、区間リレーの切り替えまで動きます。台車は、センサーが決まっていないので、まだ位置を測れません。代わりに走行を**模擬**して、S3 2 台だけで通しの確認ができます。
+地上と台車の ESP32-S3 のファームウェアです。1 つの PlatformIO プロジェクトに、台ごとの環境を置いています（[decisions/002](../../docs/decisions/002_位置検出方式.md)）。3 台目の通信用（タブレットとの Bluetooth、[decisions/004](../../docs/decisions/004_タブレットとの無線接続.md)）は、まだ USB の通信確認だけです。地上は、3 相インバーターの運転（周波数を決めて回す・直流励磁・台車の位置に合わせた運転・位置決め）と、区間リレーの切り替えまで動きます。台車は、センサーが決まっていないので、まだ位置を測れません。代わりに走行を**模擬**して、S3 2 台だけで通しの確認ができます。
 
 > 制御は、モーターも磁石もない状態（模擬）でしか確かめていません。推力・精度・発熱は実機で確かめます。
 
@@ -10,9 +10,10 @@
 |---|---|---|---|---|---|
 | `ground` | 地上（インバーター・操作アプリとの接続） | Waveshare ESP32-S3-Nano | ESP32-S3R8 | 16 MB（外付け） | 8 MB（Octal、内蔵） |
 | `cart` | 台車（センサー・ESP-NOW 送信） | ESP32-S3 Super Mini | ESP32-S3FH4R2 | 4 MB（内蔵） | 2 MB（Quad、内蔵） |
+| `bridge` | 通信用（操作アプリとの Bluetooth に使う予定） | 台車と同じ | 同上 | 同上 | 同上 |
 
-- どちらも汎用の `esp32-s3-devkitc-1` に、フラッシュと PSRAM を `platformio.ini` で指定しています。ピンは GPIO 番号で書きます（Nano の D0〜D13 の読み替えは使わない）
-- USB はチップ内蔵の USB-Serial/JTAG を使います。書き込みとシリアルが同じポートで、2 台とも `303A:1001` として見えます
+- どれも汎用の `esp32-s3-devkitc-1` に、フラッシュと PSRAM を `platformio.ini` で指定しています。ピンは GPIO 番号で書きます（Nano の D0〜D13 の読み替えは使わない）
+- USB はチップ内蔵の USB-Serial/JTAG を使います。書き込みとシリアルが同じポートで、どの台も `303A:1001` として見えます
 
 ## フォルダ
 
@@ -20,8 +21,9 @@
 |---|---|
 | `src/ground/` | 地上のプログラム。`inverter`：`INV` コマンドと状態、`motion`：速度・位置の制御の計算、`sections`：区間リレー、`radio`：台車との無線、`params`：パラメータ、`pwm3`：3 相 PWM・SD・非常停止（ハードに触る部分）、`pwm_probe`：出力ピンの読み戻し |
 | `src/cart/` | 台車のプログラム。`sim`：走行の模擬（試験用） |
+| `src/bridge/` | 通信用のプログラム（今はエコーと `ID` だけ。無線は出さない） |
 | `src/watch/` | 見張り役のプログラム。台車のボードを一時的に使い、地上の SD を見張る（「確かめ方 2」） |
-| `src/common/` | 両方で使うもの（起動情報の表示、シリアルのエコー） |
+| `src/common/` | どの台でも使うもの（起動情報の表示、シリアルのエコー） |
 | `lib/protocol/protocol.h` | 2 台が ESP-NOW で交わすデータの形。**形を変えたら `VERSION` を上げる**（違う版のパケットは捨てる） |
 | `scripts/ports.py` | 書き込み先の COM を MAC から探す |
 | `scripts/wdt_reset.py` | 台車に書き込んだ後、ウォッチドッグでリセットして起動する（RTS でのリセットだと書き込み待ちのまま止まるため） |
@@ -37,7 +39,7 @@
    ```
    Set-ItemProperty HKLM:\SYSTEM\CurrentControlSet\Control\FileSystem -Name LongPathsEnabled -Value 1
    ```
-2. `ports.local.ini.example` をコピーして `ports.local.ini` にし、2 台の MAC を書く（Git には入れない）
+2. `ports.local.ini.example` をコピーして `ports.local.ini` にし、各台の MAC を書く（Git には入れない）
 3. ビルドは **PowerShell か VS Code の PlatformIO** から行う。Git Bash（MSYS）からだと、pioarduino の準備が「MSys/Mingw is not supported」で止まる
 4. 初回のビルドで pioarduino（Arduino 3.x 以降）と部品をダウンロードする（数 GB、時間がかかる）
 
@@ -46,10 +48,11 @@
 ```
 pio run -e ground -t upload        # 地上
 pio run -e cart -t upload          # 台車
+pio run -e bridge -t upload        # 通信用
 pio device monitor -p COMx         # COM 番号はビルド時の "[ports] ground: MAC ... -> COMx" の表示で分かる
 ```
 
-- 2 台とも `303A:1001` で見えるうえ、挿し直すと COM 番号が変わることがあります。USB のシリアル番号が MAC なので、`scripts/ports.py` が `ports.local.ini` の `custom_mac` から COM を探します。`upload_port` を書けばそちらが優先です
+- どの台も `303A:1001` で見えるうえ、挿し直すと COM 番号が変わることがあります。USB のシリアル番号が MAC なので、`scripts/ports.py` が `ports.local.ini` の `custom_mac` から COM を探します。`upload_port` を書けばそちらが優先です。その MAC の機器がないときは、別の台に書き込まないように、書き込みを止めます（`Could not open not-found` と出る）
 - 書き込みが始まらないときは、BOOT ボタンを押したまま RESET を押して（または BOOT を押したまま USB を挿して）書き込み待ちにします
 - Waveshare Nano の出荷時ファームウェア（Arduino Nano ESP32 用、`2341:0070`）は、最初の書き込みで上書きされています
 
@@ -77,10 +80,13 @@ python scripts/serial_check.py --reboot                   # 片方ずつ再起�
 | コマンド | 相手 | 内容 |
 |---|---|---|
 | `ch <1-13>` | 両方 | 無線のチャンネルを変える |
-| `reboot` | 両方 | 再起動する |
+| `ID` | どの台も | `OK ID MAGLEV-ground` のように、役割を返す（操作アプリが見分けるのに使う） |
+| `reboot` | どの台も | 再起動する |
 | `reset` / `stats` | 地上 | 集計を 0 に戻す / 表示する |
 
 ## インバーターの運転（地上）
+
+ふだんは[操作アプリ](../../app/README.md)の「走行の画面」から動かせます（USB でつなぐ）。下の `INV` コマンドは、アプリが送っているものと同じです。
 
 > **「確かめ方 2」に合格するまで、ゲートドライバー・インバーター・母線をつながないこと。**
 
