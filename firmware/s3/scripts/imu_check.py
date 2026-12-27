@@ -2,7 +2,8 @@
 
 使い方（firmware/s3 で。モニターは閉じておく。ゲートドライバー・インバーターはつながない）:
     python scripts/imu_check.py                 # 本物の IMU。台車を机に置き、触らない（約 40 秒）
-    python scripts/imu_check.py --turn          # 続けて、手で 1 回転させて角度を比べる
+    python scripts/imu_check.py --turn          # 手で左右に 1 回転ずつさせて、角度を比べる（約 1 分）
+    python scripts/imu_check.py --turn --radio  # 同じ。台車は電池で動かし、地上から無線で値を読む（USB の線が絡まない）
     python scripts/imu_check.py --sim           # つなぐ計算を模擬で確かめる（IMU はいらない。地上もつなぐ。約 40 秒）
 --log <ファイル> で受け取った行を残す。
 """
@@ -15,8 +16,42 @@ from inv_check import NG, ask, check, kv, state
 from serial_check import INI, Board
 
 
-def sensor(c, turn):
-    imu = lambda cmd="GET": ask(c, f"IMU {cmd}", "IMU found") or ""
+def turns(imu):
+    """手で左へ 1 回転、右へ 1 回転させ、それぞれの角度を見る"""
+    print("\n台車の辺を本などのまっすぐな物に当てておき、机から持ち上げずに回す（全部で 120 秒以内）", flush=True)
+    end, out = time.time() + 120, []
+    for name in ("左", "右"):
+        print(f"   {name}へ 1 回転させ、同じ辺を当てて 3 秒止める", flush=True)
+        y0, still, y = float(kv(imu())["yaw"]), 0, 0
+        while time.time() < end and still < 6:
+            time.sleep(0.5)
+            d = kv(imu())
+            y = float(d["yaw"]) - y0
+            still = still + 1 if abs(y) > 300 and float(d["max"]) < 3 else 0
+        if not check(f"{name}へ 1 回転して止まった", still >= 6, f"{y:+.1f}°"):
+            return
+        out.append(abs(y))
+        check("　360° ± 5 % に見える", abs(abs(y) - 360) <= 18, f"差 {(abs(y) / 360 - 1) * 100:+.1f} %")
+    print(f"   左と右の平均 {sum(out) / 2:.1f}°、左と右の差 {out[0] - out[1]:+.1f}°（差が大きければ、止めた向きのずれ）")
+
+
+def sensor(c, turn, radio):
+    pre = "INV CART " if radio else ""
+
+    def imu(cmd="GET", needle="IMU found"):
+        for _ in range(3):  # 無線の返事は、まれに届かないことがある
+            t = ask(c, f"{pre}IMU {cmd}", needle, 2)
+            if t:
+                break
+        return t.removeprefix("CART ")
+
+    if radio:
+        end = time.time() + 12  # 台車が起動してから、地上を見つけるまで待つ
+        while time.time() < end and "OK IMU" not in ask(c, "INV CART IMU GET", " IMU ", 1):
+            time.sleep(0.5)
+        if not check("無線で台車につながる", time.time() < end):
+            print("   台車のスイッチと電池を確かめる")
+            return
     d = kv(imu())
     end = time.time() + 5
     while d["found"] != "1" and time.time() < end:
@@ -27,9 +62,11 @@ def sensor(c, turn):
         return
     chip = {"68": "MPU6050", "70": "MPU6500 系", "71": "MPU9250 系"}.get(d["who"], "?")
     check("種類を読める", chip != "?", f"{chip}（who={d['who']}）")
-    t = ask(c, "IMU CAL", " IMU ")
+    t = imu("CAL", " IMU ")
     if not check("校正できる（止まっている）", t.startswith("OK"), "" if t.startswith("OK") else t):
         return
+    if turn:
+        return turns(imu)
     d0, t0 = kv(imu()), time.time()
     means, sds = [], []
     win = d0["win"]
@@ -52,18 +89,6 @@ def sensor(c, turn):
     # 位置に使うのは最長 0.2 秒の間の「変化」だけなので、0.5 °/s（円の周上で約 4 mm/s）でも足りる
     check("向きのずれが 0.5 °/s 以下", abs(drift) <= 0.5, f"{drift * 60:+.2f} °/分（0 点 {d1['bias']} °/s、{d1['t']} ℃）")
     print(f"   1 秒ごとの平均の幅 {max(means) - min(means):.3f} °/s")
-    if not turn:
-        return
-    print("\n台車を机に置いたまま、向きに印を付け、上から見てどちらかへちょうど 1 回転させて、印に合わせて止める（60 秒以内）", flush=True)
-    imu("ZERO")
-    end, moved, still = time.time() + 60, False, 0
-    while time.time() < end and still < 4:
-        time.sleep(0.5)
-        d = kv(imu())
-        moved |= abs(float(d["yaw"])) > 180
-        still = still + 1 if moved and float(d["max"]) < 3 else 0
-    y = float(d["yaw"])
-    check("1 回転が 360° ± 5 % に見える", abs(abs(y) - 360) <= 18, f"{y:+.1f}°（{'左' if y > 0 else '右'}回り）、差 {(abs(y) / 360 - 1) * 100:+.1f} %")
 
 
 def simulated(g, c):
@@ -159,6 +184,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--log")
     ap.add_argument("--turn", action="store_true")
+    ap.add_argument("--radio", action="store_true")
     ap.add_argument("--sim", action="store_true")
     a = ap.parse_args()
     log = open(a.log, "w", encoding="utf-8") if a.log else None
@@ -171,12 +197,12 @@ def main():
     cp = configparser.ConfigParser(inline_comment_prefixes=(";",))
     cp.read(INI, encoding="utf-8")
     bs = [Board(n, cp[f"env:{n}"].get("custom_mac", ""), cp[f"env:{n}"].get("upload_port"), emit)
-          for n in (("ground", "cart") if a.sim else ("cart",))]
+          for n in (("ground", "cart") if a.sim else ("ground",) if a.radio else ("cart",))]
     time.sleep(0.5)
     if a.sim:
         simulated(*bs)
     else:
-        sensor(bs[0], a.turn)
+        sensor(bs[0], a.turn, a.radio)
     for b in bs:
         b.stop = True
         b.thread.join(1)
