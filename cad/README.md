@@ -37,7 +37,7 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 - 位置検出は、第二案では今の方式（コース側のマーカー磁石と台車のアナログホール、[decisions/002](../docs/decisions/002_位置検出方式.md)）に直した。**第一案のモデルと比較 PDF には、使わないことにした旧方式のホール IC 列が残っている**
 - `common/jp_font.py`: 図に使う日本語フォントを OS に合わせて選ぶ（Linux: Noto / IPA、Windows: BIZ UD ゴシック・Noto Sans JP・メイリオ）
 - 第一案の断面図 `m_section.png` は、コイル枠を透明にした最新版
-- STEP ファイル（`*.step`）は大きいので Git に入れない。作り直したものは GitHub の Releases に置く（最新: [cad-2026-10-26](https://github.com/Yoshida256k/maglev/releases/tag/cad-2026-10-26)）
+- STEP ファイル（`*.step`）は大きいので Git に入れない。作り直したものは GitHub の Releases に置く。最初の試験用レールは [cad-test-rail-2026-12-27](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27)、第一案・第二案は [cad-2026-10-26](https://github.com/Yoshida256k/maglev/releases/tag/cad-2026-10-26)（第二案は、その後の変更がまだ入っていない古い版）
 - 最初の案（車輪で走る版、不採用）は削除した。STEP は上の Releases に、スクリプトと図は [コミット 00f2db5 の `cad/old_wheeled/`](https://github.com/Yoshida256k/maglev/tree/00f2db5/cad/old_wheeled) にある
 
 ## 図と STEP を作り直す方法
