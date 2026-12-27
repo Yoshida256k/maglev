@@ -146,6 +146,13 @@ def main():
     check("ESTOP → FAULT・SD = Low", d["state"] == "FAULT" and d["sd"] == "0" and d["fault"] == "CMD")
     refuse("FAULT のままの ENABLE", "INV ENABLE")
     check("RESET → OFF", st("INV RESET")["state"] == "OFF")
+    st("INV ENABLE")
+    state(g, "IDLE")
+    st("INV RUN 100 0.1 1000")
+    ask(g, "INV TEST SDLOW", "INV TEST")
+    d = state(g, "FAULT", 1)
+    check("外の回路が SD を Low に引く → FAULT SDLOW・SD = Low", d["state"] == "FAULT" and d["sd"] == "0" and d["fault"] == "SDLOW", d["fault"])
+    st("INV RESET")
 
     # --- 保存：書いて、再起動しても残り、既定値に戻せる ---
     ask(g, "INV SET R_COIL 0.5", "OK INV SET")

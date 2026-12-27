@@ -6,6 +6,7 @@
 // SIM LOCK <0|1>        台車を押さえて動かなくする
 // SIM MUTE <ms>         その間、送信を止める
 // SIM JUMP <mm>         位置を飛ばす
+// SIM PUSH <m/s>        台車を押して、その分だけ速さを変える（負の値は逆向き）
 // SIM RAIL <mm> [<磁極の間隔 mm> <駆動磁石の列 mm> <ohm> <mH>]
 //                       直線のレール（両端で止まる壁つき）にする。0 で円。[ ] を省くと円と同じ寸法・コイル
 // SIM HALL <0|1>        位置を、模擬のホールセンサーで読んで送る
@@ -47,12 +48,12 @@ static proto::SimDrive drv;
 static bool haveDrv = false;
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
-bool on() { return enabled; }
-bool hallOn() { return enabled && hall; }
+bool IRAM_ATTR on() { return enabled; }
+bool IRAM_ATTR hallOn() { return enabled && hall; }
 
 // マーカー磁石（同じ向き）の前のセンサー 6 個。波の形は、磁石の面から 15 mm の所の計算値（docs/decisions/009）。
 // 感度と中心のばらつき、取り付けのずれ（最大 0.4 mm）、雑音も入れる
-void hallVolts(float wave, float *v) {
+void IRAM_ATTR hallVolts(float wave, float *v) {
   using ::adc::N;
   static const float H[N] = {210, 190, 205, 185, 220, 195}, C[N] = {1700, 1640, 1665, 1690, 1625, 1650}, OFF[N] = {0.3f, -0.4f, 0.1f, 0.4f, -0.2f, -0.3f};
   static const float A[] = {-0.452f, 0.848f, 0.413f, 0.144f, 0.039f, 0.008f};  // 平均と、1〜5 倍の成分
@@ -76,19 +77,19 @@ void hallVolts(float wave, float *v) {
   }
 }
 
-bool imuOn() { return enabled && gyro; }
+bool IRAM_ATTR imuOn() { return enabled && gyro; }
 
 // MPU6050 の性能の表より悪めの値：0 点のずれ 20 °/s、目盛りのずれ 3 %、雑音 ±0.5 °/s
-bool imuSpeed(float &mm_s) {
+bool IRAM_ATTR imuSpeed(float &mm_s) {
   const float R_MM = TRACK * 1000 / (2 * (float)M_PI), RAD = (float)M_PI / 180;
   float noise = ((int)(esp_random() % 1001) - 500) * 1e-3f;
   mm_s = v * 1000 * 1.03f + (20 + noise) * RAD * R_MM;
   return true;
 }
 
-double trueMm() { return x * 1000; }
+double IRAM_ATTR trueMm() { return x * 1000; }
 
-void checkHall() {
+void IRAM_ATTR checkHall() {
   if (!hallOn()) return;
   float e = ::hall::simError();
   if (isnan(e)) return;
@@ -107,7 +108,7 @@ void place(double mm) {
   portEXIT_CRITICAL(&mux);
 }
 
-bool muted() { return muteUntil && (int32_t)(millis() - muteUntil) < 0; }
+bool IRAM_ATTR muted() { return muteUntil && (int32_t)(millis() - muteUntil) < 0; }
 
 void onDrive(const proto::SimDrive &d) {
   portENTER_CRITICAL(&mux);
@@ -117,7 +118,7 @@ void onDrive(const proto::SimDrive &d) {
 }
 
 // 磁石の列のうち、ON の区間に乗っている割合
-static float coverage(float pos, uint16_t sections, const Dim &g) {
+static float IRAM_ATTR coverage(float pos, uint16_t sections, const Dim &g) {
   const int N = 15;
   int hit = 0;
   for (int k = 0; k < N; k++) {
@@ -130,7 +131,7 @@ static float coverage(float pos, uint16_t sections, const Dim &g) {
 }
 
 // 1 ms ごとに呼ぶので、チップに計算回路のある単精度だけで計算する（倍精度だと 1 ms に収まらない）
-void step() {
+void IRAM_ATTR step() {
   uint32_t now = micros();
   float dt = (now - lastUs) * 1e-6f;
   lastUs = now;
@@ -191,7 +192,7 @@ void step() {
   portEXIT_CRITICAL(&mux);
 }
 
-void fill(proto::Telemetry &t) {
+void IRAM_ATTR fill(proto::Telemetry &t) {
   if (!enabled) return;
   portENTER_CRITICAL(&mux);
   t.lap = (int16_t)lap;
@@ -265,6 +266,8 @@ bool handleLine(const char *line) {
     muteUntil = millis() + (uint32_t)a;
   } else if (!strcmp(sub, "JUMP") && n == 2) {
     x += a * 1e-3;  // 何周目かは、次の step() で直る
+  } else if (!strcmp(sub, "PUSH") && n == 2 && fabs(a) <= 10) {
+    v += a;
   } else if (sub[0] && strcmp(sub, "GET")) {
     ok = false;
   }
@@ -275,7 +278,7 @@ bool handleLine(const char *line) {
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|RAIL|HALL|IMU|GAP|ERR|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|PUSH|RAIL|HALL|IMU|GAP|ERR|GET");
   else
     say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,

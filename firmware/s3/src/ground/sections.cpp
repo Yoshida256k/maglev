@@ -21,7 +21,7 @@ void begin() {
   mask = 0;
 }
 
-void set(uint16_t m) {
+void IRAM_ATTR set(uint16_t m) {
   m &= (1u << MAX_SEC) - 1;
   for (int i = 0; i < MAX_SEC; i++) {
     uint16_t b = 1u << i;
@@ -31,9 +31,9 @@ void set(uint16_t m) {
   mask = m;
 }
 
-uint16_t on() { return mask; }
+uint16_t IRAM_ATTR on() { return mask; }
 
-uint16_t closed() {
+uint16_t IRAM_ATTR closed() {
   uint16_t c = 0;
   for (int i = 0; i < MAX_SEC; i++)
     if ((mask & (1u << i)) && millis() - onAt[i] >= prm::T_RELAY_ON_MAX) c |= 1u << i;
@@ -41,7 +41,7 @@ uint16_t closed() {
 }
 
 // [from, to] mm に少しでもかかる区間
-static uint16_t cover(float from, float to) {
+static uint16_t IRAM_ATTR cover(float from, float to) {
   int n = (int)lroundf(prm::N_SEC);
   float len = course::sectionLen();
   int a = (int)floorf(from / len), b = (int)floorf(to / len);
@@ -55,22 +55,22 @@ static uint16_t cover(float from, float to) {
   return m;
 }
 
-uint16_t wanted(float x, float v) {
+uint16_t IRAM_ATTR wanted(float x, float v) {
   float ahead = fabsf(v) * (prm::T_RELAY_ON_MAX + prm::T_MARGIN), behind = fabsf(v) * prm::T_RELAY_OFF_MAX;
   float from = x - prm::L_CART_MM - (v >= 0 ? behind : ahead), to = x + (v >= 0 ? ahead : behind);
   return cover(from, to) | (cover(from - HYST, to + HYST) & mask);
 }
 
-bool late(float x) { return cover(x - prm::L_CART_MM, x) & ~closed(); }
+bool IRAM_ATTR late(float x) { return cover(x - prm::L_CART_MM, x) & ~closed(); }
 
-int maxOn() {
+int IRAM_ATTR maxOn() {
   int all = course::sectionCount(), n = (int)ceilf(prm::N_ON_MAX);
   if (!prm::RELAY) return all;
   int now = __builtin_popcount(mask);  // INV RELAY で、N_ON_MAX より多く選んでいることがある
   return now > n ? now : n < all ? n : all;
 }
 
-float vMax() {
+float IRAM_ATTR vMax() {
   // 長さ s の範囲がかかる区間は、最も多いとき floorf(s / 区間の長さ) + 2 個
   float room = (prm::N_ON_MAX - 1) * course::sectionLen() - prm::L_CART_MM - 2 * HYST;
   float t = prm::T_RELAY_ON_MAX + prm::T_MARGIN + prm::T_RELAY_OFF_MAX;

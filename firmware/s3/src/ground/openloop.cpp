@@ -1,4 +1,5 @@
 #include "openloop.h"
+#include <esp_attr.h>
 #include <math.h>
 #include "params.h"
 
@@ -24,8 +25,8 @@ void forget() {
   left = 0;
 }
 bool known() { return ok; }
-float x() { return pos; }
-float v() { return vel; }
+float IRAM_ATTR x() { return pos; }
+float IRAM_ATTR v() { return vel; }
 int legs() { return left; }
 bool pulling() { return phase == PULL; }
 
@@ -43,7 +44,7 @@ void stop() {
   if (phase == PULL) phase = SETTLE;
 }
 
-Result step(float dt, bool atFull) {
+Result IRAM_ATTR step(float dt, bool atFull) {
   if (phase == GO) {
     float e = (tgt - pos) * 1e-3f, a = prm::ACC_OPEN;
     float lim = fminf(top, sqrtf(2 * 0.9f * a * fabsf(e)));  // 目標で止まれる速度

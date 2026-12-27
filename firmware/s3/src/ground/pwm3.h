@@ -46,6 +46,7 @@ void clearTrip();
 uint32_t tripCycle();  // SD を Low にした直後の CPU サイクル（非常停止の速さの確認用）
 bool sdHigh();         // SD ピンの実際のレベル
 bool sdHeldLow();      // High にしているのに Low：外の保護回路が引いている
+void dropSd();         // 線だけを Low にする。sdHeldLow() の確認用（INV TEST SDLOW）
 bool ocActive();       // 過電流の信号が出ている
 bool estopPressed();
 IsrStats takeStats();  // 前回呼んでからの値

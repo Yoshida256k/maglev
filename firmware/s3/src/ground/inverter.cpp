@@ -23,7 +23,7 @@
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
-// INV TEST ESTOP|OC|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
+// INV TEST ESTOP|OC|SDLOW|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
 #include "inverter.h"
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -101,22 +101,22 @@ static double backTo = 0;     // 次に向かう位置
 static bool moveHold = false; // MOVE で着いたら、しばらく保持する（途中で止めたときはしない）
 static float holdMs = 0;     // MOVE の後、保持している時間
 
-static float mLimit(float f) { return fminf(prm::M_ABS, motion::zLimit(f)); }
-static bool beatStale() { return beatOn && millis() - beatAt > prm::LINK_TIMEOUT; }
-static bool synced() { return state == S_SYNC || state == S_GOTO || state == S_STOPPING; }
+static float IRAM_ATTR mLimit(float f) { return fminf(prm::M_ABS, motion::zLimit(f)); }
+static bool IRAM_ATTR beatStale() { return beatOn && millis() - beatAt > prm::LINK_TIMEOUT; }
+static bool IRAM_ATTR synced() { return state == S_SYNC || state == S_GOTO || state == S_STOPPING; }
 
-static float toward(float v, float target, float step) {
+static float IRAM_ATTR toward(float v, float target, float step) {
   return v < target ? fminf(v + step, target) : fmaxf(v - step, target);
 }
 
-static uint32_t phase(float deg) {
+static uint32_t IRAM_ATTR phase(float deg) {
   float t = deg * (1 / 360.0f);
   return (uint32_t)(int64_t)((t - floorf(t)) * 4294967296.0f);
 }
 
-static int32_t stepOf(float f) { return (int32_t)(f * (4294967296.0f / pwm3::CARRIER_HZ)); }
-static int32_t q15(float m) { return (int32_t)lroundf(m * 32768); }
-static void output(float f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
+static int32_t IRAM_ATTR stepOf(float f) { return (int32_t)(f * (4294967296.0f / pwm3::CARRIER_HZ)); }
+static int32_t IRAM_ATTR q15(float m) { return (int32_t)lroundf(m * 32768); }
+static void IRAM_ATTR output(float f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
 
 static void printReport() {
   for (Event e; xQueueReceive(events, &e, 0);) out.println(e.text);
@@ -188,7 +188,7 @@ static void trip(const char *why) {  // すぐに SD = Low。RESET するまで�
 }
 
 // 台車の位置を使ってよいか。だめなら理由を返す
-static const char *cartProblem(const radio::Cart &c) {
+static const char *IRAM_ATTR cartProblem(const radio::Cart &c) {
   if (c.ageUs > prm::RADIO_TIMEOUT * 1000) return "RADIO";
   if (!c.valid) return "POS";
   if (c.sim != simOn) return "SIM";  // 模擬の値で本物を動かさない。その逆も
@@ -197,7 +197,7 @@ static const char *cartProblem(const radio::Cart &c) {
 }
 
 // 台車の位置に合わせてリレーを切り替える。出力してよければ true
-static bool sectionsReady(const radio::Cart &c) {
+static bool IRAM_ATTR sectionsReady(const radio::Cart &c) {
   if (!prm::RELAY) return true;
   uint16_t want = sections::wanted(c.x, c.v);
   if (sw == SW_READY) {
@@ -231,7 +231,7 @@ static bool sectionsReady(const radio::Cart &c) {
 }
 
 // 位置に合わせた運転の 1 回分
-static void syncStep(float dt) {
+static void IRAM_ATTR syncStep(float dt) {
   radio::Cart c = radio::cart();
   if (const char *why = cartProblem(c)) return trip(why);
   if (!sectionsReady(c)) {
@@ -277,7 +277,7 @@ static void syncStep(float dt) {
 }
 
 // センサーなしの運転の 1 回分。止まってから HOLD_TIMEOUT の間は、そのまま引き寄せておく
-static void moveStep(float dt) {
+static void IRAM_ATTR moveStep(float dt) {
   radio::Cart c = {};
   c.x = openloop::x();
   c.v = openloop::v();
@@ -301,7 +301,7 @@ static void moveStep(float dt) {
 }
 
 // 模擬走行の台車へ、今の出力を 5 ms ごとに（接点が変わったらすぐ）伝える
-static void feedSim() {
+static void IRAM_ATTR feedSim() {
   static uint32_t last = 0;
   static uint16_t lastSec = 0;
   uint16_t sec = prm::RELAY ? sections::closed() : 0xFFFF;
@@ -334,12 +334,12 @@ static void disable() {
 }
 
 // もう、止めて SD = Low にする途中か
-static bool stoppingToOff() {
+static bool IRAM_ATTR stoppingToOff() {
   return afterRamp == S_OFF && (state == S_STOPPING || state == S_RAMPDOWN || (state == S_MOVE && !moveHold));
 }
 
 static void control();
-static void controlTask(void *) {
+static void IRAM_ATTR controlTask(void *) {
   esp_task_wdt_add(nullptr);
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
@@ -387,7 +387,7 @@ void service() {
   showLed();
 }
 
-static void control() {
+static void IRAM_ATTR control() {
   pwm3::kick(pwm3::BEAT_CONTROL);
 
   static uint32_t lastUs = micros(), usbOkMs = 0;
@@ -498,6 +498,9 @@ static void test(const char *what) {
       out.printf("OK INV TEST %s sd %d->%d in %.2f us\n", what, was, now, dt / 240.0);
     else
       err("interrupt did not fire");
+  } else if (!strcmp(what, "SDLOW")) {
+    pwm3::dropSd();  // 外の保護回路に引かれたときと同じ形にする：出しているつもりなのに、線は Low
+    out.println("OK INV TEST SDLOW");
   } else if (!strcmp(what, "HANG")) {
     out.println("OK INV TEST HANG");
     delay(20);
@@ -508,7 +511,7 @@ static void test(const char *what) {
     delay(20);
     abort();
   } else {
-    err("usage: INV TEST ESTOP|OC|HANG|PANIC");
+    err("usage: INV TEST ESTOP|OC|SDLOW|HANG|PANIC");
   }
 }
 

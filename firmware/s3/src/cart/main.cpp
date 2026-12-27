@@ -44,7 +44,7 @@ static void post(const void *data, size_t len, uint32_t rxUs = 0) {
 
 static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
 
-static void onFree() {  // 次を送れるようになった
+static void IRAM_ATTR onFree() {  // 次を送れるようになった
   if (teleTask) xTaskNotifyGive(teleTask);
 }
 
@@ -104,13 +104,13 @@ static bool command(const char *line) {
 }
 
 // 前の送信が終わるのを、次の 1 ms まで待つ
-static bool waitFree() {
+static bool IRAM_ATTR waitFree() {
   while (!tx.free())
     if (!ulTaskNotifyTake(pdTRUE, 1)) return tx.free();
   return true;
 }
 
-static void telemetryTask(void *) {
+static void IRAM_ATTR telemetryTask(void *) {
   uint32_t seq = 0;
   TickType_t wake = xTaskGetTickCount();
   static Out o;
