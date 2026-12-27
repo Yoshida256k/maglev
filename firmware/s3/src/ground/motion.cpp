@@ -50,8 +50,9 @@ float electricalDeg(double x, float v) {
 
 float zLimit(float f) {
   float x = 2 * (float)M_PI * f * prm::L_COIL * 1e-3f;
-  float i = fminf(prm::I_COIL_MAX, prm::I_INV_MAX / prm::N_ON_MAX);  // 区間は並列なので、数の分がインバーターの電流になる
-  return i * sqrtf(prm::R_COIL * prm::R_COIL + x * x) / (prm::VDC / 2);
+  float i = fminf(prm::I_COIL_MAX, prm::I_INV_MAX / sections::maxOn());  // 区間は並列なので、数の分がインバーターの電流になる
+  float r = i * prm::R_COIL + prm::V_DROP;  // 素子で減る電圧は電流と同じ向きなので、抵抗の分とだけ足す
+  return sqrtf(r * r + i * x * i * x) / (prm::VDC / 2);
 }
 
 void limits(float v, float &lo, float &hi) {
@@ -93,6 +94,11 @@ Result step(float dt, double x, float v, float &m) {
   float lo, hi, err = vref - v;
   limits(v, lo, hi);
   float u = prm::KE * vref / (prm::VDC / 2) + prm::KP_V * err + integ;
+  // 素子で減る分を、流したい電流の向きに足す（足さないと、目標の近くで電流が流れず、止まってしまう）。上限は下の clamp
+  // 向きが変わる所で急に跳ばないように、0.01 の幅でなめらかにつなぐ
+  // 止めるときは、遅くなるほど弱める（V_DROP が大きすぎて震えても、必ず止まって SD = Low にできるように）
+  float comp = md == STOPPING ? fminf(fabsf(v) / 0.1f, 1) : 1;
+  u += comp * prm::V_DROP / (prm::VDC / 2) * clamp((u - prm::KE * v / (prm::VDC / 2)) / 0.01f, -1, 1);
   if ((u < hi || err < 0) && (u > lo || err > 0)) integ += prm::KI_V * err * dt;
   integ = clamp(integ, -prm::M_ABS, prm::M_ABS);
   m = clamp(u, lo, hi);

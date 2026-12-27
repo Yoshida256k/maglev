@@ -78,7 +78,7 @@ def main():
     st("INV DISABLE")
     state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    setp(COURSE=0)  # 円のコース（直線は rail_check.py）
+    setp(COURSE=0, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
     st("INV SIM 0")
     st("INV DIR FWD")
     end = time.time() + 12
@@ -213,7 +213,17 @@ def main():
     fault("過電流の信号", "OC", lambda: g.send("INV TEST OC"))
 
     # --- 区間リレー ---
-    setp_off(RELAY=1, KE=0.9)
+    setp_off(RELAY=0, KE=0.9, I_INV_MAX=10)
+    sim("POS 100")
+    time.sleep(0.05)
+    ready()
+    sim()
+    st("INV SPEED 5")
+    time.sleep(2.5)
+    v, s = speeds(0.5), sim()
+    check("リレーなしの円：1 区間 1 A に抑えて、5 km/h で走る", all(abs(x - 5) < 0.25 for x in v) and float(s["i_peak"]) < 1.2,
+          f"{min(v):.2f}〜{max(v):.2f} km/h、電流の最大 {s['i_peak']} A")
+    setp_off(RELAY=1)
 
     def relays():
         return int(st()["relay"], 16)

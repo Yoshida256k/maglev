@@ -20,7 +20,7 @@ float vRef();
 double target();
 float electricalDeg(double x, float v);  // 出力する電気角 [°]
 float freq(float v);                     // 電気角の周波数 [Hz]（符号つき）
-// V/f 制限（要求仕様_ファーム 3.3）：コイルのインピーダンスから、周波数 f で流してよい振幅。逆起電力は入れない
+// V/f 制限（要求仕様_ファーム 3.3）：コイルのインピーダンスと V_DROP から、周波数 f で流してよい振幅。逆起電力は入れない
 float zLimit(float f);
 // 振幅の範囲：電流 |V − E| / |Z| が上限を超えない範囲。E = KE × v
 void limits(float v, float &lo, float &hi);

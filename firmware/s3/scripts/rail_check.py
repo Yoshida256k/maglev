@@ -157,6 +157,35 @@ def main():
     d = state(g, "FAULT", 2)
     check("レールの外の位置・飛びで止まる", d["fault"] in ("END", "POSJUMP") and d["sd"] == "0", d["fault"])
 
+    # --- IGBT・ダイオードで電圧が 1.3 V 減るとき（V_DROP） ---
+    off()
+    sim("1"), sim("DROP 1.3")  # 1：壁に当たった回数も 0 に戻す
+    d, ls, s = go(260, "MOVE 400 2 0.3")
+    check("素子で 1.3 V 減ると、V_DROP = 0 では台車が動かない", abs(float(s["x_mm"]) - 260) < 8 and float(s["i_peak"]) < 0.3,
+          f"{s['x_mm']} mm、電流の最大 {s['i_peak']} A")
+    off()
+    setp(V_DROP=1.0)
+    d, ls, s = go(260, "MOVE 500 2 0.3")
+    check("V_DROP = 1.0：MOVE で動き、電流は 2.75 A 未満", abs(float(s["x_mm"]) - 500) < 10 and s["hits"] == "0" and 1 < float(s["i_peak"]) < 2.75,
+          f"{s['x_mm']} mm、電流の最大 {s['i_peak']} A")
+    for ke in (0.9, 0):
+        off()
+        setp(KE=ke)
+        d, ls, s = go(230, "GOTO 540")
+        check(f"V_DROP = 1.0、KE={ke}：GOTO 540", d["fault"] == "NONE" and abs(float(s["x_mm"]) - 540) < 5.5 and float(s["i_peak"]) < 2.75,
+              f"{s['x_mm']} mm、電流の最大 {s['i_peak']} A、{d['fault']}")
+    off()
+    setp(V_DROP=1.5, KE=0.9)
+    sim("1"), sim("DROP 0")
+    st("PLACE 230"), time.sleep(0.25), st("ENABLE"), state(g, "IDLE"), st("GOTO 400")
+    time.sleep(1.5)
+    st("DISABLE")
+    d = state(g, "OFF", 2)
+    check("V_DROP が大きすぎて震えていても、DISABLE で 2 秒以内に SD = Low", d["state"] == "OFF" and d["sd"] == "0", f"{d['state']} {d['fault']}")
+    off()
+    setp(V_DROP=0)
+    sim("DROP 0")
+
     # --- ホールセンサー（模擬）：校正 → 位置を見て動かす ---
     off()
     sim("0")

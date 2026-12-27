@@ -11,14 +11,15 @@ import time
 from inv_check import NG, ask, check, kv, state
 from serial_check import INI, Board
 
-SET = dict(VDC=24, R_COIL=0.48, L_COIL=0.38, I_COIL_MAX=2.5, I_INV_MAX=10, N_ON_MAX=3, M_ABS=0.3)
+SET = dict(VDC=24, R_COIL=0.48, L_COIL=0.38, V_DROP=0, I_COIL_MAX=2.5, I_INV_MAX=10, N_ON_MAX=3, M_ABS=0.3)
 
 
-def limit(f, p=SET):
-    """要求仕様 3.3 の式。ファームウェアとは別に計算して比べる"""
+def limit(f, p=SET, sections=2):
+    """要求仕様 3.3 の式に、素子で減る電圧 V_DROP を足したもの。ファームウェアとは別に計算して比べる。
+    sections：同時に電流が流れうる区間の数（既定の、直線 600 mm・リレーなしでは 2）"""
     x = 2 * math.pi * abs(f) * p["L_COIL"] * 1e-3
-    i = min(p["I_COIL_MAX"], p["I_INV_MAX"] / p["N_ON_MAX"])
-    return min(p["M_ABS"], i * math.hypot(p["R_COIL"], x) / (p["VDC"] / 2))
+    i = min(p["I_COIL_MAX"], p["I_INV_MAX"] / sections)
+    return min(p["M_ABS"], math.hypot(i * p["R_COIL"] + p["V_DROP"], i * x) / (p["VDC"] / 2))
 
 
 def main():
@@ -68,6 +69,24 @@ def main():
     ask(g, "INV SET VDC 12", "OK INV SET")
     check("SET → GET", "VDC=12 " in ask(g, "INV GET VDC", "PRM"))
     ask(g, "INV SET VDC 24", "OK INV SET")
+
+    # --- 素子で減る電圧と、リレーの有無での電流の上限（出力は切ったまま、0 Hz の上限を見る） ---
+    def lim0(name, sections=2, **kw):
+        for k, v in kw.items():
+            ask(g, f"INV SET {k} {v}", "OK INV SET")
+        want = limit(0, {**SET, "V_DROP": kw.get("V_DROP", 0)}, sections)
+        got = float(st()["mlim"])
+        check(name, abs(got - want) < 2e-4, f"mlim {got:.4f}（計算 {want:.4f}）")
+
+    refuse("V_DROP = 1.6", "INV SET V_DROP 1.6")
+    lim0("V_DROP = 1.0 の分だけ上限が上がる", V_DROP=1.0)
+    lim0("リレーなしの円：全 10 区間でインバーターの上限（10 A）を分ける", 10, V_DROP=0, COURSE=0, RELAY=0)
+    lim0("リレーありの円：同時に ON の 3 区間で分ける", 3, RELAY=1)
+    st("INV RELAY 1 2 3 4 5 6")
+    lim0("手で 6 区間を選ぶと、6 区間で分ける", 6)
+    st("INV RELAY NONE")
+    ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    lim0("既定（直線・リレーなし・V_DROP = 0）に戻る")
 
     # --- V/f 制限とランプの順序 ---
     st("INV ENABLE")

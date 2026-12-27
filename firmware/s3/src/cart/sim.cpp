@@ -2,6 +2,7 @@
 // SIM POS <mm>          位置を決めて止める
 // SIM KE <V/(m/s)>      逆起電力（1 相のピーク）。推力も同じ値で決まる（1 A あたり 1.5 × KE [N]）
 // SIM MASS <kg> / FRICTION <N> / OFFSET <deg>   質量・摩擦・磁石の取り付けのずれ
+// SIM DROP <V>         IGBT・ダイオードで減る電圧（1 相のピーク）。SIM 0 で 0 に戻る
 // SIM LOCK <0|1>        台車を押さえて動かなくする
 // SIM MUTE <ms>         その間、送信を止める
 // SIM JUMP <mm>         位置を飛ばす
@@ -21,7 +22,7 @@ static const int N_SEC = 10;
 static const uint32_t DRIVE_TIMEOUT_US = 50000;
 
 static volatile bool enabled = false, locked = false;
-static volatile float ke = 0.9f, mass = 0.5f, friction = 0.15f, offsetDeg = 0;
+static volatile float ke = 0.9f, mass = 0.5f, friction = 0.15f, offsetDeg = 0, drop = 0;
 static double x = 0;  // 周回数を含む [m]
 static int lap = 0;   // x が何周目か
 static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
@@ -95,12 +96,14 @@ void step() {
   // 台車から見た電圧の角度 [回転]。q：推力になる向き（台車の電気角 + 90°）
   const float turn0 = d.theta * (1 / 4294967296.0f) + f * ((int32_t)(now - d.t_us) * 1e-6f) - offsetDeg / 360 - 0.25f;
   const int N = 5;
-  const float h = dt / N, k1 = h / L, den = 1 / (1 + R * k1);
+  const float h = dt / N, k1 = h / L, D = drop;
   float dx = 0, fm = 0, pk = 0;
   for (int k = 0; k < N; k++) {
     if (live) {
       float a = (turn0 + f * h * k - (pos + dx) / (2 * TAU)) * 2 * (float)M_PI;
       float w = 2 * (float)M_PI * v0 / (2 * TAU);
+      // 素子で減る電圧は、電流と同じ向き（大きさは一定）。電流が小さいほど大きい抵抗として計算する
+      float den = 1 / (1 + (R + D / fmaxf(sqrtf(iq * iq + id * id), 0.02f)) * k1);
       float q = (iq + k1 * (vamp * cosf(a) - KE_ * v0 - w * L * id)) * den;
       id = (id + k1 * (-vamp * sinf(a) + w * L * iq)) * den;
       iq = q;
@@ -162,6 +165,7 @@ bool handleLine(const char *line) {
     enabled = false;
     hall = false;
     rail = 0;
+    drop = 0;
     locked = false;
     muteUntil = 0;
   } else if (!strcmp(sub, "KE") && n == 2) {
@@ -172,6 +176,8 @@ bool handleLine(const char *line) {
     friction = a;
   } else if (!strcmp(sub, "OFFSET") && n == 2) {
     offsetDeg = a;
+  } else if (!strcmp(sub, "DROP") && n == 2 && a >= 0) {
+    drop = a;
   } else if (!strcmp(sub, "LOCK") && n == 2) {
     locked = a != 0;
   } else if (!strcmp(sub, "RAIL") && n == 2 && (a == 0 || (a >= 250 && a <= 3000))) {
@@ -193,7 +199,7 @@ bool handleLine(const char *line) {
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|LOCK|MUTE|JUMP|RAIL|HALL|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|RAIL|HALL|GET");
   else
     say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,
