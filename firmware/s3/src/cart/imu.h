@@ -7,7 +7,7 @@
 
 namespace imu {
 
-constexpr int PIN_SDA = 8, PIN_SCL = 9;  // GPIO。仮
+constexpr int PIN_SDA = 9, PIN_SCL = 8;  // GPIO（2026-12-27 に作った台車の配線に合わせた）
 
 void begin();                      // 保存した校正を読み、読み取りを始める
 bool speed(float &mm_s);           // 角速度 × 半径 [mm/s]（FWD が正）。使わない・読めていないときは false

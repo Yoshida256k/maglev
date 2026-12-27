@@ -448,7 +448,7 @@
 \draw[fill=white, line width=1pt] (-2.2,-2.6) rectangle (2.2,3.2);
 \node[align=center] at (0.1,0.3) {\ttl{台車の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
 \foreach \y/\t in {2.4/3V3, 1.2/GPIO1, 0.0/GPIO2, -1.2/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
-\foreach \y/\t in {2.4/3V3, 1.7/GPIO8, 1.1/GPIO9, -1.2/5V, -2.1/GND}{\node[left, inner sep=2pt] at (2.2,\y) {\sml{\t}};}
+\foreach \y/\t in {2.4/5V, 1.7/GPIO9, 1.1/GPIO8, -1.2/5V, -2.1/GND}{\node[left, inner sep=2pt] at (2.2,\y) {\sml{\t}};}
 \node[chip, minimum width=2.4cm, minimum height=1.6cm] (HA) at (-6.4,1.8) {\lbl{ホール A}\\[-1pt]\kari{型番は未定}};
 \node[chip, minimum width=2.4cm, minimum height=1.6cm] (HB) at (-6.4,-0.8) {\lbl{ホール B}\\[-1pt]\kari{型番は未定}};
 \draw[sig, -latex] (HA.east |- 0,1.2) -- (-2.2,1.2);
@@ -456,7 +456,7 @@
 \draw[lv] (-2.2,2.4) -- (-4.6,2.4) node[circ]{} -- (HA.east |- 0,2.4);
 \draw[lv] (-4.6,2.4) \hopdown(-4.6,1.2) |- (HB.east |- 0,-0.2);
 \draw[cN] (HA.south) -- ++(0,-0.1) node[ground, scale=0.8]{} (HB.south) -- ++(0,-0.2) node[ground]{} (-2.2,-1.2) -- (-2.9,-1.2) node[ground]{};
-\node[chip, minimum width=2.8cm, minimum height=1.7cm] (IMU) at (6.4,1.9) {\lbl{IMU}\\[-1pt]\sml{MPU6050 の基板}\\[-1pt]\kari{型番・ピンは仮}};
+\node[chip, minimum width=2.8cm, minimum height=1.7cm] (IMU) at (6.4,1.9) {\lbl{IMU}\\[-1pt]\sml{MPU6050 の基板}\\[-1pt]\kari{型番は仮}};
 \draw[lv] (2.2,2.4) -- (IMU.west |- 0,2.4);
 \draw[sig, latex-latex] (2.2,1.7) -- node[above, inner sep=1pt]{\sml{SDA}} (IMU.west |- 0,1.7);
 \draw[sig, -latex] (2.2,1.1) -- node[above, inner sep=1pt]{\sml{SCL}} (IMU.west |- 0,1.1);
@@ -475,7 +475,7 @@
 \draw[cR, -latex, dashed, line width=0.7pt] (-8.95,-0.8) -- (HB.west);
 \node[note] at (-9.6,-4.0) {%
   ・ホールセンサーは、3.3 V で動くアナログ出力の品を選ぶ。A と B は、1 波（N から次の N まで）の 1/4 ずらす\\
-  ・最初の試験は、センサーなしでもできる。IMU は 3V3 から動かし、基板の AD0 は GND かつながないまま（番地 0x68）にする\\
+  ・最初の試験は、センサーなしでもできる。IMU の基板は 3.3 V を作る IC が載っているので 5V ピンから動かす。AD0 は GND かつながないまま（番地 0x68）にする\\
   ・S3 を電池から動かすつなぎ方（5V ピンか 3V3 ピンか、昇圧がいるか）は、電池を決めるときに一緒に決める};
 \end{circuitikz}
 \end{document}

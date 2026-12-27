@@ -107,6 +107,7 @@ struct Stat {
   float acc[3] = {}, gyro[3] = {};  // 平均
   float sdG = 0, sdA = 0, maxG = 0;  // ばらつき（角速度 °/s、加速度 g）、上向きの軸の角速度の最大
   float temp = 0;
+  uint32_t us = 0, usMin = 0;  // 1 回の読み取りにかかった時間の平均・最小
 };
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
@@ -115,7 +116,7 @@ static float rate = 0;        // 上向きの軸の角速度 [°/s]。左回り�
 static uint32_t rateUs = 0;
 static double yaw = 0;        // [°]。0 点を引いて足し合わせたもの
 static Stat last;
-static uint32_t windows = 0, errors = 0, starts = 0, readUs = 0;
+static uint32_t windows = 0, errors = 0, starts = 0;
 static volatile bool restartWindow = false;
 
 static const uint32_t STALE_US = 10000;
@@ -126,7 +127,7 @@ static void task(void *) {
   double sum[6] = {}, sqG = 0, sqA = 0;
   float mxG = 0;
   int n = 0, clip = 0, bad = 0;
-  uint32_t prevUs = 0;
+  uint32_t prevUs = 0, winUs = 0, usSum = 0, usMin = 0;
   TickType_t wake = xTaskGetTickCount();
   for (;;) {
     if (!found) {
@@ -144,11 +145,14 @@ static void task(void *) {
       restartWindow = true;
       wake = xTaskGetTickCount();
     }
-    vTaskDelayUntil(&wake, pdMS_TO_TICKS(1));
+    // 1 回の読み取りは 0.5〜1.3 ms（2026-12-27 に実測）。フィルターが約 95 Hz なので、2 ms ごとで足りる
+    vTaskDelayUntil(&wake, pdMS_TO_TICKS(2));
     if (xTaskGetTickCount() - wake > 1) wake = xTaskGetTickCount();
     if (restartWindow) {
       restartWindow = false;
       n = clip = 0;
+      winUs = micros();
+      usSum = 0, usMin = UINT32_MAX;
       mxG = 0;
       sqG = sqA = 0;
       for (double &s : sum) s = 0;
@@ -156,7 +160,7 @@ static void task(void *) {
     uint32_t t0 = micros();
     bool ok = chipRead(r);
     uint32_t t1 = micros();
-    if (ok && n == 500) ok = chipOk();
+    if (ok && n == 250) ok = chipOk();
     if (!ok) {
       portENTER_CRITICAL(&mux);
       errors++;
@@ -178,13 +182,15 @@ static void task(void *) {
     rate = w;
     rateUs = t1;
     fresh = !c;  // 振り切れた値は使わない
-    readUs = t1 - t0;
     if (prevUs && t1 - prevUs < 50000) yaw += (w - cfg.bias) * ((t1 - prevUs) * 1e-6f);
     portEXIT_CRITICAL(&mux);
     prevUs = t1;
     for (int i = 0; i < 3; i++) sum[i] += a[i], sum[i + 3] += g[i], sqA += a[i] * a[i], sqG += g[i] * g[i];
     mxG = fmaxf(mxG, fabsf(w));
-    if (++n == 1000) {
+    usSum += t1 - t0;
+    usMin = min(usMin, t1 - t0);
+    n++;
+    if (t1 - winUs >= 1000000) {
       Stat s;
       double vA = sqA / n, vG = sqG / n;
       for (int i = 0; i < 3; i++) {
@@ -192,6 +198,7 @@ static void task(void *) {
         vA -= (sum[i] / n) * (sum[i] / n), vG -= (sum[i + 3] / n) * (sum[i + 3] / n);
       }
       s.n = n, s.clip = clip, s.maxG = mxG, s.temp = tempC(r.temp);
+      s.us = usSum / n, s.usMin = usMin;
       s.sdA = sqrtf(fmaxf(vA / 3, 0)), s.sdG = sqrtf(fmaxf(vG / 3, 0));
       portENTER_CRITICAL(&mux);
       last = s;
@@ -209,8 +216,9 @@ void begin() {
     if (p.getBytesLength("cfg") == sizeof(c) && p.getBytes("cfg", &c, sizeof(c)) == sizeof(c)) cfg = c;
     p.end();
   }
-  // 送信（コア 1、優先度 5）より低く、表示より高くする
-  xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 3, nullptr, 1);
+  // コア 0（無線の処理より低い優先度）で動かす。I2C は待つ間も CPU を使うので、位置の計算と同じコア 1 に置くと、
+  // 表示とコマンドの返事が 1 秒以上遅れる（2026-12-27 に実測）
+  xTaskCreatePinnedToCore(task, "imu", 4096, nullptr, 3, nullptr, 0);
 }
 
 static void save() {
@@ -233,7 +241,7 @@ bool speed(float &mm_s) {
 static bool calibrate() {
   uint32_t w0 = windows;
   restartWindow = true;
-  for (int i = 0; i < 130 && windows == w0; i++) delay(10);
+  for (int i = 0; i < 150 && windows == w0; i++) delay(10);
   portENTER_CRITICAL(&mux);
   Stat s = last;
   bool ok = found && windows != w0;
@@ -284,13 +292,13 @@ bool handleLine(const char *line) {
   Stat s = last;
   bool f = found;
   double y = yaw;
-  uint32_t e = errors, st = starts, us = readUs, w = windows;
+  uint32_t e = errors, st = starts, w = windows;
   portEXIT_CRITICAL(&mux);
   float m = s.gyro[0] * cfg.up[0] + s.gyro[1] * cfg.up[1] + s.gyro[2] * cfg.up[2];
   // mean・sd・max・clip は、直前の 1 秒の値。mean は 0 点（bias）を引く前
-  say("OK IMU found=%d who=%02x on=%d cal=%d r=%.1f win=%lu yaw=%.2f mean=%.3f bias=%.3f sd=%.3f max=%.1f acc=%.3f,%.3f,%.3f asd=%.4f t=%.1f clip=%d err=%lu start=%lu us=%lu",
+  say("OK IMU found=%d who=%02x on=%d cal=%d r=%.1f win=%lu yaw=%.2f mean=%.3f bias=%.3f sd=%.3f max=%.1f acc=%.3f,%.3f,%.3f asd=%.4f t=%.1f clip=%d err=%lu start=%lu n=%d us=%lu/%lu",
       f, who, cfg.on, cfg.cal, cfg.radius, (unsigned long)w, y, m, cfg.bias, s.sdG, s.maxG, s.acc[0], s.acc[1], s.acc[2],
-      s.sdA, s.temp, s.clip, (unsigned long)e, (unsigned long)st, (unsigned long)us);
+      s.sdA, s.temp, s.clip, (unsigned long)e, (unsigned long)st, s.n, (unsigned long)s.us, (unsigned long)s.usMin);
   return true;
 }
 
