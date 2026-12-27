@@ -1,0 +1,47 @@
+"""試験用レールの干渉とすき間の確認。台車を真ん中と両端、浮く高さの下限・上限、左右の壁に寄せた位置で調べる（約 1 分）"""
+import sys
+import cadquery as cq
+import test_rail_model as m
+from clearance import dist, parts_of, report
+
+sys.stdout.reconfigure(encoding="utf-8")
+bad = 0
+
+print("== 組み立て全体（台車は中央・高さ 3.5 mm）")
+fixed = cq.Assembly(name="fixed")
+m.add_fixed(fixed)
+F = parts_of(fixed)
+
+
+def cart(x, z, y=0.0, electronics=False):
+    a = cq.Assembly(name="cart")
+    m.add_cart(a, x, z, y, electronics)
+    return parts_of(a)
+
+
+bad += report({**F, **cart(m.LEN / 2, m.FLY, 0, True)})
+C = cart(m.LEN / 2, m.FLY)
+near = lambda a, b: min((dist({"a": u, "b": v}, "a", "b"), i, j) for i, u in C.items() if i.startswith(a) for j, v in F.items() if j.startswith(b))
+gaps = {"駆動磁石 → 巻線": near("magnet", "winding"), "浮上磁石 → 床の磁石": near("lev", "floor"), "ローラー → ガイドの縁": near("roller", "guide"),
+        "ローラー → レールの面": near("roller", "rail"), "シャーシ → ガイド": near("cart_chassis", "guide")}
+for k, v in gaps.items():
+    print(f"  {k}: {v[0]} mm")
+
+print("== 台車を動かしたとき（食い込みの体積）")
+END = 30.0
+for name, x, z, y in (("中央・高さ 2.0", m.LEN / 2, 2.0, 0), ("中央・高さ 5.0", m.LEN / 2, 5.0, 0), ("左の壁", m.LEN / 2, m.FLY, 0.3), ("右の壁", m.LEN / 2, m.FLY, -0.3),
+                      ("始まり側で止まる位置", 114 + END, m.FLY, 0), ("終わり側で止まる位置", m.LEN - 114 - END, m.FLY, 0),
+                      ("始まり側のストッパーに当たる位置", 114 + m.STOP_FACE, m.FLY, 0), ("終わり側のストッパーに当たる位置", m.LEN - 114 - m.STOP_FACE, m.FLY, 0)):
+    hit = []
+    for i, u in cart(x, z, y).items():
+        bu = u.BoundingBox()
+        for j, v in F.items():
+            bv = v.BoundingBox()
+            if all(getattr(bu, k + "min") < getattr(bv, k + "max") and getattr(bv, k + "min") < getattr(bu, k + "max") for k in "xyz"):
+                vol = u.intersect(v).Volume()
+                if vol > 0.05:
+                    hit.append((i, j, round(vol, 2)))
+    bad += len(hit)
+    print(f"  {name}: {hit[:4] or 'なし'}")
+print("\n合格" if not bad else f"\n食い込み {bad} か所")
+sys.exit(1 if bad else 0)

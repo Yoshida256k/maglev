@@ -98,7 +98,7 @@ async def run(g, c, b, relay):
         g.send(x)
         time.sleep(0.2)
     usb(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    usb(c, "SIM RAIL 600", "OK SIM"), usb(c, "SIM HALL 0", "OK SIM"), usb(c, "SIM 1", "OK SIM")
+    usb(c, "SIM RAIL 687 57 228 1.07 1.2", "OK SIM"), usb(c, "SIM HALL 0", "OK SIM"), usb(c, "SIM 1", "OK SIM")
 
     dev = await find()
     if not check("見つかる", dev is not None):
@@ -152,11 +152,11 @@ async def run(g, c, b, relay):
     async def go(secs=2):
         a.beating = True
         await asyncio.sleep(0.2)
-        await a.ask("INV PLACE 250", "OK INV state=")
+        await a.ask("INV PLACE 300", "OK INV state=")
         await asyncio.sleep(0.3)
         await a.ask("INV ENABLE", "INV")
         await a.state("IDLE")
-        await a.ask("INV GOTO 500 BACK 30", "INV")
+        await a.ask("INV GOTO 600 BACK 30", "INV")
         await asyncio.sleep(secs)
         d = await a.state("GOTO")
         if d["state"] != "GOTO":

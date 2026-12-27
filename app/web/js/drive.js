@@ -5,7 +5,7 @@ import { createCourse } from "./course.js";
 import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
-const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 250, mTarget: 400, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 20, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
+const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 20, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
 const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
 const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
@@ -139,8 +139,8 @@ export function createDrive(root, api) {
   });
   // 直線のレール：先頭が動いてよい範囲。センサーなしでは、引き寄せる先がずれる分せまい（course.h と同じ）
   const line = () => val("COURSE", 0) === 1;
-  const spare = () => val("END_MM", 30) + (S.mode === "open" ? val("TAU_MM", 37.5) : 0);
-  const lo = () => val("L_CART_MM", 187.5) + spare(), hi = () => val("L_RAIL_MM", 600) - spare();
+  const spare = () => val("END_MM", 30) + (S.mode === "open" ? val("TAU_MM", 57) : 0);
+  const lo = () => val("L_CART_MM", 228) + spare(), hi = () => val("L_RAIL_MM", 687) - spare();
   const val = (name, def) => (P[name] ? P[name].v : def);
   const st = () => dev.state || "";
   const vMaxKmh = () => Math.floor(val("V_MAX", 8.33) * 36 + 1e-6) / 10;
@@ -222,7 +222,7 @@ export function createDrive(root, api) {
   on(".d-dir button", (b) => { S.dir = b.dataset.v; save(); paint(); });
   on(".d-way button", (b) => { S.way = b.dataset.v; save(); paint(); });
   q(".d-target").addEventListener("change", (e) => {
-    const v = parseFloat(e.target.value), len = line() ? val("L_RAIL_MM", 600) : val("L_TRACK_MM", 3000);
+    const v = parseFloat(e.target.value), len = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000);
     if (isFinite(v)) S.target = Math.min(Math.max(v, 0), len - 1);
     e.target.value = S.target;
     save(); paint();
@@ -242,7 +242,7 @@ export function createDrive(root, api) {
   on(".d-mode button", (b) => { S.mode = b.dataset.v; save(); paramsChanged(); paint(); });
   q(".d-here").addEventListener("change", (e) => {
     const v = parseFloat(e.target.value);
-    if (isFinite(v)) S.place = Math.min(Math.max(v, val("L_CART_MM", 187.5)), val("L_RAIL_MM", 600));
+    if (isFinite(v)) S.place = Math.min(Math.max(v, val("L_CART_MM", 228)), val("L_RAIL_MM", 687));
     e.target.value = S.place;
     save();
   });
@@ -268,7 +268,7 @@ export function createDrive(root, api) {
     const x = e.target.checked;
     armed = false;
     api.send(`INV SIM ${x ? 1 : 0}`);
-    if (x) toCart(`SIM RAIL ${line() ? val("L_RAIL_MM", 600) : 0}`);
+    if (x) toCart(line() ? `SIM RAIL ${val("L_RAIL_MM", 687)} ${val("TAU_MM", 57)} ${val("L_CART_MM", 228)} ${val("R_COIL", 1.07)} ${val("L_COIL", 1.2)}` : "SIM RAIL 0");
     toCart(`SIM ${x ? 1 : 0}`);
     if (x && line()) api.send(`INV PLACE ${S.place}`);
   });
@@ -353,15 +353,15 @@ export function createDrive(root, api) {
   }
   function paramsChanged() {
     const sec = val("L_TRACK_MM", 3000) / Math.max(1, Math.round(val("N_SEC", 10)));
-    course.layout(line() ? { line: true, len: val("L_RAIL_MM", 600), sec, lo: lo(), hi: hi() } : { line: false, len: val("L_TRACK_MM", 3000), sec });
+    course.layout(line() ? { line: true, len: val("L_RAIL_MM", 687), sec, lo: lo(), hi: hi() } : { line: false, len: val("L_TRACK_MM", 3000), sec });
     root.classList.toggle("line", line());
     text(".d-maptag", line() ? "タップすると目標になる" : "円をタップすると目標になる・時計回りが「前」");
     q('[data-k="mM"]').max = val("M_ABS", 0.3);
-    q(".d-here").max = val("L_RAIL_MM", 600);
+    q(".d-here").max = val("L_RAIL_MM", 687);
     q('[data-k="m"]').max = val("M_ABS", 0.3);
     q('[data-k="dcM"]').max = Math.min(0.3, val("M_ABS", 0.3));
     q(".d-speed").max = vMaxKmh();
-    q(".d-target").max = line() ? val("L_RAIL_MM", 600) : val("L_TRACK_MM", 3000);
+    q(".d-target").max = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000);
   }
 
   // ---------------- 受信 ----------------
@@ -485,7 +485,7 @@ export function createDrive(root, api) {
 
   // コース図と数字。動いている間は、返事の合間も速度から位置を進めて描く
   function drawCourse() {
-    const now = performance.now(), track = line() ? val("L_RAIL_MM", 600) : val("L_TRACK_MM", 3000), v = +dev.v || 0, ok = !!st() && !cartProblem();
+    const now = performance.now(), track = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000), v = +dev.v || 0, ok = !!st() && !cartProblem();
     const dt = Math.min(now - devAt, PREDICT_MS);
     const mod = (x) => (line() ? x : ((x % track) + track) % track);
     const x = mod((+dev.x || 0) + (ok ? v * dt : 0));                              // m/s × ms = mm
@@ -495,7 +495,7 @@ export function createDrive(root, api) {
     text(".d-x", ok ? x.toFixed(0) : est ? `約 ${(+dev.xest).toFixed(0)}` : "–");
     const going = st() === "GOTO";
     course.draw({
-      x, len: val("L_CART_MM", 187.5), ok,
+      x, len: val("L_CART_MM", 228), ok,
       on: val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : dev.sd === "1" ? 0xffff : 0,
       target: going ? mod(+dev.xtgt) : open ? S.mTarget : S.target,
       est: est ? +dev.xest + ve * dt : null,

@@ -78,7 +78,7 @@ def main():
     st("INV DISABLE")
     state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    setp(COURSE=0, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
+    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
     st("INV SIM 0")
     st("INV DIR FWD")
     end = time.time() + 12

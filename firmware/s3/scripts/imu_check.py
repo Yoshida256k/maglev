@@ -117,6 +117,7 @@ def simulated(g, c):
         return
     for x in ("0", "KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", "RAIL 600", "1", "HALL 1"):
         sim(x)
+    setp(L_RAIL_MM=600, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3)   # 円のコースの寸法
     st("SIM 1"), hall("WAVE 20")
     # 直線で動かしながら、模擬のセンサーを校正してから、円に切り替える
     st("PLACE 260"), st("ENABLE"), state(g, "IDLE"), hall("CAL 1"), st("MOVE 340 2 0.1")

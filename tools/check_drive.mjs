@@ -137,7 +137,7 @@ async function fakeBoards() {
       c.placed = +!!(c.hall && c.simHall);
       out(`OK PLACE x=${a[1]} hall=${+!!used()} ok=${used() ? c.placed : +c.on}`);
     } else if (a[0] === "SIM") {
-      if (a[1] === "1") Object.assign(c, { on: true, x: c.rail ? 250 : 0, v: 0 });
+      if (a[1] === "1") Object.assign(c, { on: true, x: c.rail ? prm.L_CART_MM : 0, v: 0 });
       if (a[1] === "0") c.on = false;
       if (a[1] === "RAIL") c.rail = +a[2];
       if (a[1] === "HALL") Object.assign(c, { simHall: +a[2], hall: 0, cal: 0, busy: 0, placed: 0 });
@@ -316,24 +316,24 @@ check("位置がないと走らせない", await toast(/位置を測れていま
 
 // 3. 直線・センサーなし（模擬走行の台車で、本当に動いたかも見る）
 await click('.d-mode [data-v="open"]');
-await fill(".d-here", 260);
+await fill(".d-here", 320);
 await click(".d-test summary");
 await click(".d-simon");
-check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 260), `${await text(".d-radio")} ${await text(".d-x")}`);
-await move(590);
-check("動かせる範囲の外は断る", await toast(/目標は 255〜532 mm/), await text("#toast"));
-await move(420);
+check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 320), `${await text(".d-radio")} ${await text(".d-x")}`);
+await move(650);
+check("動かせる範囲の外は断る", await toast(/目標は 315〜600 mm/), await text("#toast"));
+await move(500);
 check("センサーなしで動かす（確認が 1 回出る）", await isState("センサーなしで移動中") && dialogs.length === 1);
 await shot("直線_センサーなし_1280x800");
 check("着いたら知らせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000));
-check("台車が目標にいる", Math.abs(await X() - 420) <= 8, `${await text(".d-x")} mm`);
-await move(300, 1);
+check("台車が目標にいる", Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
+await move(360, 1);
 await isState("センサーなしで移動中");
-check("往復して、元の位置に戻る", await toast(/目標まで動かしました/, 12000) && await isState(OFF, 4000) && Math.abs(await X() - 420) <= 8, `${await text(".d-x")} mm`);
-await move(300, 0, 0.3);
+check("往復して、元の位置に戻る", await toast(/目標まで動かしました/, 12000) && await isState(OFF, 4000) && Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
+await move(360, 0, 0.3);
 await isState("センサーなしで移動中"); await sleep(1300);
 await click(".d-open .d-stop");
-check("途中で止められる", await isState(OFF, 4000) && await X() > 301 && await X() < 419, `${await text(".d-x")} mm`);
+check("途中で止められる", await isState(OFF, 4000) && await X() > 361 && await X() < 499, `${await text(".d-x")} mm`);
 await idle();
 
 // 4. 直線・位置を見ながら（端の手前で自分で止まる）
@@ -344,13 +344,13 @@ await click('.d-dir [data-v="FWD"]');
 await click(".d-go");
 check("端の手前で、自分で止まって知らせる", await toast(/レールの端の手前/, 6000) && await isState(OFF, 4000));
 await idle();
-check("止まった位置が、先頭の入ってよい範囲の中", await X() <= 571 && await X() > 540, `${await text(".d-x")} mm`);
+check("止まった位置が、先頭の入ってよい範囲の中", await X() <= 658 && await X() > 625, `${await text(".d-x")} mm`);
 const rail = await page.locator(".d-course").boundingBox();
 await page.mouse.click(rail.x + rail.width * (30 + 740 * 0.6) / 800, rail.y + rail.height * 62 / 130);
-check("コース図をタップすると目標になる", Math.abs(+(await page.inputValue(".d-target")) - 360) <= 5, await page.inputValue(".d-target"));
+check("コース図をタップすると目標になる", Math.abs(+(await page.inputValue(".d-target")) - 412) <= 5, await page.inputValue(".d-target"));
 await fill(".d-back", 1);
 await click(".d-move");
-check("運んで、元の位置に戻る（往復）", await isState("位置決め中") && await toast(/着きました/, 12000) && await isState(OFF, 6000) && await X() > 540, `${await text(".d-x")} mm`);
+check("運んで、元の位置に戻る（往復）", await isState("位置決め中") && await toast(/着きました/, 12000) && await isState(OFF, 6000) && await X() > 625, `${await text(".d-x")} mm`);
 await fill(".d-back", 0);
 
 // 5. ホールセンサー（模擬）：校正 → 使う → 位置合わせ → 位置決め
@@ -362,25 +362,25 @@ await fill('[data-k="wave"]', 24);
 await click(".d-hcal1");
 check("校正を始める", await toast(/校正中です/));
 await click('.d-mode [data-v="open"]');
-await fill(".d-here", 260); await click(".d-set-here"); await sleep(300);
-await move(420);
+await fill(".d-here", 320); await click(".d-set-here"); await sleep(300);
+await move(500);
 await toast(/目標まで動かしました/, 8000); await isState(OFF, 4000);
 await click(".d-hcal0");
 check("動かした後に、校正を終える", await toast(/校正しました/), await text("#toast"));
 await click(".d-hon");
 check("使う", await toast(/ホールセンサーを使います/) && await until(async () => /使用中・校正済み/.test(await text(".d-hallinfo"))), await text(".d-hallinfo"));
-await fill(".d-here", 420); await click(".d-set-here");
+await fill(".d-here", 500); await click(".d-set-here");
 check("位置合わせをすると、位置が決まる", await toast(/位置を合わせました/) && await until(async () => (await text(".d-radio")) === "無線 OK"));
 await click('.d-mode [data-v="hall"]');
-await fill(".d-target", 300);
+await fill(".d-target", 350);
 await click(".d-move");
-check("ホールセンサーの位置で運ぶ", await toast(/着きました/, 9000) && await isState(OFF, 6000) && Math.abs(await X() - 300) <= 5, `${await text(".d-x")} mm`);
+check("ホールセンサーの位置で運ぶ", await toast(/着きました/, 9000) && await isState(OFF, 6000) && Math.abs(await X() - 350) <= 5, `${await text(".d-x")} mm`);
 await click(".d-simhall"); await sleep(200);
 await click(".d-simon"); await until(async () => !(await page.locator(".d-simon").isChecked()) && (await text(".d-radio")) === "位置なし");
 
 // 6. 円に切り替える
 await click(".d-set summary");
-await fill('.d-param[data-name="COURSE"] input', 0);
+for (const [k, v] of Object.entries({ L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
 await click(".d-set summary");
 await click(".d-simon");
@@ -525,16 +525,16 @@ if (!REAL && PART !== "usb") {   // 15. Bluetooth（通信用のボードを通�
   await page.setViewportSize({ width: 412, height: 915 });
   await shot("Bluetooth_Pixel縦_412x915");
   await page.setViewportSize({ width: 1280, height: 800 });
-  await fill(".d-here", 260); await click(".d-set-here");
+  await fill(".d-here", 320); await click(".d-set-here");
   await click('.d-mode [data-v="open"]');
-  await move(420, 3, 0.5);
+  await move(500, 3, 0.5);
   check("Bluetooth で動かせる", await isState("センサーなしで移動中"));
   await bt(() => { window.__bt.stall = true; });
   await sleep(900);
   boards.ground.write("INV STATUS\n");
   await bt(() => { window.__bt.stall = false; });
   check("電波がつかえて合図が途切れると、地上が止める", await toast(/合図が途切れた/, 2000) && await isState(OFF));
-  await move(420, 3, 0.5); await isState("センサーなしで移動中");
+  await move(500, 3, 0.5); await isState("センサーなしで移動中");
   await bt(() => window.__bt.drop());
   check("Bluetooth が切れると、元の画面に戻って知らせる", await toast(/Bluetooth が切れました/) && await page.locator(".inst").isVisible());
   dialogs.length = 0;
