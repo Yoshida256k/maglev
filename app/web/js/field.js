@@ -48,14 +48,16 @@ export function createSpin() {
   };
 }
 
-// 磁力線。直線のレールを横から見た図に、コイルを「2 本の線」とみなして描く（形は目安）
-//   3 相それぞれの分を先に計算しておき、描くたびに電流を掛けて足す。その等高線が磁力線になる
+// 磁界の図。直線のレールを横から見た図に、コイルを「2 本の線」とみなして描く（形は目安）
+//   3 相それぞれの分を先に計算しておき、描くたびに電流を掛けて足す。横の傾きが上下の磁界（カラー）、等高線が磁力線になる
 const STEP = 6, LINES = 16;            // 目の細かさと、上限の電流のときに 1 個のコイルを通る線の数の目安
 export function createField(canvas) {
   const g = canvas.getContext("2d");
+  const small = document.createElement("canvas"), sg = small.getContext("2d");   // カラーは目の細かさのまま塗り、ぼかしながら広げる
+  let img = null, ref = 1, poles = [];
   let nx = 0, ny = 0, base = [], sum = null, unit = 1, mids = new Set(), top = 0, W = 0, H = 0, last = null;
 
-  // c: { w, h（描く範囲）, xs（コイルの中心）, live（電流が流れるか）, y（コイルの高さ）, r（コイルの半径）, top（矢じりを付ける下の限り） }。長さは図の座標
+  // c: { w, h（描く範囲）, xs（コイルの中心）, live（電流が流れるか）, y（コイルの高さ）, r（コイルの半径）, face（レールの上面）, top（矢じりを付ける下の限り） }。長さは図の座標
   function layout(c) {
     W = c.w; H = c.h; top = c.top;
     nx = Math.ceil(W / STEP) + 1; ny = Math.ceil(H / STEP) + 1;
@@ -72,23 +74,50 @@ export function createField(canvas) {
     });
     unit = Math.log(2 / 0.2) * 2 / LINES;
     mids = new Set(c.xs.slice(1).map((x, k) => Math.floor((x + c.xs[k]) / 2 / STEP)));   // 矢じりを付ける所（コイルとコイルの間）
+    small.width = nx; small.height = ny;
+    img = sg.createImageData(nx, ny);
+    ref = 2 * c.r / (c.r ** 2 + (c.y - c.face) ** 2);     // コイル 1 個に上限の電流を流したときの、真上（レールの上面）の強さ
+    const css = getComputedStyle(canvas);
+    poles = ["--pole-n", "--pole-s"].map((v) => { const n = parseInt(css.getPropertyValue(v).trim().slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; });
     last = null;
   }
 
-  // i3：U・V・W の電流（上限を 1 として）
-  function draw(i3) {
+  // カラー：上向き（N）を赤、下向き（S）を青で、強いほど濃く塗る
+  function paintColor() {
+    const d = img.data, k = unit / (2 * STEP * ref);
+    for (let j = 0, p = 0; j < ny; j++) for (let i = 0; i < nx; i++, p++) {
+      const up = (sum[i < nx - 1 ? p + 1 : p] - sum[i ? p - 1 : p]) * k, [r, gr, b] = poles[up > 0 ? 0 : 1];
+      d[p * 4] = r; d[p * 4 + 1] = gr; d[p * 4 + 2] = b;
+      d[p * 4 + 3] = 235 * Math.min(1, Math.abs(up)) ** 0.6;   // 弱い所（台車の高さ）も見えるように、強さの 0.6 乗
+    }
+    sg.putImageData(img, 0, 0);
+    g.imageSmoothingEnabled = true; g.imageSmoothingQuality = "high";
+    g.drawImage(small, -STEP / 2, -STEP / 2, nx * STEP, ny * STEP);
+    g.globalCompositeOperation = "destination-in";
+    for (const [x, y, a, b] of [[W, 0, 30 / W, 30 / W], [0, H, 60 / H, 14 / H]]) {   // 端をぼかす（左右、上下）
+      const fade = g.createLinearGradient(0, 0, x, y);
+      [[0, 0], [a, 1], [1 - b, 1], [1, 0]].forEach(([t, v]) => fade.addColorStop(t, `rgba(0,0,0,${v})`));
+      g.fillStyle = fade; g.fillRect(0, 0, W, H);
+    }
+    g.globalCompositeOperation = "source-over";
+  }
+
+  // i3：U・V・W の電流（上限を 1 として）、lines：磁力線で描く（ふだんはカラー）
+  function draw(i3, lines) {
     const px = canvas.clientWidth * devicePixelRatio, s = px / W;
     if (!px || !sum) return;
-    const key = [px, ...i3.map((v) => v.toFixed(3))].join();
+    const key = [px, lines, ...i3.map((v) => v.toFixed(3))].join();
     if (key === last) return;
     last = key;
     if (canvas.width !== Math.round(px)) { canvas.width = Math.round(px); canvas.height = Math.round(H * s); }
     g.setTransform(1, 0, 0, 1, 0, 0);
+    g.globalAlpha = 1;
     g.clearRect(0, 0, canvas.width, canvas.height);
     if (Math.max(...i3.map(Math.abs)) < 0.02) return;
     g.setTransform(s, 0, 0, s, 0, 0);
     const [a, b, c] = base, [u, v, w] = i3;
     for (let p = 0; p < sum.length; p++) sum[p] = (u * a[p] + v * b[p] + w * c[p]) / unit - 0.5;   // 整数の所に線を引く
+    if (!lines) return paintColor();
     const paths = [new Path2D(), new Path2D(), new Path2D()], heads = new Path2D();
     const X = new Float32Array(4), Y = new Float32Array(4);
     for (let j = 0; j < ny - 1; j++) for (let i = 0; i < nx - 1; i++) {
