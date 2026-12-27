@@ -16,6 +16,7 @@ uint16_t on();            // ON を指示している区間
 uint16_t closed();        // そのうち、接点が閉じるまでの時間（T_RELAY_ON_MAX）がたったもの
 uint16_t wanted(float x, float v);  // 台車の位置 [mm]・速度 [m/s] から、ON にすべき区間
 bool late(float x);      // 台車の下に、まだ接点が閉じていない区間がある（先読みが足りない）
+int maxOn();             // 同時に電流が流れうる区間の数。リレーがなければ（RELAY = 0）、コースの全区間
 float vMax();            // 同時に ON にする数が N_ON_MAX を超えない速度 [m/s]
 
 }  // namespace sections

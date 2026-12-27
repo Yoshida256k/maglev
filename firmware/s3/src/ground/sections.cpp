@@ -47,7 +47,7 @@ static uint16_t cover(float from, float to) {
   int a = (int)floorf(from / len), b = (int)floorf(to / len);
   uint16_t m = 0;
   if (course::straight()) {  // 端でつながっていないので、レールの外は数えない
-    int last = (int)fminf((float)MAX_SEC, ceilf(prm::L_RAIL_MM / len)) - 1;
+    int last = (int)fminf((float)MAX_SEC, (float)course::sectionCount()) - 1;
     for (int i = a < 0 ? 0 : a; i <= b && i <= last; i++) m |= 1u << i;
     return m;
   }
@@ -62,6 +62,13 @@ uint16_t wanted(float x, float v) {
 }
 
 bool late(float x) { return cover(x - prm::L_CART_MM, x) & ~closed(); }
+
+int maxOn() {
+  int all = course::sectionCount(), n = (int)ceilf(prm::N_ON_MAX);
+  if (!prm::RELAY) return all;
+  int now = __builtin_popcount(mask);  // INV RELAY で、N_ON_MAX より多く選んでいることがある
+  return now > n ? now : n < all ? n : all;
+}
 
 float vMax() {
   // 長さ s の範囲がかかる区間は、最も多いとき floorf(s / 区間の長さ) + 2 個
