@@ -11,7 +11,7 @@ const wrap = (d) => d - 360 * Math.round(d / 360);
 export const coilCount = (len, tau) => Math.max(1, Math.round(len / (tau * 4 / 3)));
 
 // i 番目のコイルの電流（最大を 1 として）。並びは U V W U V W …
-// 「前」で磁界が前へ進む配線（休み明けの手順書 7-2 で合格した後）。磁極の間隔から、隣のコイルは電気角で 240° 遅れる（= 120° 進む）
+// 「前」で磁界が前へ進む配線（V と W の線を入れ替える。docs/decisions/010）。磁極の間隔から、隣のコイルは電気角で 240° 遅れる（= 120° 進む）
 export const coilWave = (i, deg) => Math.sin((deg + 120 * (i % 3)) * RAD);
 
 // 電流のピーク [A] と、電圧からの遅れ [°]。地上のプログラムの motion::zLimit を逆に解いたもの
