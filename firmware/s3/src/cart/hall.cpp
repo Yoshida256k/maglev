@@ -56,8 +56,8 @@ static uint32_t rowEvery, rowCount;
 static float cosK[N], sinK[N];            // 1 波の中での、センサーの場所
 static uint32_t lastUs = 0, stepUs = 0;
 
-static Cal &cal() { return cals[sim::hallOn()]; }
-static float wrap(float t) { return t - roundf(t); }
+static Cal &IRAM_ATTR cal() { return cals[sim::hallOn()]; }
+static float IRAM_ATTR wrap(float t) { return t - roundf(t); }
 
 void begin() {
   for (int k = 0; k < N; k++) {
@@ -80,11 +80,11 @@ static void save() {
   p.end();
 }
 
-bool on() { return cal().on; }
+bool IRAM_ATTR on() { return cal().on; }
 bool ready() { return cal().on && placed && seen; }
 
 // 6 個の値 → 1 波を 1 周とする cos・sin。中心のずれと、2・3・4 倍の細かいゆがみは、6 個を足すと打ち消し合う
-static void combine(const Cal &c, const float *v, float &x, float &y) {
+static void IRAM_ATTR combine(const Cal &c, const float *v, float &x, float &y) {
   x = y = 0;
   for (int k = 0; k < N; k++) {
     float n = (v[k] - c.c[k]) / c.h[k] * (2.0f / N);
@@ -93,7 +93,7 @@ static void combine(const Cal &c, const float *v, float &x, float &y) {
   }
 }
 
-static void calStep() {
+static void IRAM_ATTR calStep() {
   for (int k = 0; k < N; k++) mn[k] = fminf(mn[k], volt[k]), mx[k] = fmaxf(mx[k], volt[k]);
   if (rowCount++ % rowEvery) return;
   if (nRow == ROWS) {  // いっぱいになったら 1 つおきに間引く
@@ -132,7 +132,7 @@ static bool calEnd(Cal &c) {
   return true;
 }
 
-void step() {
+void IRAM_ATTR step() {
   uint32_t now = micros();
   float dt = (now - lastUs) * 1e-6f;
   lastUs = now;
@@ -195,7 +195,7 @@ void step() {
   stepUs = micros() - now;
 }
 
-float simError() {
+float IRAM_ATTR simError() {
   float w = cal().wave;
   portENTER_CRITICAL(&mux);
   float e = placed && seen ? (float)(zero + turns * w - sim::trueMm()) : NAN;
@@ -203,7 +203,7 @@ float simError() {
   return e;
 }
 
-void fill(proto::Telemetry &t) {
+void IRAM_ATTR fill(proto::Telemetry &t) {
   float w = cal().wave;
   portENTER_CRITICAL(&mux);
   t.lap = 0;

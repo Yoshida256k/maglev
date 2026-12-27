@@ -228,7 +228,7 @@ static void save() {
   p.end();
 }
 
-bool speed(float &mm_s) {
+bool IRAM_ATTR speed(float &mm_s) {
   if (sim::imuOn()) return sim::imuSpeed(mm_s);
   if (sim::on()) return false;  // 模擬走行に、机の上の本物の値を混ぜない
   portENTER_CRITICAL(&mux);

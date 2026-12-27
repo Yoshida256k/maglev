@@ -67,7 +67,7 @@ static void onPong(const proto::Ping &p, uint32_t now) {
 }
 
 // 1 周でひとつながりの長さ [mm]（周回数も入れた位置）
-static double totalMm(const proto::Telemetry &t) { return t.lap * prm::L_TRACK_MM + t.pos_um * 1e-3; }
+static double IRAM_ATTR totalMm(const proto::Telemetry &t) { return t.lap * prm::L_TRACK_MM + t.pos_um * 1e-3; }
 
 static void addTo(Stats &s, uint32_t gap, bool haveGap, uint32_t lost, int32_t lat, bool haveLat) {
   s.recv++;
@@ -169,7 +169,7 @@ static bool addPeer(const uint8_t *mac) {
 static proto::Sender tx;
 static bool waiting = false;            // PING・コマンドが、送信の空きを待っている。その間、模擬の出力（1 ms ごと）は譲る
 static QueueHandle_t outTexts;          // 台車へのコマンドの送信待ち
-static bool cartAlive() { return peerAdded && millis() - lastPongMs < 1000; }
+static bool IRAM_ATTR cartAlive() { return peerAdded && millis() - lastPongMs < 1000; }
 static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
 
 static bool startEspNow() {
@@ -282,7 +282,7 @@ void printSecond() {
   Serial.printf(" sync_rtt=%lu tx_err=%lu\n", (unsigned long)bestRtt, (unsigned long)tx.errors);
 }
 
-Cart cart() {
+Cart IRAM_ATTR cart() {
   portENTER_CRITICAL(&mux);
   proto::Telemetry t = lastTele;
   uint32_t tg = teleGroundUs, rx = lastRxUs, j = jumps, now = micros();
@@ -311,7 +311,7 @@ bool sendText(const char *s) {
   return xQueueSend(outTexts, &t, 0);
 }
 
-bool sendSim(uint32_t theta, float fHz, float m, bool on, uint16_t sections, float vdc) {
+bool IRAM_ATTR sendSim(uint32_t theta, float fHz, float m, bool on, uint16_t sections, float vdc) {
   if (!cartAlive() || !synced || waiting) return false;
   proto::SimDrive d{{proto::VERSION, proto::SIM_DRIVE}, micros() - (uint32_t)clockOfs, theta, (int32_t)lroundf(fHz * 1000),
                     (int16_t)lroundf(m * 32767), on, sections, (uint16_t)lroundf(vdc * 100)};

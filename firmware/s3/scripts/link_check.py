@@ -38,10 +38,10 @@ def main():
         time.sleep(0.15)
 
     def ready():
-        """合図を送りながら、台車を 250 mm に置いて IDLE にする"""
+        """合図を送りながら、台車を 330 mm に置いて IDLE にする"""
         beat(True)
         st("RESET"), st("DISABLE"), state(g, "OFF", 6)
-        st("PLACE 250"), time.sleep(0.3)
+        st("PLACE 330"), time.sleep(0.3)
         st("ENABLE")
         return state(g, "IDLE")
 
@@ -49,7 +49,7 @@ def main():
     g.send("INV BEAT 0")
     st("RESET"), st("DISABLE"), state(g, "OFF", 6)
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    ask(c, "SIM RAIL 600", "OK SIM"), ask(c, "SIM HALL 0", "OK SIM"), ask(c, "SIM 1", "OK SIM")
+    ask(c, "SIM RAIL 687 57 228 1.07 1.2", "OK SIM"), ask(c, "SIM KE 0.4", "OK SIM"), ask(c, "SIM HALL 0", "OK SIM"), ask(c, "SIM 1", "OK SIM")
     st("SIM 1")
     check("最初は見張っていない", st()["link"] == "0")
 
@@ -80,7 +80,13 @@ def main():
         ok = before["state"] == want and t and LIMIT - 0.05 < took < LIMIT + 0.25 and (d["state"], d["sd"], d["fault"]) == ("OFF", "0", "LINK")
         check(f"{name}：途切れたら止まって SD = Low", ok, f"{before['state']} → {took:.2f} 秒で検出 → {d['state']} sd={d['sd']} {d['fault']}")
         if want == "SYNC":
-            check("合図が途切れたままでは、出力を入れられない", "no beat" in ask(g, "INV ENABLE", "INV"))
+            n = len(g.lines)
+            r = ask(g, "INV ENABLE", "no beat")  # 止まったことの知らせ（OK INV state=OFF）が先に届くことがあるので、断る返事を待つ
+            sd = []
+            for _ in range(8):
+                sd.append(st()["sd"])
+                time.sleep(0.05)
+            check("合図が途切れたままでは、出力を入れられない", "ERR" in r and set(sd) == {"0"}, "" if r else " / ".join(x[:50] for x in g.lines[n:][:4]))
             beat(True)
             time.sleep(0.5)
             d = st()

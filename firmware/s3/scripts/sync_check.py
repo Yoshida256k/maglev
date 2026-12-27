@@ -215,9 +215,25 @@ def main():
     fault("非常停止ボタン", "ESTOP", lambda: g.send("INV TEST ESTOP"))
     run()
     fault("過電流の信号", "OC", lambda: g.send("INV TEST OC"))
+    run()
+    fault("外の回路が SD を Low に引く", "SDLOW", lambda: g.send("INV TEST SDLOW"))
+    setp_off(V_MAX=1.5)   # 5.4 km/h。1.2 倍の 1.8 m/s を超えたら止まる
+    run()
+    sim("PUSH 0.25")      # 1.39 → 1.64 m/s
+    time.sleep(0.1)
+    d = st()
+    check("押されて少し速くなっても（V_MAX の 1.2 倍以内）、止まらない", d["state"] == "SYNC", d["fault"])
+    time.sleep(0.5)
+    fault("押されて速すぎる", "OVERSPEED", lambda: sim("PUSH 0.6"))
+    st("INV RESET")
+    st("INV DIR REV")
+    run()
+    fault("逆向きに走っていて速すぎる", "OVERSPEED", lambda: sim("PUSH -0.6"))
+    st("INV RESET")
+    st("INV DIR FWD")
 
     # --- 区間リレー ---
-    setp_off(RELAY=0, KE=0.9, I_INV_MAX=10)
+    setp_off(RELAY=0, KE=0.9, I_INV_MAX=10, V_MAX=8.33)
     sim("POS 100")
     time.sleep(0.05)
     ready()

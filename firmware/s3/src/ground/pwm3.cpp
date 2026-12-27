@@ -205,7 +205,7 @@ bool begin() {
 }
 #undef TRY
 
-bool enableLow() {
+bool IRAM_ATTR enableLow() {
   bool ok = false;
   portENTER_CRITICAL(&mux);  // 確認と SD = High の間に非常停止の割り込みが入らないように
   if (gen[2] && tripped == TRIP_NONE && !estopPressed() && !ocActive()) {
@@ -219,7 +219,7 @@ bool enableLow() {
   return ok;
 }
 
-bool startSine() {
+bool IRAM_ATTR startSine() {
   bool ok = false;
   portENTER_CRITICAL(&mux);
   if (active && tripped == TRIP_NONE) {
@@ -237,7 +237,7 @@ bool startSine() {
   return ok;
 }
 
-void setWave(int32_t s, int32_t mQ15) {
+void IRAM_ATTR setWave(int32_t s, int32_t mQ15) {
   portENTER_CRITICAL(&mux);
   if (sine) {
     step = (uint32_t)s;
@@ -246,13 +246,13 @@ void setWave(int32_t s, int32_t mQ15) {
   portEXIT_CRITICAL(&mux);
 }
 
-void setTheta(uint32_t th) {
+void IRAM_ATTR setTheta(uint32_t th) {
   portENTER_CRITICAL(&mux);
   if (sine) angle = th;
   portEXIT_CRITICAL(&mux);
 }
 
-void setVector(uint32_t th, int32_t s, int32_t mQ15) {
+void IRAM_ATTR setVector(uint32_t th, int32_t s, int32_t mQ15) {
   portENTER_CRITICAL(&mux);
   if (sine) {
     angle = th;
@@ -262,13 +262,14 @@ void setVector(uint32_t th, int32_t s, int32_t mQ15) {
   portEXIT_CRITICAL(&mux);
 }
 
-uint32_t theta() { return angle; }
-void kick(Beat who) { sinceKick[who] = 0; }
-Trip trip() { return tripped; }
+uint32_t IRAM_ATTR theta() { return angle; }
+void IRAM_ATTR kick(Beat who) { sinceKick[who] = 0; }
+Trip IRAM_ATTR trip() { return tripped; }
 void clearTrip() { tripped = TRIP_NONE; }
 uint32_t tripCycle() { return tripAt; }
-bool sdHigh() { return sdLevel(); }
-bool sdHeldLow() {
+bool IRAM_ATTR sdHigh() { return sdLevel(); }
+void dropSd() { sdLow(); }
+bool IRAM_ATTR sdHeldLow() {
   portENTER_CRITICAL(&mux);  // 2 つを読む間に、止める割り込みが入らないように
   bool low = active && !sdLevel();
   portEXIT_CRITICAL(&mux);

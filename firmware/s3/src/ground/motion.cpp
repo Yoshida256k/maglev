@@ -1,4 +1,5 @@
 #include "motion.h"
+#include <esp_attr.h>
 #include <math.h>
 #include "course.h"
 #include "params.h"
@@ -18,7 +19,7 @@ static float tWrong = 0;  // 逆走と見なせる状態が続いている時間
 static const float WRONG_S = 0.02f;  // これだけ続いたら止める。速さの読みの短い揺れでは止めない
 static bool arrived = false;
 
-static float clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
+static float IRAM_ATTR clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 void start(float v) {
   vref = v;
@@ -41,23 +42,23 @@ void stop() {
   if (md != STOPPING) tStop = 0;
   md = STOPPING;
 }
-Mode mode() { return md; }
-float vRef() { return vref; }
-double target() { return xTgt; }
-float freq(float v) { return v * 1000 / (2 * prm::TAU_MM); }
+Mode IRAM_ATTR mode() { return md; }
+float IRAM_ATTR vRef() { return vref; }
+double IRAM_ATTR target() { return xTgt; }
+float IRAM_ATTR freq(float v) { return v * 1000 / (2 * prm::TAU_MM); }
 
-float electricalDeg(double x, float v) {
+float IRAM_ATTR electricalDeg(double x, float v) {
   return (float)x / (2 * prm::TAU_MM) * 360 + prm::THETA_OFFSET + prm::THETA_LEAD * v / prm::V_MAX;
 }
 
-float zLimit(float f) {
+float IRAM_ATTR zLimit(float f) {
   float x = 2 * (float)M_PI * f * prm::L_COIL * 1e-3f;
   float i = fminf(prm::I_COIL_MAX, prm::I_INV_MAX / sections::maxOn());  // 区間は並列なので、数の分がインバーターの電流になる
   float r = i * prm::R_COIL + prm::V_DROP;  // 素子で減る電圧は電流と同じ向きなので、抵抗の分とだけ足す
   return sqrtf(r * r + i * x * i * x) / (prm::VDC / 2);
 }
 
-void limits(float v, float &lo, float &hi) {
+void IRAM_ATTR limits(float v, float &lo, float &hi) {
   float z = zLimit(freq(v)), e = prm::KE * v / (prm::VDC / 2);
   lo = e - z;
   hi = e + z;
@@ -68,7 +69,7 @@ void limits(float v, float &lo, float &hi) {
   hi = clamp(hi, -prm::M_ABS, prm::M_ABS);
 }
 
-Result step(float dt, double x, float v, float &m) {
+Result IRAM_ATTR step(float dt, double x, float v, float &m) {
   float e = (float)(xTgt - x), goal = 0;
   if (md == SPEED) {
     goal = vCmd;

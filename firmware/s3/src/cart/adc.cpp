@@ -67,7 +67,7 @@ bool begin() {
   return false;
 }
 
-void run(bool want) {
+void IRAM_ATTR run(bool want) {
   want = want && h && !held;
   if (want == running) return;
   if (want) {
@@ -86,7 +86,7 @@ void hold(bool on) {
   if (on) delay(10);  // 1 ms ごとの処理が止めるのを待つ
 }
 
-bool read(float *mv, uint32_t &us) {
+bool IRAM_ATTR read(float *mv, uint32_t &us) {
   uint32_t s[N], n[N];
   portENTER_CRITICAL(&mux);
   bool ok = have;
