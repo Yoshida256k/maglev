@@ -68,6 +68,19 @@ export function cartErrorText(msg) {
   return `台車からのエラー: ${msg}`;
 }
 
+// 脱調の見込み（slip.js の forecast）を、[印と見出し, 説明] にする。noDrop：V_DROP がまだ 0
+export function forecastText(r, noDrop) {
+  const { acc, ramp, m, f } = r.fix || {};
+  const how = [m && `強さ（振幅 m）を ${m} 以上`, acc && `加速（ACC_OPEN）を ${acc} m/s² 以下`, ramp && `変化の速さを ${ramp} Hz/s 以下`, f && `周波数を ${f} Hz 以下`].filter(Boolean).join("、");
+  const fix = r.fix === undefined ? "直し方を計算中…" : how ? `${how}にすると余裕あり` : noDrop ? "電圧の減りを測って V_DROP に入れると、電流が増えて余裕が出る（手順書の手順 6）" : "加速と強さを変えるだけでは、余裕ありにならない";
+  return {
+    ok: ["● 余裕あり", `台車の遅れは最大 ${r.lag.toFixed(0)} mm（${r.limit.toFixed(0)} mm で脱調。計算値）`],
+    edge: ["▲ ぎりぎり", `計算どおりなら動くが、推力が弱いか、摩擦が大きいと脱調する。${fix}（計算値）`],
+    slip: ["■ 脱調しそう", `台車が磁界に置いていかれる見込み。${fix}（計算値）`],
+    stuck: ["■ 動かない", `力が足りず、台車が動き出さない見込み。${fix}（計算値）`],
+  }[r.level];
+}
+
 export const BOARDS = {
   cart: "台車のボード", bridge: "通信用のボード", watch: "見張り役のボード",
 };
@@ -76,7 +89,7 @@ export const BOARDS = {
 export const PARAM_GROUPS = [
   ["最初に実測して決めるもの", {
     VDC: "母線電圧。実際より小さくしない（電流の制限が甘くなる）",
-    R_COIL: "コイルの抵抗（1 区間・1 相、2 個直列）", L_COIL: "コイルのインダクタンス（同上）",
+    R_COIL: "コイルの抵抗（1 区間・1 相。最初の試験用レールは 3 個直列）", L_COIL: "コイルのインダクタンス（同上）",
     V_DROP: "IGBT とダイオードで減る電圧。測った値の 8 割にする。実際より大きくしない（電流が上限を超える）",
     KE: "逆起電力（1 相のピーク）。0 の間は、速さが途中で頭打ちになる。実際より大きくしない",
     THETA_OFFSET: "電気角のずれ。「試験」の校正で決まる",

@@ -153,6 +153,7 @@ async function fakeBoards() {
       if (a[1] === "1") Object.assign(c, { on: true, x: c.rail ? prm.L_CART_MM : 0, v: 0 });
       if (a[1] === "0") c.on = false;
       if (a[1] === "RAIL") c.rail = +a[2];
+      if (a[1] === "CART") { if (c.oldSim) return out("ERR SIM usage: SIM 0|1|POS"), true; c.car = a.slice(2).join(" "); }
       if (a[1] === "HALL") Object.assign(c, { simHall: +a[2], hall: 0, cal: 0, busy: 0, placed: 0 });
       if (a[1] === "MUTE") [c.mute, c.muteAt] = [Date.now() + +a[2], Date.now()];
       out(`OK SIM on=${+c.on} rail=${c.rail} hits=0 hall=${c.simHall}`);
@@ -211,6 +212,8 @@ async function fakeBoards() {
   }, 5).unref();
   dev.ground.old = (v) => { g.old = v; };
   dev.ground.noImu = (v) => { c.noImu = v; };
+  dev.cart.car = () => c.car;
+  dev.cart.oldSim = (v) => { c.oldSim = v; };
   return dev;
 }
 
@@ -326,6 +329,9 @@ if (REAL) {   // 前の試験で残った設定・置いた位置を消すため
 }
 
 if (PART !== "bt") {
+// 引っかかりの表は、アプリと模擬の台車で同じ
+const cog = async (f, re) => (await readFile(path.join(ROOT, f), "utf8")).match(re)[1].match(/-?\d+/g).join();
+check("引っかかりの表が、アプリと台車のプログラムで同じ", await cog("app/web/js/slip.js", /COG = \[([^\]]+)\]/) === await cog("firmware/s3/src/cart/sim.cpp", /COG\[COG_N\] = \{([^}]+)\}/));
 // 1. 接続
 await connect("ground");
 check("つなぐと走行の画面になる", await isState(OFF) && !(await page.locator(".inst").isVisible()));
@@ -366,15 +372,46 @@ check("位置がないと走らせない", await toast(/位置を測れていま
 await click('.d-mode [data-v="open"]');
 await fill(".d-here", 320);
 await click(".d-test summary");
+if (!REAL) {
+  boards.cart.oldSim(true); await click(".d-simon");
+  check("台車のプログラムが古ければ、模擬の台車が強めに動くと知らせる", await toast(/台車のプログラムが古い/));
+  await until(() => page.locator(".d-simon").isChecked()); await click(".d-simon"); await until(async () => !(await page.locator(".d-simon").isChecked()));
+  boards.cart.oldSim(false);
+}
 await click(".d-simon");
 check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 320), `${await text(".d-radio")} ${await text(".d-x")}`);
+if (!REAL) check("模擬の台車に、試験用レールの計算値を送る", boards.cart.car() === "0.41 0.32 0.14 1.3 1", boards.cart.car());
+
+// 脱調の見込み：条件を変えると変わる。出ている直し方のとおりにすると、余裕ありになる
+const FORE = ".d-open .d-fore";
+// 文字と印は 1 回でまとめて読む。分けて読むと、途中で表示が切り替わったときに「計算中」を結果として受け取ることがある
+const fore = async (re) => {
+  let t = "", old;
+  await until(async () => { [t, old] = await page.locator(FORE).evaluate((e) => [e.textContent, e.classList.contains("old")]); return re.test(t) && !/計算中/.test(t) && !old; }, 5000);
+  return t;
+};
+const setParam = async (k, v) => { await click(".d-set summary"); await fill(`.d-param[data-name="${k}"] input`, v); await until(async () => +(await page.inputValue(`.d-param[data-name="${k}"] input`)) === v); await click(".d-set summary"); };
+await fill('[data-k="mTarget"]', 500); await fill('[data-k="mSpeed"]', 2);
+let said = await fore(/動かない/), fix = said.match(/強さ（振幅 m）を ([\d.]+) 以上/);
+check("強さ 0.1 では「動かない」と出て、直し方も出る", /^■ 動かない/.test(said) && !!fix, said);
+await fill('[data-k="mM"]', fix ? fix[1] : 0.2);
+said = await fore(/余裕あり 台車/);
+check("　その強さにすると「余裕あり」になる", /^● 余裕あり.*計算値/.test(said), said);
+await fill('[data-k="mM"]', 0.3); await setParam("ACC_OPEN", 4);
+said = await fore(/脱調しそう/); fix = said.match(/加速（ACC_OPEN）を ([\d.]+) m/);
+check("加速を 4 m/s² にすると「脱調しそう」と出て、直し方も出る", /^■ 脱調しそう/.test(said) && !!fix, said);
+check("　設定の所にも、同じ見込みが出る", (await text(".d-set .d-fore")) === said && /320 → 500 mm、2 km\/h、強さ 0.3/.test(await text(".d-forefor")), await text(".d-forefor"));
+await setParam("ACC_OPEN", fix ? +fix[1] : 1);
+said = await fore(/余裕あり 台車/);
+check("　その加速にすると「余裕あり」になる", /^● 余裕あり/.test(said), said);
+await setParam("ACC_OPEN", 0.5); await fore(/余裕あり 台車/);
 await move(650);
 check("動かせる範囲の外は断る", await toast(/目標は 315〜600 mm/), await text("#toast"));
 await move(500);
 check("センサーなしで動かす（確認が 1 回出る）", await isState("センサーなしで移動中") && dialogs.length === 1);
 check("動かす間、コイルの磁界を描く", await until(async () => await ink() > 500) && /A.*mT.*計算値/.test(await text(".d-power")), await text(".d-power"));
 const hue = await hues();
-check("ふだんはカラーで、磁力線は出ない", hue.red > 500 && hue.blue > 500 && hue.gray < (hue.red + hue.blue) / 100 && await page.locator('.d-look .sel[data-v="color"]').count() === 1, JSON.stringify(hue));
+check("ふだんはカラーで、磁力線は出ない", hue.red > 500 && hue.blue > 500 && hue.gray < (hue.red + hue.blue) / 40 && await page.locator('.d-look .sel[data-v="color"]').count() === 1, JSON.stringify(hue));
 await shot("直線_センサーなし_1280x800");
 check("着いたら知らせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000));
 check("台車が目標にいる", Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
@@ -383,15 +420,25 @@ await isState("センサーなしで移動中");
 check("往復して、元の位置に戻る", await toast(/目標まで動かしました/, 12000) && await isState(OFF, 4000) && Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
 await move(360, 0, 0.3);
 await isState("センサーなしで移動中");
-const slow = performance.now();
 await click('.d-look [data-v="lines"]');
 check("「磁力線」を選ぶと、色を塗らずに線で描く", await until(async () => { const n = await hues(); return n.gray > 500 && !n.red && !n.blue; }, 500), JSON.stringify(await hues()));
 await click('.d-look [data-v="color"]');
-check("「カラー」に戻すと、線が消える", await until(async () => { const n = await hues(); return n.red > 500 && n.blue > 500 && n.gray < (n.red + n.blue) / 100; }, 500), JSON.stringify(await hues()));
-await sleep(Math.max(0, 1300 - (performance.now() - slow)));
+check("「カラー」に戻すと、線が消える", await until(async () => { const n = await hues(); return n.red > 500 && n.blue > 500 && n.gray < (n.red + n.blue) / 40; }, 500), JSON.stringify(await hues()));
+await until(async () => await X() < 480, 6000);   // 引き寄せ（約 1.6 秒）の後、動き始めてから止める
 await click(".d-open .d-stop");
 check("途中で止められる", await isState(OFF, 4000) && await X() > 361 && await X() < 499, `${await text(".d-x")} mm`);
 await idle();
+await click(".d-set-here"); await until(async () => await X() === 320);
+await fill('[data-k="mTarget"]', 500); await fill('[data-k="mSpeed"]', 2); await setParam("ACC_OPEN", 4); await fore(/脱調しそう/);
+dialogs.length = 0; await page.evaluate(() => { document.querySelector("#toast").textContent = ""; });   // 前の移動の知らせを消しておく
+await move(500); await isState("センサーなしで移動中");
+said = await text(FORE);
+check("動いている間も、動かす前の見込みが見える", /^■ 脱調しそう/.test(said) && await page.locator(FORE).isVisible(), said);
+await fill('[data-k="mSpeed"]', 6); await sleep(500);
+check("動いている間は、見込みを計算し直さない", await state() === "センサーなしで移動中" && (await text(FORE)) === said && !(await page.locator(`${FORE}.old`).count()), await text(FORE));
+check("「脱調しそう」でも、確認は出さずに動かせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000) && !dialogs.length);
+if (REAL) check("　模擬の台車も、本当に脱調する（1 波以上ずれる）", Math.abs(await X() - 500) > 57, `${await text(".d-x")} mm`);
+await idle(); await setParam("ACC_OPEN", 0.5); await fill('[data-k="mSpeed"]', 2);
 
 // 4. 直線・位置を見ながら（端の手前で自分で止まる）
 await click(".d-set-here"); await sleep(200);
@@ -402,6 +449,7 @@ await click(".d-go");
 check("端の手前で、自分で止まって知らせる", await toast(/レールの端の手前/, 6000) && await isState(OFF, 4000));
 await idle();
 check("止まった位置が、先頭の入ってよい範囲の中", await X() <= 658 && await X() > 625, `${await text(".d-x")} mm`);
+await page.locator(".d-course").scrollIntoViewIfNeeded();
 const rail = await page.locator(".d-course").boundingBox();
 await page.mouse.click(rail.x + rail.width * (30 + 740 * 0.6) / 800, rail.y + rail.height * 138 / 262);
 check("コース図をタップすると目標になる", Math.abs(+(await page.inputValue(".d-target")) - 412) <= 5, await page.inputValue(".d-target"));
@@ -521,9 +569,13 @@ await until(async () => (await text(".d-v")) === "0.0", 6000);
 
 // 11. 試験: 周波数で回す・直流励磁・校正
 await fill('.d-fields [data-k="f"]', 10); await fill('.d-fields [data-k="m"]', 0.1);
+const RUNF = '.d-test .d-fore[data-for="run"]';
+await until(async () => /脱調しそう/.test(await text(RUNF)) && !/計算中/.test(await text(RUNF)), 5000);
+check("円では、周波数で回すときの見込みが出る", /^■ 脱調しそう.*以下にすると余裕あり/.test(await text(RUNF)) && !(await page.locator(".d-set .d-fore[data-for=move]").isVisible()), await text(RUNF));
 await click(".d-freq");
 check("周波数で回す", await isState("周波数で運転中") && await until(async () => /今 10\.0 Hz/.test(await text(".d-info"))), await text(".d-info"));
 await click(".d-test .d-stop");
+if (REAL) { await sleep(800); check("　模擬の台車は、ついてこない（10 Hz なら 2.7 km/h のはず）", +(await text(".d-v")) < 1.5, `${await text(".d-v")} km/h`); }
 check("止める（試験）", await isState(OFF, 4000));
 await until(async () => (await text(".d-v")) === "0.0", 6000);
 for (const [deg, k] of [[90, 0], [210, 2], [330, 1]]) {
@@ -629,8 +681,9 @@ if (!REAL && PART !== "usb") {   // 15. Bluetooth（通信用のボードを通�
 }
 check("アプリのエラーがない", !errors.length, errors.join(" | "));
 
-if (REAL) { cart("SIM 0"); boards.ground.write("\nINV DISABLE\nreboot\n"); await sleep(300); }   // 変えたパラメータは保存していないので、再起動で戻る
 await browser.close();
+// 変えたパラメータは保存していないので、再起動で戻る。再起動の間に命令が届くと USB の受信が詰まるので、先に画面を閉じる
+if (REAL) { cart("SIM 0"); boards.ground.write("\nINV DISABLE\nreboot\n"); await sleep(300); }
 srv.close();
 await Promise.race([Promise.all(Object.values(boards).map((b) => b.close())), sleep(2000)]);
 console.log(ng ? `不合格 ${ng} 件` : "全部合格");

@@ -10,6 +10,7 @@
     python forces.py --check    # 公式との比較
     python forces.py --original   # もとの枠の磁石の配置のまま
     python forces.py --t 2 --up 8.5 --mass 0.32 --turns 70    # 厚さだけ変えると、強さは 240 mT に合わせる
+    python forces.py --cog      # 前後に引っかかる力の表。模擬の台車（firmware/s3/src/cart/sim.cpp）とアプリ（app/web/js/slip.js）に貼る
 """
 import argparse
 import sys
@@ -155,6 +156,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--original", action="store_true", help="もとの枠の磁石の配置（すべて丸磁石）")
+    ap.add_argument("--cog", action="store_true", help="引っかかる力の表（レール 1 枚分）だけを出す")
     ap.add_argument("--rails", type=int, default=3)
     ap.add_argument("--t", type=float, default=DISC_T, help="丸磁石の厚さ [mm]")
     ap.add_argument("--br", type=float, help="丸磁石の残留磁束密度 [T]（省略すると、表面が 240 mT になる値）")
@@ -173,6 +175,8 @@ def main():
     if a.original:
         a.brd = a.br
     r = balance(a)
+    if a.cog:
+        return cog_table(a, r)
     report(a, r)
 
 
@@ -224,6 +228,16 @@ def balance(a):
     lift = {h: mag(np.full(len(cx), h), th * 0)[1] for h in (H_MIN, 3.0, 4.0, H_MAX)}
     return dict(cx=cx, coils=coils, dx=dx, dt=dt, dup=dup, dshape=dshape, pol=pol, w=w, steps=i + 1, left=np.abs(ez).max(),
                 fx=fx, hf=hf, hr=hr, lift=lift, push=push, side=np.abs(side))
+
+
+def cog_table(a, r, n=76):
+    """真ん中のレール 1 枚の間の、前後に引っかかる力 [mN]。i 番目は、台車の中心がレールの始まりから RAIL × i ÷ n [mm] のとき"""
+    x = RAIL * (1 + np.arange(n) / n)
+    t = np.rint(np.interp(x, r["cx"], r["fx"]) * 1000).astype(int)
+    back = np.interp((r["cx"] - RAIL) % RAIL, RAIL * np.arange(n + 1) / n, np.append(t, t[0])) / 1000
+    print(f"// 前後に引っかかる力 [mN]。{RAIL:.0f} mm ごとの繰り返し（{n} 等分）。最大 {np.abs(r['fx']).max():.2f} N、表にしたときの差は最大 {np.abs(back - r['fx']).max():.2f} N")
+    for i in range(0, n, 19):
+        print("  " + ", ".join(map(str, t[i:i + 19])) + ",")
 
 
 def report(a, r):

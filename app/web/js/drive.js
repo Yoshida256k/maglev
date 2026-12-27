@@ -1,10 +1,11 @@
 // 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
-// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、脱調の見込みは slip.js
 import { $, $$, kv } from "./util.js";
 import { createCourse } from "./course.js";
+import { forecast, RAIL_CART, RING_CART } from "./slip.js";
 import { coilCount, coilCurrent, createSpin, MT_PER_A } from "./field.js";
 import { createSensors } from "./sensors.js";
-import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText } from "./drivetext.js";
+import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText, forecastText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
 const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true };
@@ -29,6 +30,8 @@ export function createDrive(root, api) {
   let sens = null, sensAt = 0, sensAsked = 0;  // 台車のセンサーの今の値（"OK INV SENS ..."）
   let cur = { amp: 0, lag: 0, over: false };   // コイルの電流（計算値）
   let look = "color";                          // 磁界の見せ方。磁力線（lines）は、選んだときだけ。覚えないので、開くたびにカラーから
+  let simReal = null;                          // 模擬の台車に渡したコイルの値。その後で設定を変えても、模擬の台車のほうは変わらない
+  let foreKey = "", foreTimer = 0;             // 脱調の見込みを計算した条件
   let P = {};                                  // パラメータ: 名前 → { v, def, min, max, unit }
   let armed = false;                           // この接続で、出力を入れる確認をしたか
   let run = null;                              // 実行中の手順（start()）
@@ -65,6 +68,7 @@ export function createDrive(root, api) {
           <label><span>強さ（振幅 m）</span><input type="number" data-k="mM" min="0.01" step="0.01"></label>
           <label><span>往復</span><input type="number" data-k="trips" min="0" max="100" step="1"><span class="unit">回</span></label>
         </div>
+        <p class="d-fore" data-for="move" hidden></p>
         <div class="d-btns"><button class="btn big d-mv">動かす</button><button class="btn big d-stop">止める</button></div>
         <p class="note">往復 0 は、目標まで行って終わり。台車がついてきたかは見ていないので、目で確かめる。</p>
       </section>
@@ -105,6 +109,7 @@ export function createDrive(root, api) {
             <label><span>振幅 m</span><input type="number" data-k="m" min="0" step="0.01"></label>
             <label><span>変化の速さ</span><input type="number" data-k="accel" min="0.1" max="100000" step="any"><span class="unit">Hz/s</span></label>
           </div>
+          <p class="d-fore" data-for="run" hidden></p>
           <div class="d-btns"><button class="btn d-freq">回す</button><button class="btn d-stop">止める</button></div>
           <p class="info d-info"></p>
           <h3>直流励磁と校正</h3>
@@ -125,11 +130,13 @@ export function createDrive(root, api) {
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
           <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
           <label class="d-check only-line"><input type="checkbox" class="d-simhall"> 模擬のホールセンサーで読む（校正から試せる）</label>
-          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を 0.9 にする（保存はしない）。</p>
+          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.4、円は 0.9 にする（保存はしない）。</p>
         </details>
         <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
           <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>
           <p class="note">変えた値はすぐ効く。保存しないと、ボードの電源を切ったときに戻る。変更と保存は、止めてから。</p>
+          <p class="d-forefor" hidden></p>
+          <p class="d-fore" data-for="move" hidden></p>
           <div class="d-params"></div>
         </details>
         <details class="card d-log"><summary>通信ログ</summary></details>
@@ -270,7 +277,7 @@ export function createDrive(root, api) {
       const v = parseFloat(i.value);
       if (isFinite(v)) S[i.dataset.k] = Math.min(Math.max(v, +i.min), i.max === "" ? Infinity : +i.max);
       i.value = S[i.dataset.k];
-      save();
+      save(); paint();
     });
   });
   on(".d-freq", () => start(`INV RUN ${S.f} ${S.m} ${S.accel}`, "RUN", true,
@@ -281,7 +288,9 @@ export function createDrive(root, api) {
     const x = e.target.checked;
     armed = false;
     api.send(`INV SIM ${x ? 1 : 0}`);
-    if (x) toCart(line() ? `SIM RAIL ${val("L_RAIL_MM", 687)} ${val("TAU_MM", 57)} ${val("L_CART_MM", 228)} ${val("R_COIL", 1.07)} ${val("L_COIL", 1.2)}` : "SIM RAIL 0");
+    simReal = x && line() ? { tau: val("TAU_MM", 57), r: val("R_COIL", 1.07), l: val("L_COIL", 1.2) } : null;
+    if (x) toCart(simReal ? `SIM RAIL ${val("L_RAIL_MM", 687)} ${simReal.tau} ${val("L_CART_MM", 228)} ${simReal.r} ${simReal.l}` : "SIM RAIL 0");
+    if (simReal) { const c = RAIL_CART; toCart(`SIM CART ${c.ke} ${c.kg} ${c.fric} ${c.drop} ${c.cog}`); }   // 重さや推力を、試験用レールの計算値に合わせる
     toCart(`SIM ${x ? 1 : 0}`);
     if (x && line()) api.send(`INV PLACE ${S.place}`);
   });
@@ -300,6 +309,7 @@ export function createDrive(root, api) {
   const toCart = (cmd) => api.send(`INV CART ${cmd}`);
   const list = (v) => (v || "–").replaceAll(",", "・");
   function onCart(t) {
+    if (t.startsWith("ERR SIM usage")) return api.toast("台車のプログラムが古いため、模擬の台車は実際の見込みより強めに動きます", true);
     if (t.startsWith("ERR")) {
       hallWait = 0;
       return api.toast(cartErrorText(t.replace(/^ERR (HALL |SIM )?/, "")), true);
@@ -500,11 +510,49 @@ export function createDrive(root, api) {
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
     paintSensors();
+    paintForecast();
     drawCourse();
   }
   function paintSensors() {
     if (!S.sens) return text(".s-age", "");
     if (active) sensors.paint({ k: sens, gone: performance.now() - sensAt, d: dev, live: !!st() && !wrong && performance.now() - devAt < STALE_MS, cur, radioMs: val("RADIO_TIMEOUT", 20), known: dev.sens_ms !== undefined });
+  }
+
+  // ---------------- 脱調の見込み（位置を見ない運転だけ） ----------------
+  // 条件が変わったら計算し直す。出力が入っている間は計算しない（アプリの合図を遅らせないため）
+  function foreInput() {
+    const all = line() ? Math.ceil(val("L_RAIL_MM", 687) / (val("L_TRACK_MM", 6870) / Math.round(val("N_SEC", 10))) - 1e-6) : Math.round(val("N_SEC", 10));
+    const on = val("RELAY", 0) ? Math.min(Math.ceil(val("N_ON_MAX", 3)), all) : all;    // 区間は並列なので、数の分がインバーターの電流になる
+    const c = {
+      rampM: val("RAMP_M_PER_S", 0.5), tau: val("TAU_MM", 57), vdc: val("VDC", 24), r: val("R_COIL", 1.07), l: val("L_COIL", 1.2), vDrop: val("V_DROP", 0),
+      iMax: Math.min(val("I_COIL_MAX", 2.5), val("I_INV_MAX", 10) / on), mAbs: val("M_ABS", 0.3), cart: val("L_CART_MM", 228),
+    };
+    if (!line()) return { ...c, f: S.f, ramp: S.accel, m: S.m, real: RING_CART };
+    if (S.mode !== "open") return null;
+    // 目標に着いた後は動く距離がなくなるので、置いた位置（それも近ければ、遠いほうの端）から動かすとして計算する
+    const to = S.mTarget, from = [dev.est === "1" ? Math.round(+dev.xest) : S.place, S.place, to - lo() > hi() - to ? lo() : hi()].find((x) => Math.abs(x - to) >= 20);
+    if (from === undefined) return null;                   // レールが短すぎる
+    // 本当に減る電圧：V_DROP は測った値の 8 割。測る前と、模擬の台車では仮の値
+    const sim = dev.sim === "1", drop = c.vDrop && !sim ? c.vDrop / 0.8 : RAIL_CART.drop;
+    return { ...c, from, to, legs: S.trips ? 2 : 1, v: S.mSpeed / 3.6, acc: val("ACC_OPEN", 0.5), tPull: val("T_PULL", 1000), m: S.mM, real: { ...RAIL_CART, tau: c.tau, r: c.r, l: c.l, ...(sim && simReal), drop } };
+  }
+  function paintForecast() {
+    const idle = !!P.ACC_OPEN && !!st() && !wrong && !run && ["OFF", "FAULT"].includes(st()), c = idle && foreInput(), key = c ? JSON.stringify(c) : "";
+    if (key === foreKey) return;
+    foreKey = key;                                          // 前の計算は、ここでやめになる
+    clearTimeout(foreTimer);
+    if (!idle) return $$(".d-fore.old", root).forEach((e) => { e.hidden = true; });   // 今の条件の見込みなら残す。計算が間に合わなかった古いものは消す
+    const kind = line() ? "move" : "run", put = $$(".d-fore", root).filter((e) => e.dataset.for === kind);
+    for (const e of $$(".d-fore", root)) if (!c || e.dataset.for !== kind) e.hidden = true;
+    q(".d-forefor").hidden = !c || kind !== "move";
+    if (!c) return;
+    text(".d-forefor", `センサーなしの移動（${Math.round(c.from)} → ${c.to} mm${S.trips ? "・往復" : ""}、${S.mSpeed} km/h、強さ ${S.mM}）の見込み`);
+    put.forEach((e) => e.classList.add("old"));
+    foreTimer = setTimeout(() => forecast(c, (r) => {
+      const [head, more] = forecastText(r, line() && !c.vDrop), b = document.createElement("b");
+      b.textContent = head;
+      for (const e of put) { e.replaceChildren(b.cloneNode(true), ` ${more}`); e.className = `d-fore ${r.level}`; e.hidden = false; }
+    }, () => key !== foreKey || !active), 200);
   }
 
   // コース図と数字。動いている間は、返事の合間も速度から位置を進めて描く

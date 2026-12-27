@@ -2,7 +2,9 @@
 // SIM POS <mm>          位置を決めて止める
 // SIM KE <V/(m/s)>      逆起電力（1 相のピーク）。推力も同じ値で決まる（1 A あたり 1.5 × KE [N]）
 // SIM MASS <kg> / FRICTION <N> / OFFSET <deg>   質量・摩擦・磁石の取り付けのずれ
-// SIM DROP <V>         IGBT・ダイオードで減る電圧（1 相のピーク）。SIM 0 で 0 に戻る
+// SIM DROP <V>         IGBT・ダイオードで減る電圧（1 相のピーク）
+// SIM CART <KE> <kg> <N> <V> <倍率>   KE・質量・摩擦・DROP と、床の磁石に引っかかる力の倍率（1 = 最初の試験用レールの計算値、0 = なし。直線だけ）を
+//                       まとめて決める。操作アプリが、直線の模擬走行を始めるときに送る。どれも SIM 0 で最初の値に戻る
 // SIM LOCK <0|1>        台車を押さえて動かなくする
 // SIM MUTE <ms>         その間、送信を止める
 // SIM JUMP <mm>         位置を飛ばす
@@ -30,7 +32,8 @@ static const float TRACK = 3.0f;
 static const uint32_t DRIVE_TIMEOUT_US = 50000;
 
 static volatile bool enabled = false, locked = false;
-static volatile float ke = 0.9f, mass = 0.5f, friction = 0.15f, offsetDeg = 0, drop = 0;
+static const float KE0 = 0.9f, MASS0 = 0.5f, FRICTION0 = 0.15f;  // 仮の値。試験用レールの計算値は SIM CART で受け取る
+static volatile float ke = KE0, mass = MASS0, friction = FRICTION0, offsetDeg = 0, drop = 0, cog = 0;
 static double x = 0;  // 周回数を含む [m]
 static int lap = 0;   // x が何周目か
 static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
@@ -117,6 +120,23 @@ void onDrive(const proto::SimDrive &d) {
   portEXIT_CRITICAL(&mux);
 }
 
+// 床の磁石に、前後に引っかかる力 [mN]（cad/test_rail/forces.py --cog の出力。操作アプリの js/slip.js と同じ表）。
+// レール 1 枚（229 mm）ごとの繰り返し。i 番目は、台車の中心がレールの始まりから 229 × i ÷ 76 mm のとき
+static const int COG_N = 76;
+static const DRAM_ATTR int16_t COG[COG_N] = {
+  16, 15, 16, 19, 18, 15, 15, 13, 8, -6, -13, -17, -12, -5, -4, -10, -14, -1, 28,
+  77, 136, 197, 240, 207, 32, -219, -284, -164, 20, 197, 300, 194, -113, -266, -248, -176, -99, -37,
+  18, 79, 147, 209, 238, 199, 79, -81, -190, -168, -23, 140, 204, 129, -32, -184, -250, -235, -174,
+  -111, -71, -49, -38, -27, -19, -14, -9, -1, 7, 9, 12, 7, 3, 4, 19, 32, 34, 29,
+};
+static float IRAM_ATTR cogForce(float center) {  // center [m]
+  float p = fmaxf(center, 0) * (COG_N / 0.229f);
+  int i = (int)p;
+  float u = p - i;
+  i %= COG_N;
+  return (COG[i] * (1 - u) + COG[i + 1 < COG_N ? i + 1 : 0] * u) * 1e-3f;
+}
+
 // 磁石の列のうち、ON の区間に乗っている割合
 static float IRAM_ATTR coverage(float pos, uint16_t sections, const Dim &g) {
   const int N = 15;
@@ -153,6 +173,7 @@ void IRAM_ATTR step() {
   const float turn0 = d.theta * (1 / 4294967296.0f) + f * ((int32_t)(now - d.t_us) * 1e-6f) - offsetDeg / 360 - 0.25f;
   const int N = 5;
   const float h = dt / N, k1 = h / L, D = drop;
+  const float fc = rail > 0 && cog > 0 ? cog * cogForce(pos - g.cart / 2) : 0;
   float dx = 0, fm = 0, pk = 0;
   for (int k = 0; k < N; k++) {
     if (live) {
@@ -167,7 +188,7 @@ void IRAM_ATTR step() {
       iq = id = 0;  // SD = Low：電流はダイオードを通ってすぐ減る
     }
     fm = 1.5f * KE_ * iq * cov;
-    float df = (friction + 0.02f * v0 * v0) / M * h, vn = v0 + fm / M * h;
+    float df = (friction + 0.02f * v0 * v0) / M * h, vn = v0 + (fm + fc) / M * h;
     vn = vn > df ? vn - df : vn < -df ? vn + df : 0;  // 摩擦は止める向きにだけ働く
     v0 = locked ? 0 : vn;
     dx += v0 * h;
@@ -233,7 +254,10 @@ bool handleLine(const char *line) {
     gapUntil = 0;
     rail = 0;
     dim = CIRCLE;
-    drop = 0;
+    ke = KE0;
+    mass = MASS0;
+    friction = FRICTION0;
+    offsetDeg = drop = cog = 0;
     locked = false;
     muteUntil = 0;
   } else if (!strcmp(sub, "KE") && n == 2) {
@@ -246,6 +270,12 @@ bool handleLine(const char *line) {
     offsetDeg = a;
   } else if (!strcmp(sub, "DROP") && n == 2 && a >= 0) {
     drop = a;
+  } else if (!strcmp(sub, "CART") && n == 6 && a >= 0 && e[0] > 0.01 && e[1] >= 0 && e[2] >= 0 && e[3] >= 0) {
+    ke = a;
+    mass = e[0];
+    friction = e[1];
+    drop = e[2];
+    cog = e[3];
   } else if (!strcmp(sub, "LOCK") && n == 2) {
     locked = a != 0;
   } else if (!strcmp(sub, "RAIL") && n == 2 && (a == 0 || (a >= 250 && a <= 3000))) {
@@ -278,11 +308,11 @@ bool handleLine(const char *line) {
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|PUSH|RAIL|HALL|IMU|GAP|ERR|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|CART|LOCK|MUTE|JUMP|PUSH|RAIL|HALL|IMU|GAP|ERR|GET");
   else
-    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f",
+    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f drop=%.2f cog=%.2f",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,
-        rail * 1000, ph, hall, dim.tau * 1000);
+        rail * 1000, ph, hall, dim.tau * 1000, drop, cog);
   return true;
 }
 
