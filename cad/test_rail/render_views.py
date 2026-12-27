@@ -11,7 +11,7 @@ L, H = m.LEN, m.FLY
 
 
 def t_overall():
-    a = m.build(x=330)
+    a = m.build(x=330, sensors=False)          # 最初の試験は、位置センサーなしで行う
     render(actors(a, 0.01), (140, -760, 560), (343, 20, 0), "t_overall.png", [("最初の試験用レール（友人の CAD ＋ 台車のシャーシとストッパー）", 30, 1050, 28)], labels=[
         ("ストッパー（新）", (0, -40, 18), (90, -230)), ("コイル 9 個（レール 3 枚・687 mm）", (570, -20, 0), (40, -330)), ("ガイド", (150, 60, 10), (-30, 130)),
         ("床の丸磁石（上向きが N）", (618, 47.5, 0), (-330, 190)), ("台車のシャーシ（新）", (415, -40, H + 5), (60, -230)), ("ストッパー（新）", (687, 40, 18), (0, 130)),
@@ -20,7 +20,7 @@ def t_overall():
 
 def t_cart_top():
     a = cq.Assembly(name="cart")
-    m.add_cart(a, 0, 0, 0, False)
+    m.add_cart(a, 0, 0, 0, False, False)
     render(actors(a, 0.01), (150, -270, 250), (0, 0, 0), "t_cart_top.png", [("台車を上から（基板の台を外したところ）", 30, 1050, 28)], labels=[
         ("前", (114, 0, 4), (110, 40)), ("下の面の極：前から S N S N", (f.DRV_X[0], 0, 10), (-80, 260)), ("駆動磁石 30 × 20 × 10、57 mm 間隔", (f.DRV_X[2], 0, 10), (120, 300)),
         ("浮上磁石の穴（下から入れる）", (f.LEV_X[2], -f.LEV_Y, m.BOSS_H), (150, -170)), ("基板の台を留める柱", (m.POST[2][0], m.POST[2][1], m.POST_H), (-190, -330)),
@@ -29,10 +29,68 @@ def t_cart_top():
 
 def t_cart_bottom():
     a = cq.Assembly(name="cart")
-    m.add_cart(a, 0, 0, 0, False)
+    m.add_cart(a, 0, 0, 0, False, False)
     render(actors(a, 0.01), (110, -240, -290), (0, 0, 0), "t_cart_bottom.png", [("台車を下から", 30, 1050, 28)], labels=[
         ("浮上磁石 8 個（下向きが N）", (f.LEV_X[0], -f.LEV_Y, f.LEV_UP), (-40, 190)), ("ローラー（皿ねじの頭を出さない）", (m.ROLL_X, m.ROLL_Y, -2), (-90, 250)),
         ("この裏に駆動磁石（厚さ 0.6 mm の底）", (f.DRV_X[2], 0, 0), (-30, -330))], label_size=22)
+
+
+def t_sensor():
+    x, z = L / 2, H + m.HALL_H
+    a = m.build(x=x)
+    hx = lambda k: x + (k - (m.HALL_N - 1) / 2) * m.HALL_PITCH
+    render(actors(a, 0.01), (x - 190, 175, 235), (x + 2, -22, 56), "t_sensor.png", [("位置センサー（後付け）：台車の右側の 6 個で、T 字の部品の磁石を読む", 30, 1050, 28)], labels=[
+        ("T 字の部品（友人の CAD。丸磁石 1 個）", (m.LEN / 2 - 76, m.TEE_FACE, 30), (-60, -230)), ("磁石は全部同じ向き", (m.LEN / 2 + 76, m.TEE_FACE, m.TEE_Z), (-170, 60)),
+        ("ホールセンサー 6 個（T 字の側に付ける）", (hx(1), m.STAND_Y - 2, z + 7), (60, 190)), ("センサーの台（印刷。結束バンドで基板を留める）", (x - 20, m.STAND_Y + 1.6, H + 12), (-330, -270)),
+        ("台車のシャーシ", (x + 60, 40, H + 5), (60, -170))], label_size=22)
+
+
+def t_sensor_dims():
+    from jp_font import mpl_family
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+    plt.rcParams["font.family"] = mpl_family()
+    fig, (ax, bx) = plt.subplots(1, 2, figsize=(15, 5.2), width_ratios=[2.6, 1], layout="constrained")
+    rect = lambda q, x0, x1, y0, y1, c, **k: q.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=c, ec="k", lw=0.8, **k))
+    def dim(q, p0, p1, t, off=(0, 0), ha="center"):
+        q.annotate("", p0, p1, arrowprops=dict(arrowstyle="<->", lw=1.0, color="#b00020"))
+        q.text((p0[0] + p1[0]) / 2 + off[0], (p0[1] + p1[1]) / 2 + off[1], t, fontsize=10.5, color="#b00020", ha=ha, va="center")
+    # 左：上から見た所（台車の中央が、真ん中のコイルの上にあるとき）
+    for k in (-1, 0, 1):
+        rect(ax, 76 * k - 10, 76 * k + 10, m.TEE_FACE - 5, m.TEE_FACE, "#ee8033")
+        rect(ax, 76 * k - f.R_DISC, 76 * k + f.R_DISC, m.TEE_FACE - m.MAG_T, m.TEE_FACE, "#d32f2f")
+        ax.text(76 * k, m.TEE_FACE - 8.5, "T 字の部品", ha="center", fontsize=10)
+    l, d, t = m.HALL_PCB
+    rect(ax, -l / 2, l / 2, m.STAND_Y - t, m.STAND_Y, "#1a6b3d"); rect(ax, -l / 2 - .5, l / 2 + .5, m.STAND_Y, m.STAND_Y + m.STAND_T, "#e8e8ea")
+    xs = [(k - (m.HALL_N - 1) / 2) * m.HALL_PITCH for k in range(m.HALL_N)]
+    for k, x in enumerate(xs):
+        rect(ax, x - 2, x + 2, m.STAND_Y - t - m.HALL_BODY[1], m.STAND_Y - t, "#222")
+        ax.text(x, m.STAND_Y + 4.2, f"{k + 1} 番\nGPIO{(1, 2, 4, 5, 6, 7)[k]}", ha="center", va="bottom", fontsize=10)
+    el = m.TEE_FACE + m.HALL_GAP
+    ax.plot([-46, 46], [el, el], color="#b00020", lw=0.6, ls=":")
+    dim(ax, (-43, m.TEE_FACE), (-43, el), f"{m.HALL_GAP:.0f}（10〜20 で動く）", (-2, 0), "right")
+    dim(ax, (xs[4], el - 3.4), (xs[5], el - 3.4), f"{m.HALL_PITCH}（穴 5 つ分）", (0, -2.2))
+    dim(ax, (0, m.TEE_FACE - 13), (76, m.TEE_FACE - 13), "76（磁石の間隔）", (0, -2.2))
+    ax.annotate("前（進む向き）", (104, -22), (74, -22), fontsize=11, va="center", arrowprops=dict(arrowstyle="->", lw=1.5))
+    ax.set_xlim(-94, 106); ax.set_ylim(-73, -20); ax.set_title("上から見た図：6 個を、磁石の間隔の中に等間隔に並べる")
+    # 右：前から見た所
+    rect(bx, m.TEE_FACE - 5, m.TEE_FACE, 10, 60, "#ee8033"); rect(bx, m.TEE_FACE - m.MAG_T, m.TEE_FACE, m.TEE_Z - f.R_DISC, m.TEE_Z + f.R_DISC, "#d32f2f")
+    rect(bx, -64.5, -54.5, -17.5, 10, "#8fa3b8"); rect(bx, -59.5, 0, -17.5, 0, "#c9ced6", zorder=0)
+    rect(bx, -m.CART_W / 2, 0, H, H + m.SKIN, "#3b74dd"); rect(bx, m.STAND_BOSS[1] - 3.6, m.STAND_BOSS[1] + 3.6, H, H + m.RIB_H, "#3b74dd")
+    rect(bx, m.STAND_Y, m.STAND_Y + m.STAND_T, H + m.RIB_H, H + m.HALL_H + d / 2, "#e8e8ea"); rect(bx, m.STAND_Y, m.STAND_BOSS[1] + 6, H + m.RIB_H, H + m.RIB_H + 2.4, "#e8e8ea")
+    rect(bx, m.STAND_Y - t, m.STAND_Y, H + m.HALL_H - d / 2, H + m.HALL_H + d / 2, "#1a6b3d"); rect(bx, m.STAND_Y - t - m.HALL_BODY[1], m.STAND_Y - t, H + m.HALL_H - 1.5, H + m.HALL_H + 1.5, "#222")
+    bx.plot([-62, -20], [m.TEE_Z] * 2, color="#b00020", lw=0.6, ls=":")
+    dim(bx, (-22, 0), (-22, m.TEE_Z), f"レールの\n面から {m.TEE_Z:.0f}", (1.2, 6), "left")
+    for s, xy, to in (("磁石", (-55.6, 46), (-68, 34)), ("センサー", (m.STAND_Y - t - 1, H + m.HALL_H - 1.5), (-46.3, 37)), ("ガイド", (-60, 5), (-70, 16)), ("台車", (-12, H + 1), (-14, 9))):
+        bx.annotate(s, xy, to, fontsize=10.5, ha="center", arrowprops=dict(arrowstyle="-", lw=0.8))
+    bx.set_xlim(-74, -4); bx.set_ylim(-19, 63); bx.set_title("前から見た図（台車の右側）")
+    for q in (ax, bx):
+        q.set_aspect("equal"); q.set_xticks([]); q.set_yticks([])
+        for v in q.spines.values():
+            v.set_visible(False)
+    plt.savefig("t_sensor_dims.png", dpi=130, bbox_inches="tight"); print("wrote t_sensor_dims.png")
 
 
 def t_section():
@@ -77,7 +135,7 @@ def t_section():
     plt.tight_layout(); plt.savefig("t_section.png", dpi=140); print("wrote t_section.png")
 
 
-ALL = [t_overall, t_cart_top, t_cart_bottom, t_section]
+ALL = [t_overall, t_cart_top, t_cart_bottom, t_section, t_sensor, t_sensor_dims]
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     for fn in ALL:

@@ -23,10 +23,20 @@ bad += report({**F, **cart(m.LEN / 2, m.FLY, 0, True)})
 C = cart(m.LEN / 2, m.FLY)
 near = lambda a, b: min((dist({"a": u, "b": v}, "a", "b"), i, j) for i, u in C.items() if i.startswith(a) for j, v in F.items() if j.startswith(b))
 gaps = {"駆動磁石 → 巻線": near("magnet", "winding"), "浮上磁石 → 床の磁石": near("lev", "floor"), "ローラー → ガイドの縁": near("roller", "guide"),
-        "ローラー → レールの面": near("roller", "rail"), "シャーシ → ガイド": near("cart_chassis", "guide")}
+        "ローラー → レールの面": near("roller", "rail"), "シャーシ → ガイド": near("cart_chassis", "guide"),
+        "ホールセンサー → T 字の磁石（感じる所まではこれ＋0.4）": near("cart_sensor_hall", "tee_mag"), "センサーの台 → T 字の部品": near("cart_sensor", "tee")}
 for k, v in gaps.items():
     print(f"  {k}: {v[0]} mm")
 
+print("== 位置センサーの台と、台車のほかの部品")
+E = cart(m.LEN / 2, m.FLY, 0, True)
+for i in [k for k in E if k.startswith("cart_sensor")]:
+    for j, v in E.items():
+        vol = E[i].intersect(v).Volume() if i != j else 0
+        if vol > 0.05 and (i, j) < (j, i) or vol > 0.05 and not j.startswith("cart_sensor"):
+            bad += 1
+            print("  食い込み", i, j, round(vol, 2))
+print("  台 → 基板の台:", dist({"a": E["cart_sensor_stand"], "b": E["cart_tray_plate"]}, "a", "b"), "mm")
 print("== 台車を動かしたとき（食い込みの体積）")
 END = 30.0
 for name, x, z, y in (("中央・高さ 2.0", m.LEN / 2, 2.0, 0), ("中央・高さ 5.0", m.LEN / 2, 5.0, 0), ("左の壁", m.LEN / 2, m.FLY, 0.3), ("右の壁", m.LEN / 2, m.FLY, -0.3),

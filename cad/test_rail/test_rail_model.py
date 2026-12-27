@@ -3,7 +3,7 @@
 単位 mm。x がレールに沿った向き（+x が前）で、1 枚目のレールの端が x = 0（firmware/s3 の位置と同じ）。
 y はコイルの中心線が 0、z はレールの上面が 0。
 - 友人の部品は、parts/ の STEP をそのまま読む（Git には入っていない。README を参照）
-- ここで作る部品：台車のシャーシ、スペーサー、皿ねじ用のローラー、基板の台、両端のストッパー
+- ここで作る部品：台車のシャーシ、スペーサー、皿ねじ用のローラー、基板の台、両端のストッパー、位置センサーの台（後付け。docs/decisions/009）
 - 磁石の位置と引っ込める量は forces.py で決めた値を使う
 
 使い方：python test_rail_model.py    → out/ に印刷用の STL・STEP と、組み立てた STEP
@@ -33,6 +33,16 @@ POST = [(-54, -14.6), (-54, 14.6), (23, -14.6), (23, 14.6)]     # 基板の台�
 POST_H = f.DRV_UP + f.DRV[2] + 0.6
 TRAY = (84.0, 46.0, 1.6, -16.0)        # 基板の台：長さ、幅、厚さ、中心の x
 FLY = 3.5                              # 図に描く浮く高さ（動く範囲は 2〜5）
+# ---------- 位置センサー（後付け）：友人の T 字の部品（1 個に丸磁石 1 個）を、台車のホールセンサー 6 個で読む ----------
+TEE = range(1, 8)                      # T 字の部品を付けるコイル（0 から数える）。両端は付けない（ねじ穴をストッパーで使う）
+TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石の面の y と、磁石の中心の高さ（友人の CAD）
+HALL_N, HALL_PITCH = 6, 12.7           # 個数と間隔。ユニバーサル基板の穴 5 つ分で、磁石の間隔 76 mm のほぼ 1/6
+HALL_GAP = 15.0                        # 磁石の面からセンサーの中の感じる所まで
+HALL_H = TEE_Z - FLY                   # 台車の下面からの高さ
+HALL_BODY, HALL_IN = (4.1, 1.6, 3.0), 0.4   # センサーの樹脂の部分（前後×厚さ×高さ）と、表面から感じる所まで【仮。型番は未定】
+HALL_PCB = (71.1, 15.2, 1.6)           # ユニバーサル基板（28 × 6 穴に切る）
+STAND_T, STAND_BOSS = 1.6, (28.0, -30.0)
+STAND_Y = TEE_FACE + HALL_GAP - HALL_IN + HALL_BODY[1] + HALL_PCB[2]   # 台の板の、基板が当たる面
 # ---------- ストッパー ----------
 STOP_FACE, SPONGE = 12.0, 8.0          # レールの端からスポンジの面まで、スポンジの厚さ
 STOP_HOLE = (23.5, 57.0)               # ガイドの上のねじ穴（友人の CAD）
@@ -77,6 +87,10 @@ def chassis():
             s = s.union(cyl(5, 0, 5, x * ROLL_X * 0.999, y * (ROLL_Y - 1.4)).intersect(box(-l, l, -w, w, 0, 5)))
     for x, y in POST:
         s = s.union(cyl(3.6, 0, POST_H, x, y))
+    bx, by = STAND_BOSS                                           # 位置センサーの台を留める所
+    s = s.union(box(-57, 57, by - WALL / 2, by + WALL / 2, 0, RIB_H))
+    for sx in (-1, 1):
+        s = s.union(cyl(3.6, 0, RIB_H, sx * bx, by))
     for x in f.LEV_X:
         for y in (-f.LEV_Y, f.LEV_Y):
             s = s.union(cyl(DISC_HOLE / 2 + WALL, 0, BOSS_H, x, y).intersect(box(-l, l, -w, w, 0, BOSS_H)))
@@ -89,7 +103,7 @@ def chassis():
     for x in (-1, 1):
         for y in (-1, 1):
             s = s.cut(cyl(1.7, 0, 20, x * ROLL_X, y * ROLL_Y))
-    for x, y in POST:
+    for x, y in POST + [(-bx, by), (bx, by)]:
         s = s.cut(cyl(1.45, 2, 20, x, y))
     return s.clean()
 
@@ -112,6 +126,20 @@ def tray():
     return s
 
 
+def sensor_stand():
+    """位置センサーの基板を立てる台。基板は結束バンド 2 本で留める（磁石のそばなので、鉄のねじを使わない）。基板の当たる面を下にして印刷"""
+    y, l, back = STAND_Y, HALL_PCB[0] / 2 + 0.5, STAND_BOSS[1] + 6
+    low = HALL_H - HALL_PCB[1] / 2                                # 基板の下の縁
+    s = box(-l, l, y, y + STAND_T, RIB_H, HALL_H + HALL_PCB[1] / 2).union(box(-l, l, y, back, RIB_H, RIB_H + 2.4))
+    s = s.cut(box(-l + 7, l - 7, y, y + STAND_T, RIB_H + 6, low - 3).edges("|Y").fillet(3))
+    for sx in (-1, 1):
+        x = sx * (l - STAND_T) if sx > 0 else -l
+        s = s.union(cq.Workplane("YZ").polyline([(y, RIB_H), (back, RIB_H), (back, RIB_H + 3), (y + STAND_T, RIB_H + 16), (y, RIB_H + 16)]).close().extrude(STAND_T).translate((x, 0, 0)))
+        s = s.cut(cyl(1.7, 0, 20, sx * STAND_BOSS[0], STAND_BOSS[1]))
+        s = s.cut(box(sx * (l - 3.8) - 1.7, sx * (l - 3.8) + 1.7, y, y + STAND_T, low - 2.4, low - 0.4))   # 結束バンドを通す
+    return s.clean()
+
+
 def stopper():
     """x = 0 の端に付ける形。反対の端には 180° 回して付ける。シャーシだけを受け、ローラーには当たらない"""
     s = box(-8, STOP_FACE - SPONGE, -64.5, 64.5, 10, 20)
@@ -128,17 +156,17 @@ def sponge():
 def guides():
     """友人の組み立てデータから：長いガイド 2 本と、半分のガイド 4 本（前の端・後ろの端）"""
     s = load("zentai")
-    return {"full": s[2:4], "start": [s[4], s[6]], "end": [s[5], s[7]], "coil": s[8]}
+    return {"full": s[2:4], "start": [s[4], s[6]], "end": [s[5], s[7]], "coil": s[8], "tee": min(s[9:15], key=lambda v: v.Center().x)}
 
 
-PRINT = {"chassis": chassis, "spacer": spacer, "roller": roller, "tray": tray, "stopper": stopper}
+PRINT = {"chassis": chassis, "spacer": spacer, "roller": roller, "tray": tray, "stopper": stopper, "sensor_stand": sensor_stand}
 
 
 def at(shape, x=0.0, y=-Y0, z=-Z0):
     return shape.moved(cq.Location(cq.Vector(x, y, z)))
 
 
-def add_fixed(asm, clear=False):
+def add_fixed(asm, clear=False, sensors=True):
     rail, g = load("re-ru")[0], guides()
     grey, guide = cq.Color(0.78, 0.80, 0.83), cq.Color(0.55, 0.62, 0.70, 0.35 if clear else 1.0)
     phase = {"U": cq.Color(0.90, 0.49, 0.13), "V": cq.Color(0.95, 0.77, 0.06), "W": cq.Color(0.09, 0.63, 0.52)}
@@ -161,12 +189,16 @@ def add_fixed(asm, clear=False):
     for i in range(N_RAIL - 1):
         for n, s in enumerate(g["full"]):
             asm.add(at(s, f.RAIL * i), name=f"guide_{i + 1}_{n}", color=guide)
+    for k in TEE if sensors else ():
+        x = f.RAIL * (k // 3) + f.COIL_X[k % 3]
+        asm.add(at(g["tee"], x - f.COIL_X[0]), name=f"tee_{k + 1}", color=cq.Color(0.93, 0.50, 0.20, 0.45 if clear else 1.0))
+        asm.add(cq.Workplane("XZ").circle(f.R_DISC).extrude(MAG_T).translate((x, TEE_FACE, TEE_Z)), name=f"tee_mag_{k + 1}", color=RED)
     for tag, turn in (("start", False), ("end", True)):
         for name, s, c in (("stopper", stopper(), cq.Color(0.85, 0.25, 0.12)), ("stopper_pad", sponge(), cq.Color(0.98, 0.72, 0.15))):
             asm.add(s.rotate((0, 0, 0), (0, 0, 1), 180).translate((LEN, 0, 0)) if turn else s, name=f"{name}_{tag}", color=c)
 
 
-def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True):
+def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True, sensors=True):
     p = lambda s, dx=0, dy=0, dz=0: s.translate((x + dx, y + dy, z + dz))
     asm.add(p(chassis()), name="cart_chassis", color=cq.Color(0.20, 0.42, 0.85))
     for i, dx in enumerate(f.DRV_X):
@@ -180,6 +212,14 @@ def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True):
     for sx in (-1, 1):
         for sy in (-1, 1):
             asm.add(p(roller(), sx * ROLL_X, sy * ROLL_Y, -ROLL_T), name=f"roller_{'RF'[sx > 0]}{'RL'[sy > 0]}", color=cq.Color(0.95, 0.95, 0.90))
+    if sensors:
+        l, d, t = HALL_PCB
+        asm.add(p(sensor_stand()), name="cart_sensor_stand", color=el.C_WHITE)
+        asm.add(p(box(-l / 2, l / 2, STAND_Y - t, STAND_Y, HALL_H - d / 2, HALL_H + d / 2)), name="cart_sensor_pcb", color=el.C_PCB)
+        w, t2, h = HALL_BODY
+        for k in range(HALL_N):                                   # 1 番（GPIO1）が後ろ
+            hx = (k - (HALL_N - 1) / 2) * HALL_PITCH
+            asm.add(p(box(hx - w / 2, hx + w / 2, STAND_Y - t - t2, STAND_Y - t, HALL_H - h / 2, HALL_H + h / 2)), name=f"cart_sensor_hall_{k + 1}", color=el.C_IC)
     if electronics:
         asm.add(p(tray(), dz=POST_H), name="cart_tray_plate", color=el.C_WHITE)
         for name, wp, c in el.cart_electronics(POST_H + TRAY[2] - 1).parts:
@@ -187,10 +227,10 @@ def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True):
                 asm.add(p(wp), name=f"cart_{name}", color=c)
 
 
-def build(x=LEN / 2, z=FLY, y=0.0, clear=False, electronics=True):
+def build(x=LEN / 2, z=FLY, y=0.0, clear=False, electronics=True, sensors=True):
     asm = cq.Assembly(name="test_rail")
-    add_fixed(asm, clear)
-    add_cart(asm, x, z, y, electronics)
+    add_fixed(asm, clear, sensors)
+    add_cart(asm, x, z, y, electronics, sensors)
     return asm
 
 
@@ -201,6 +241,11 @@ def weights():
          "駆動磁石 4": f.DRV[0] * f.DRV[1] * f.DRV[2] / 1000 * 4 * 7.5, "浮上磁石 8": 3.1416 * f.R_DISC ** 2 * MAG_T / 1000 * 8 * 7.5,
          "S3・IMU・電池・配線（仮）": 35.0, "ねじ・接着剤（仮）": 8.0}
     return w
+
+
+def sensor_weight():
+    """後付けの位置センサー一式の重さ [g]：台、基板（ガラスエポキシ 1.85 g/cm3）、センサーと配線（仮）"""
+    return sensor_stand().val().Volume() / 1000 * 1.24 + HALL_PCB[0] * HALL_PCB[1] * HALL_PCB[2] / 1000 * 1.85 + 4.0
 
 
 if __name__ == "__main__":
@@ -216,5 +261,5 @@ if __name__ == "__main__":
     for name, s in (("guide_half_a", guides()["start"][0]), ("guide_half_b", guides()["start"][1])):
         cq.exporters.export(cq.Workplane(s), os.path.join(OUT, f"{name}.stl"), tolerance=0.05)
     w = weights()
-    print("重さの見込み：" + "、".join(f"{k} {v:.0f} g" for k, v in w.items()) + f"。合計 {sum(w.values()):.0f} g")
+    print("重さの見込み：" + "、".join(f"{k} {v:.0f} g" for k, v in w.items()) + f"。合計 {sum(w.values()):.0f} g（位置センサーを付けると ＋{sensor_weight():.0f} g）")
     build().save(os.path.join(OUT, "test_rail.step"))
