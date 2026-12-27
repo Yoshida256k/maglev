@@ -8,7 +8,7 @@
 使い方:
     python forces.py            # 今の設計（約 20 秒）
     python forces.py --check    # 公式との比較
-    python forces.py --friend   # 友人の枠の磁石の配置のまま
+    python forces.py --original   # もとの枠の磁石の配置のまま
     python forces.py --t 2 --up 8.5 --mass 0.32 --turns 70    # 厚さだけ変えると、強さは 240 mT に合わせる
 """
 import argparse
@@ -16,7 +16,7 @@ import sys
 import numpy as np
 
 MU0 = 4e-7 * np.pi
-# ---------- 友人のレール（読んだ値） ----------
+# ---------- メンバーのレール（読んだ値） ----------
 RAIL = 229.0                                   # 1 枚の長さ
 FLOOR_X = [10.5 + 16 * k for k in range(14)]   # 床の磁石の x（1 枚の中）
 FLOOR_Y = 47.5                                 # コイルの中心線から、床の磁石の列まで
@@ -154,7 +154,7 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--check", action="store_true")
-    ap.add_argument("--friend", action="store_true", help="友人の枠の磁石の配置（すべて丸磁石）")
+    ap.add_argument("--original", action="store_true", help="もとの枠の磁石の配置（すべて丸磁石）")
     ap.add_argument("--rails", type=int, default=3)
     ap.add_argument("--t", type=float, default=DISC_T, help="丸磁石の厚さ [mm]")
     ap.add_argument("--br", type=float, help="丸磁石の残留磁束密度 [T]（省略すると、表面が 240 mT になる値）")
@@ -170,7 +170,7 @@ def main():
     if a.check:
         return check()
     a.br = a.br or disc_br(a.t)
-    if a.friend:
+    if a.original:
         a.brd = a.br
     r = balance(a)
     report(a, r)
@@ -179,7 +179,7 @@ def main():
 def balance(a):
     """台車がレールの端から端まで動く間の、高さ・傾き・前後の力を求める"""
     lev, ly, dx, dt, dup, dshape, pol = np.array(a.lev), LEV_Y, np.array(DRV_X), a.drv[2], DRV_UP, rect(*a.drv[:2]), [1, -1, 1, -1]
-    if a.friend:
+    if a.original:
         lev, dx, dt, dup, dshape = np.array([-84.0, 84.0]), np.array([-107.1, -35.7, 35.7, 107.1]), a.t, POCKET - a.t, disc()
         a.up, ly = POCKET - a.t, 46.95
     d = disc()

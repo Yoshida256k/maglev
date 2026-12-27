@@ -1,8 +1,8 @@
-"""友人の STEP（parts/）だけを、そのままの形で図にする。何の部品かを確かめるためのもの（約 30 秒）
+"""メンバーの STEP（parts/）だけを、そのままの形で図にする。何の部品かを確かめるためのもの（約 30 秒）
 
-図は out/friend/ に書き出す。友人の形そのものなので、Git には入れない。
-    python render_friend.py            # 全部
-    python render_friend.py parts      # 部品の一覧だけ（parts / assembled / exploded）
+図は out/parts/ に書き出す。必要なときに作るので、Git には入れない。
+    python render_parts.py            # 全部
+    python render_parts.py parts      # 部品の一覧だけ（parts / assembled / exploded）
 """
 import os
 import sys
@@ -10,7 +10,7 @@ import cadquery as cq
 import test_rail_model as m
 from render import actors, render
 
-DIR = os.path.join(m.OUT, "friend")
+DIR = os.path.join(m.OUT, "parts")
 C = {"rail": (0.78, 0.80, 0.83), "coil": (0.36, 0.40, 0.46), "guide": (0.45, 0.58, 0.72), "cart": (0.25, 0.50, 0.90), "roller": (0.97, 0.80, 0.30), "tee": (0.93, 0.50, 0.20)}
 
 
@@ -88,7 +88,7 @@ def parts():
 
 def assembled():
     p = pieces()
-    render(scene(p.items()), (-150, -620, 430), (225, 0, 10), os.path.join(DIR, "assembled.png"), [("友人の組み立てデータ（zentai）そのまま。レール 2 枚分", 30, 1050, 28)], labels=[
+    render(scene(p.items()), (-150, -620, 430), (225, 0, 10), os.path.join(DIR, "assembled.png"), [("メンバーの組み立てデータ（zentai）そのまま。レール 2 枚分", 30, 1050, 28)], labels=[
         ("台車の枠 wa-ku_1", (141, -20, 59), (-60, 190)), ("レール re-ru", (420, -30, 0), (60, -190)), ("ガイド gaido（両側）", (300, -64.5, 5), (0, -250)), ("巻き枠を入れる穴", (353, 8, -9), (-120, 300)),
         ("T 字の部品 sokutei（コイルごと）", (420, -57, 50), (-90, 170)), ("ローラー ro-ta（台車の下の 4 つの角）", (28, 50, 4), (0, 200))], label_size=22)
 

@@ -12,7 +12,7 @@
 | 要求仕様の機能を足す | `docs/実装状況.md`、`docs/要求仕様_ファーム.md` の該当する節 | 同上 |
 | 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（オシロの画面の変更前後の比較）、`tools/check_drive.mjs`（S3 用の走行の画面の操作） |
 | CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で各案の `check_clearance.py`（第二案の直線のレールは `check_clearance_straight.py`） |
-| 最初の試験用レール（`cad/test_rail/`、友人の CAD ＋台車） | `cad/test_rail/README.md`、`docs/decisions/008_最初の試験用レール.md` | `.venv` の Python で `check_clearance.py` と `forces.py`（友人の STEP が `parts/` に要る。Git にはなく、Releases の `cad-test-rail-2026-12-27` にある。取り方は README） |
+| 最初の試験用レール（`cad/test_rail/`、メンバーの CAD ＋台車） | `cad/test_rail/README.md`、`docs/decisions/008_最初の試験用レール.md` | `.venv` の Python で `check_clearance.py` と `forces.py`（メンバーの STEP が `parts/` に要る。Git にはなく、Releases の `cad-test-rail-2026-12-27` にある。取り方は README） |
 | 回路図（`circuit/`、circuitikz） | `circuit/system/README.md` | `.venv` の Python で `circuit/build.py`。PNG を目で見て、ピンを `firmware/s3` の定義と突き合わせる |
 | 実機の試験（電気を入れる順番・合格の目安） | `docs/休み明けの手順書.md` | 命令とピンを `firmware/s3` と突き合わせる |
 | 寸法・コイル・電源・部品 | `docs/要求仕様_ハード.md`、`docs/材料表.md` | – |
@@ -26,7 +26,7 @@
 
 ## 決まっていること・未定のこと
 - 駆動方式（第一案：側面 / 第二案：床下）は **未定**（`docs/decisions/001_駆動方式.md`）。片方だけを前提にした変更をするときは、そう伝える。要求仕様の寸法は第一案のもの
-- 位置検出は **台車側のアナログホール 6 個（`docs/decisions/009_台車のホールセンサー.md`）＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。最初の試験は直線のレール（`docs/decisions/005_最初の試験は直線レール.md`。円との切り替えは設定 `COURSE`）。**使うのは友人の CAD で作ったレール**（`docs/decisions/008_最初の試験用レール.md`。磁極の間隔 57 mm・687 mm・コイル 9 個で、本番の寸法と違う。S3 のプログラムの既定値はこのレールのもの）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
+- 位置検出は **台車側のアナログホール 6 個（`docs/decisions/009_台車のホールセンサー.md`）＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。最初の試験は直線のレール（`docs/decisions/005_最初の試験は直線レール.md`。円との切り替えは設定 `COURSE`）。**使うのはメンバーの CAD で作ったレール**（`docs/decisions/008_最初の試験用レール.md`。磁極の間隔 57 mm・687 mm・コイル 9 個で、本番の寸法と違う。S3 のプログラムの既定値はこのレールのもの）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
 - 台車の IMU は **MPU6050 を前提**にプログラムを作ってある（正確さを測ってから正式に決める）。円のコースだけで使い、直線では位置に使わない
 - 直流電源は **スライダック＋絶縁トランス**（`docs/decisions/006_直流電源.md`）
 - **区間リレー・電流検出・台車のセンサーは後回し**。なくても動く状態を保つ（`docs/decisions/007_なくても動く部品.md`）。非常停止・SD の 10 kΩ・ヒューズ・ストッパーは省かない
