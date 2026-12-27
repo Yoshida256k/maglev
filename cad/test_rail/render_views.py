@@ -62,7 +62,7 @@ def t_section():
         y = s * m.ROLL_Y
         ax.add_patch(Rectangle((y - m.ROLL_R, H - 2), 2 * m.ROLL_R, 2, fc="#fff3c4", ec="k", lw=0.8, zorder=5))
     ax.annotate("ローラー（前後の端）", (m.ROLL_Y + 3, H - 1), (72, -8), fontsize=9, arrowprops=dict(arrowstyle="-", lw=0.8))
-    for t, xy, to in (("浮上磁石（N↓）", (-f.LEV_Y, H + f.LEV_UP + 1), (-88, 22)), ("スペーサー（枚数で浮く力を合わせる）", (-f.LEV_Y, H + 8), (-60, 27)), ("床の磁石（N↑）", (-f.FLOOR_Y, -1.5), (-92, -10)),
+    for t, xy, to in (("浮上磁石（N↓）", (-f.LEV_Y, H + f.LEV_UP + 1), (-88, 22)), ("スペーサー（枚数で浮く力を合わせる）", (-f.LEV_Y, H + f.LEV_POCKET - 0.8), (-60, 27)), ("床の磁石（N↑）", (-f.FLOOR_Y, -1.5), (-92, -10)),
                       ("駆動磁石", (0, H + 6), (14, 25)), ("巻線（70 回）", (30, -5), (26, -23)), ("ガイドの縁：これより上がらない（5 mm）", (57, 7), (44, 21)),
                       ("コイルの巻き枠", (-27, -1), (-40, -23))):
         ax.annotate(t, xy, to, fontsize=9, arrowprops=dict(arrowstyle="-", lw=0.8), zorder=9)

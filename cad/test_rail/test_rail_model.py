@@ -19,7 +19,7 @@ import forces as f
 PARTS, OUT = os.path.join(HERE, "parts"), os.path.join(HERE, "out")
 N_RAIL = 3
 LEN = f.RAIL * N_RAIL
-MAG_T = 2.0                            # 丸磁石の厚さ【仮。実物を測る】
+MAG_T = f.DISC_T                       # 丸磁石の厚さ【仮。実物を測る】
 Y0, Z0 = 59.5, 14.0                    # 友人の組み立ての座標から、このモデルの座標へ
 # ---------- 台車 ----------
 CART_L, CART_W = 228.0, 107.6          # 友人の枠と同じ
@@ -28,6 +28,7 @@ SKIN, WALL, RIB_H = 1.6, 1.6, 8.0      # 底の板、壁とリブの厚さ、リ
 DRV_GAP = 0.2                          # 駆動磁石と壁のすき間（片側）
 DISC_HOLE = 13.4                       # 丸磁石（φ13）の穴
 BOSS_H = f.LEV_POCKET + 1.5
+N_SPACER = round((f.LEV_POCKET - MAG_T - f.LEV_UP) / f.SPACER)   # 浮上磁石 1 個に入れるスペーサーの枚数
 POST = [(-54, -14.6), (-54, 14.6), (23, -14.6), (23, 14.6)]     # 基板の台を留める柱（駆動磁石の横の壁につながる）
 POST_H = f.DRV_UP + f.DRV[2] + 0.6
 TRAY = (84.0, 46.0, 1.6, -16.0)        # 基板の台：長さ、幅、厚さ、中心の x
@@ -171,11 +172,10 @@ def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True):
     for i, dx in enumerate(f.DRV_X):
         l, w, t = f.DRV
         asm.add(p(box(-l / 2, l / 2, -w / 2, w / 2, 0, t), dx, 0, f.DRV_UP), name=f"magnet_drive_{i + 1}_{'NS'[i % 2]}", color=(RED, BLUE)[i % 2])   # 下の面の極。前の端が S（firmware の THETA_OFFSET の既定に合わせる）
-    n = round((f.LEV_POCKET - MAG_T - f.LEV_UP) / f.SPACER)
     for i, dx in enumerate(f.LEV_X):
         for s in (-1, 1):
             asm.add(p(cyl(f.R_DISC, 0, MAG_T), dx, s * f.LEV_Y, f.LEV_UP), name=f"lev_cart_{i + 1}_{'RL'[s > 0]}", color=RED)
-            for k in range(n):
+            for k in range(N_SPACER):
                 asm.add(p(spacer(), dx, s * f.LEV_Y, f.LEV_UP + MAG_T + k * f.SPACER), name=f"cart_spacer_{i + 1}_{'RL'[s > 0]}_{k + 1}", color=el.C_WHITE)
     for sx in (-1, 1):
         for sy in (-1, 1):
@@ -197,7 +197,7 @@ def build(x=LEN / 2, z=FLY, y=0.0, clear=False, electronics=True):
 def weights():
     """部品の重さの見込み [g]：PLA は中まで詰めたとき（1.24 g/cm3）、磁石は 7.5 g/cm3"""
     cm3 = lambda s: s.val().Volume() / 1000
-    w = {"シャーシ": cm3(chassis()) * 1.24, "ローラー 4": cm3(roller()) * 4 * 1.24, "基板の台": cm3(tray()) * 1.24, "スペーサー 8": cm3(spacer()) * 8 * 1.24,
+    w = {"シャーシ": cm3(chassis()) * 1.24, "ローラー 4": cm3(roller()) * 4 * 1.24, "基板の台": cm3(tray()) * 1.24, f"スペーサー {8 * N_SPACER}": cm3(spacer()) * 8 * N_SPACER * 1.24,
          "駆動磁石 4": f.DRV[0] * f.DRV[1] * f.DRV[2] / 1000 * 4 * 7.5, "浮上磁石 8": 3.1416 * f.R_DISC ** 2 * MAG_T / 1000 * 8 * 7.5,
          "S3・IMU・電池・配線（仮）": 35.0, "ねじ・接着剤（仮）": 8.0}
     return w

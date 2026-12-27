@@ -1,13 +1,15 @@
 """試験用レールの力の概算：浮く力・前後に引っかかる力・推力（docs/decisions/008）
 
 磁石を「両面に磁荷のある板」、コイルを細い輪の集まりとして足し合わせる。鉄のねじ・渦電流・磁石の減磁は入れていない。
-磁石の強さと厚さ、巻数は実物を測るまで【仮】。単位は、引数と表示は mm、計算の中は m。
+丸磁石はダイソーの「超強力マグネット 13 mm」（パッケージの表示は 240 ミリテスラ）。厚さは書かれていないので、
+240 mT になる組み合わせのうち 2.5 mm・1.34 T と仮定した（disc_br）。駆動磁石の強さと巻数も、実物を測るまで【仮】。
+単位は、引数と表示は mm、計算の中は m。
 
 使い方:
     python forces.py            # 今の設計（約 20 秒）
     python forces.py --check    # 公式との比較
     python forces.py --friend   # 友人の枠の磁石の配置のまま
-    python forces.py --t 2.5 --br 1.2 --mass 0.32 --turns 70
+    python forces.py --t 2 --up 8.5 --mass 0.32 --turns 70    # 厚さだけ変えると、強さは 240 mT に合わせる
 """
 import argparse
 import sys
@@ -21,6 +23,8 @@ FLOOR_Y = 47.5                                 # コイルの中心線から、�
 COIL_X = [38.5, 114.5, 190.5]
 POCKET = 2.5                                   # 磁石の穴の深さ（レールも台車も）
 R_DISC = 6.5
+DISC_T, DISC_MT = 2.5, 240.0                    # 丸磁石の厚さ【仮。測る】と、表面の中心の磁束密度 [mT]（パッケージの表示）
+BR_DRV, BR_MAX = 1.2, 1.45                     # 駆動磁石（N35）の残留磁束密度 [T] と、ネオジム磁石で普通に手に入る上限
 COIL_R, COIL_Z = (25.0, 35.0), (-9.0, -2.0)    # 巻線の半径と高さ（レールの上面が 0）
 H_MIN, H_MAX = 2.0, 5.0                        # 台車の下面の高さ：ローラーがレールに着く／ガイドの縁に着く
 ROLLER = 110.3                                 # 台車の中心からローラーの軸まで
@@ -28,8 +32,8 @@ TAU = 57.0
 # ---------- 台車（中心からの x。+x が前） ----------
 LEV_X = [-96, -72, 72, 96]                     # 浮上磁石（片側）。24 mm は床の磁石の間隔の 1.5 倍で、引っかかりが打ち消し合う
 LEV_Y = 45.5                                   # 中心線から浮上磁石まで
-LEV_POCKET, SPACER = 8.5, 1.0                  # 浮上磁石の穴の深さと、奥に入れるスペーサー 1 枚の厚さ
-LEV_UP = 5.5                                   # 浮上磁石の下面を、台車の下面からどれだけ引っ込めるか（厚さ 2 mm の磁石とスペーサー 1 枚）
+LEV_POCKET, SPACER = 13.5, 1.0                 # 浮上磁石の穴の深さと、奥に入れるスペーサー 1 枚の厚さ
+LEV_UP = 9.0                                   # 浮上磁石の下面を、台車の下面からどれだけ引っ込めるか（厚さ 2.5 mm の磁石とスペーサー 2 枚）
 SIDE_GAP = 0.3                                 # ローラーと壁のすき間（片側）
 DRV_X = [-85.5, -28.5, 28.5, 85.5]
 DRV = (30.0, 20.0, 10.0)                       # 駆動磁石：前後 × 横 × 厚さ
@@ -52,10 +56,15 @@ def rect(lx, ly, n=8):
     return np.c_[x.ravel(), y.ravel(), np.full(n * n, lx * ly / n / n)]
 
 
-def pair(a, ta, b, tb, dx, dy, gap, br):
+def disc_br(t):
+    """表面の中心が DISC_MT になる、厚さ t [mm] の丸磁石の残留磁束密度 [T]。上限を超えるなら上限にする"""
+    return min(BR_MAX, 2 * DISC_MT * 1e-3 * np.hypot(t, R_DISC) / t)
+
+
+def pair(a, ta, b, tb, dx, dy, gap, br, brb=None):
     """a（上面が z=0、N 上）が、b（下面が z=gap、N 下）を押す力 [N]。dx・gap は配列"""
     f = np.zeros(np.broadcast(dx, gap).shape + (3,))
-    wa, wb = br * a[:, 2] * 1e-6, br * b[:, 2] * 1e-6
+    wa, wb = br * a[:, 2] * 1e-6, (brb or br) * b[:, 2] * 1e-6
     for za, qa in ((0, 1), (-ta, -1)):
         for zb, qb in ((0, 1), (tb, -1)):
             d = [np.asarray(v)[..., None, None] * 1e-3 + (b[:, i, None] - a[None, :, i]) * 1e-3 for i, v in ((0, dx), (1, dy))]
@@ -66,12 +75,12 @@ def pair(a, ta, b, tb, dx, dy, gap, br):
 
 
 DX = np.arange(-120.0, 120.1, 1.5)
-GAPS = np.arange(1.5, 12.1, 0.5)
+GAPS = np.arange(1.5, 18.1, 0.5)
 XS0 = -50.0
 
 
-def table(a, ta, b, tb, dy, br):
-    return np.stack([pair(a, ta, b, tb, DX, dy, np.full(len(DX), g), br) for g in GAPS])
+def table(a, ta, b, tb, dy, br, brb=None):
+    return np.stack([pair(a, ta, b, tb, DX, dy, np.full(len(DX), g), br, brb) for g in GAPS])
 
 
 def row(tab, floor, xs):
@@ -147,8 +156,9 @@ def main():
     ap.add_argument("--check", action="store_true")
     ap.add_argument("--friend", action="store_true", help="友人の枠の磁石の配置（すべて丸磁石）")
     ap.add_argument("--rails", type=int, default=3)
-    ap.add_argument("--t", type=float, default=2.0, help="丸磁石の厚さ [mm]")
-    ap.add_argument("--br", type=float, default=1.2, help="磁石の残留磁束密度 [T]")
+    ap.add_argument("--t", type=float, default=DISC_T, help="丸磁石の厚さ [mm]")
+    ap.add_argument("--br", type=float, help="丸磁石の残留磁束密度 [T]（省略すると、表面が 240 mT になる値）")
+    ap.add_argument("--brd", type=float, default=BR_DRV, help="駆動磁石の残留磁束密度 [T]")
     ap.add_argument("--mass", type=float, default=0.32, help="台車の重さ [kg]（磁石込み）")
     ap.add_argument("--turns", type=float, default=70)
     ap.add_argument("--amp", type=float, default=2.5, help="コイルの電流のピーク [A]")
@@ -159,6 +169,9 @@ def main():
     a = ap.parse_args()
     if a.check:
         return check()
+    a.br = a.br or disc_br(a.t)
+    if a.friend:
+        a.brd = a.br
     r = balance(a)
     report(a, r)
 
@@ -173,7 +186,7 @@ def balance(a):
     floor = np.array([RAIL * r + x for r in range(a.rails) for x in FLOOR_X])
     coils = np.array([RAIL * r + x for r in range(a.rails) for x in COIL_X])
     sink = POCKET - a.t                                     # 床の磁石の上面が、レールの面からどれだけ低いか
-    tl, td = table(d, a.t, d, a.t, FLOOR_Y - ly, a.br), table(d, a.t, dshape, dt, FLOOR_Y, a.br)
+    tl, td = table(d, a.t, d, a.t, FLOOR_Y - ly, a.br), table(d, a.t, dshape, dt, FLOOR_Y, a.br, a.brd)
     xs = np.arange(XS0, RAIL * a.rails + 50.1, 1.0)
     tl, td = row(tl, floor, xs), row(td, floor, xs)
     cx = np.arange(114.0 + 30, RAIL * a.rails - 114 - 30 + 0.1, 1.0)     # 台車の中心
@@ -215,7 +228,7 @@ def balance(a):
 
 def report(a, r):
     cx, coils, dx, dt, dup, dshape, pol, w, fx, hf, hr, push = (r[k] for k in "cx coils dx dt dup dshape pol w fx hf hr push".split())
-    print(f"丸磁石 厚さ {a.t} mm・Br {a.br} T、台車 {a.mass * 1000:.0f} g（{w:.2f} N）、レール {a.rails} 枚。つり合いの計算 {r['steps']} 回、残り {r['left']:.3f} N")
+    print(f"丸磁石 厚さ {a.t} mm・Br {a.br:.2f} T（表面の中心 {a.br / 2 * a.t / np.hypot(a.t, R_DISC) * 1000:.0f} mT）・引っ込め {a.up} mm、台車 {a.mass * 1000:.0f} g（{w:.2f} N）、レール {a.rails} 枚。つり合いの計算 {r['steps']} 回、残り {r['left']:.3f} N")
     for h, f in r["lift"].items():
         print(f"  高さ {h:.0f} mm に保ったときの浮く力：平均 {f.mean():.2f} N、最小 {f.min():.2f}、最大 {f.max():.2f}")
     low = np.minimum(hf, hr)
@@ -228,7 +241,7 @@ def report(a, r):
     xs = np.arange(-200, 200.1, 4.0)
     tot = []
     for hh in (H_MIN, 3.5, H_MAX):
-        k = drive_force(xs, hh + dup, dshape, dt, a.br) * a.turns
+        k = drive_force(xs, hh + dup, dshape, dt, a.brd) * a.turns
         K = np.zeros((3, len(cx)))
         for c, x0 in enumerate(coils):
             for x, s in zip(dx, pol):
