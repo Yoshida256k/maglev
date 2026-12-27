@@ -24,7 +24,7 @@
 | 位置センサーの台（後付け） | 1 | `out/sensor_stand.stl`。下の「位置センサー」 |
 | M3 のねじ | ローラー 4、基板の台 4、ストッパー 4、コイル 18、ガイド 24 | **ローラーとコイルは、樹脂か真ちゅう**。鉄だと磁石に引き寄せられる |
 
-`out/` は Git に入っていません。下の「作り直す方法」で作れます。
+`out/` は Git に入っていません。STEP は [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取れます。印刷用の STL は、下の「作り直す方法」で作ります。
 
 ## 組み立て
 
@@ -98,11 +98,15 @@
 | `render_views.py` | 図（PNG） |
 | `hall_field.py` | 位置センサーの個数・距離ごとの正確さと、付け間違いの見つけやすさの計算 |
 | `render_friend.py` | 友人の部品だけの図。何の部品かを見るためのもの。`out/friend/` に書き出す（Git には入れない） |
-| `parts/` | 友人の STEP（**Git には入れていない**）。`re-ru.step`・`koiru.step`・`gaido.step`・`ro-ta.step`・`sokutei.step`・`wa-ku_1.step`・`zentai.step` |
+| `parts/` | 友人の STEP（**Git には入れていない**。[Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取る）。`re-ru.step`・`koiru.step`・`gaido.step`・`ro-ta.step`・`sokutei.step`・`wa-ku_1.step`・`zentai.step` |
 
 ## 作り直す方法
 
-友人の STEP を `parts/` に置いてから実行します（準備は [cad/README.md](../README.md)）。
+友人の STEP 7 個を [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取り、`parts/` に置いてから実行します（準備は [cad/README.md](../README.md)）。`gh` が使えるなら、リポジトリ直下で次のようにすると置けます。
+
+```
+gh release download cad-test-rail-2026-12-27 -D cad/test_rail/parts -p re-ru.step -p koiru.step -p gaido.step -p ro-ta.step -p sokutei.step -p wa-ku_1.step -p zentai.step
+```
 
 ```
 cd cad/test_rail
