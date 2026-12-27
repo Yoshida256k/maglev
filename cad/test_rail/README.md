@@ -24,7 +24,7 @@
 | 位置センサーの台（後付け） | 1 | `out/sensor_stand.stl`。下の「位置センサー」 |
 | M3 のねじ | ローラー 4、基板の台 4、ストッパー 4、コイル 18、ガイド 24 | **ローラーとコイルは、樹脂か真ちゅう**。鉄だと磁石に引き寄せられる |
 
-`out/` は Git に入っていません。STEP は [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取れます。印刷用の STL は、下の「作り直す方法」で作ります。
+`out/` は Git に入っていません。STEP と印刷用の STL は [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取れます。形を変えたときは、下の「作り直す方法」で作り直します。
 
 ## 組み立て
 
