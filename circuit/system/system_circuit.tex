@@ -1,6 +1,6 @@
 % 浮いてるミニ四駆：回路全体（6 枚。1 枚が 1 つの circuitikz 環境）
 % ビルド: python circuit/build.py system
-% ピンの番号は firmware/s3 の定義（pwm3.h・sections.h・console.h・hall.h・bridge/main.cpp）、部品は docs/材料表.md に合わせる
+% ピンの番号は firmware/s3 の定義（pwm3.h・sections.h・console.h・cart/adc.h・cart/imu.h・bridge/main.cpp）、部品は docs/材料表.md に合わせる
 \documentclass[multi={circuitikz}, border=10pt]{standalone}
 \usepackage{luatexja-fontspec}
 % Noto Sans CJK JP がなければ（Windows など）、BIZ UD ゴシックを使う
@@ -172,10 +172,10 @@
 %---- 台車 ----
 \node[chip, minimum width=3.6cm, minimum height=1.6cm] (CS) at (22.35,-14.9) {\ttl{台車の S3}\\[-1pt]\lbl{Super Mini}};
 \draw[radio] (GS.south) -- node[right, pos=0.6]{\sml{ESP-NOW（位置と速度を 1 ms ごとに送る）}} (CS.north);
-\node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×2}\\[-1pt]\kari{型番は未定}};
+\node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×6}\\[-1pt]\kari{型番は未定}};
 \node[chip] (IM) at (27.2,-14.4) {\lbl{IMU MPU6050}\ \kari{仮}};
 \node[chip] (BT) at (27.6,-15.4) {\lbl{電池 1 セル・充電}\ \kari{未定}};
-\draw[sig, -latex] (HL.east) -- node[above, inner sep=1pt]{\sml{GPIO1・2}} (CS.west);
+\draw[sig, -latex] (HL.east) -- node[above, inner sep=1pt]{\sml{6 本}} (CS.west);
 \draw[sig, -latex] (IM.west) -- (CS.east |- IM.west);
 \draw[lv, -latex] (BT.west) -- (CS.east |- BT.west);
 \board{(15.6,-16.1)}{(29.9,-13.5)}{台車}
@@ -447,15 +447,12 @@
 \sheet{(-9.8,8.0)}{6. 台車}{センサーを読み、位置と速度を 1 ms ごとに地上へ送る。台車に駆動用の電力は送らない（磁石だけで動く）}
 \draw[fill=white, line width=1pt] (-2.2,-2.6) rectangle (2.2,3.2);
 \node[align=center] at (0.1,0.3) {\ttl{台車の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
-\foreach \y/\t in {2.4/3V3, 1.2/GPIO1, 0.0/GPIO2, -1.2/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
+\foreach \y/\t in {2.8/3V3, 2.1/GPIO1, 1.5/GPIO2, 0.9/GPIO4, 0.3/GPIO5, -0.3/GPIO6, -0.9/GPIO7, -1.8/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
 \foreach \y/\t in {2.4/5V, 1.7/GPIO9, 1.1/GPIO8, -1.2/5V, -2.1/GND}{\node[left, inner sep=2pt] at (2.2,\y) {\sml{\t}};}
-\node[chip, minimum width=2.4cm, minimum height=1.6cm] (HA) at (-6.4,1.8) {\lbl{ホール A}\\[-1pt]\kari{型番は未定}};
-\node[chip, minimum width=2.4cm, minimum height=1.6cm] (HB) at (-6.4,-0.8) {\lbl{ホール B}\\[-1pt]\kari{型番は未定}};
-\draw[sig, -latex] (HA.east |- 0,1.2) -- (-2.2,1.2);
-\draw[sig, -latex] (HB.east |- 0,-0.6) -- (-3.6,-0.6) |- (-2.2,0.0);
-\draw[lv] (-2.2,2.4) -- (-4.6,2.4) node[circ]{} -- (HA.east |- 0,2.4);
-\draw[lv] (-4.6,2.4) \hopdown(-4.6,1.2) |- (HB.east |- 0,-0.2);
-\draw[cN] (HA.south) -- ++(0,-0.1) node[ground, scale=0.8]{} (HB.south) -- ++(0,-0.2) node[ground]{} (-2.2,-1.2) -- (-2.9,-1.2) node[ground]{};
+\node[chip, minimum width=2.7cm, minimum height=5.0cm] (HA) at (-6.2,0.6) {\lbl{ホールセンサー}\\[-1pt]\lbl{の基板（6 個）}\\[2pt]\sml{12.7 mm おき}\\[-1pt]\kari{型番は未定}};
+\draw[lv] (-2.2,2.8) -- (HA.east |- 0,2.8);
+\foreach \y/\n in {2.1/1, 1.5/2, 0.9/3, 0.3/4, -0.3/5, -0.9/6}{\draw[sig, -latex] (HA.east |- 0,\y) -- node[above, pos=0.3, inner sep=1pt]{\sml{\n 番}} (-2.2,\y);}
+\draw[cN] (HA.east |- 0,-1.8) -- (-2.2,-1.8) (-3.4,-1.8) node[circ]{} -- ++(0,-0.2) node[ground]{};
 \node[chip, minimum width=2.8cm, minimum height=1.7cm] (IMU) at (6.4,1.9) {\lbl{IMU}\\[-1pt]\sml{MPU6050 の基板}\\[-1pt]\kari{型番は仮}};
 \draw[lv] (2.2,2.4) -- (IMU.west |- 0,2.4);
 \draw[sig, latex-latex] (2.2,1.7) -- node[above, inner sep=1pt]{\sml{SDA}} (IMU.west |- 0,1.7);
@@ -467,14 +464,12 @@
 \board{(-8.0,-3.2)}{(8.3,4.1)}{台車}
 \node[chip] (G) at (0,6.0) {\lbl{地上の S3（4 枚目）}};
 \draw[radio] (0,3.2) -- node[right, pos=0.65]{\sml{ESP-NOW（2.4 GHz）}} (G.south);
-\foreach \i in {0,...,7}{
-  \pgfmathsetmacro{\yy}{2.9-0.62*\i}
-  \draw[fill=\ifodd\i cS!55\else cP!55\fi] (-9.6,\yy) rectangle ++(0.55,-0.5) node[midway, white]{\sml{\ifodd\i S\else N\fi}};}
-\node[anchor=north, align=center] at (-9.3,-2.2) {\sml{コース側の}\\[-3pt]\sml{マーカー磁石}\\[-3pt]\kari{間隔は仮}};
-\draw[cR, -latex, dashed, line width=0.7pt] (-8.95,1.8) -- (HA.west);
-\draw[cR, -latex, dashed, line width=0.7pt] (-8.95,-0.8) -- (HB.west);
+\foreach \yy in {2.9, 0.85, -1.2}{\draw[fill=cP!55] (-9.6,\yy) rectangle ++(0.5,-0.5) node[midway, white]{\sml{N}};
+  \draw[cR, -latex, dashed, line width=0.7pt] (-9.0,\yy-0.25) -- (HA.west |- 0,\yy-0.25);}
+\node[anchor=north, align=center] at (-9.25,-1.9) {\sml{レール側の}\\[-3pt]\sml{マーカー磁石}\\[-3pt]\sml{76 mm おき}};
 \node[note] at (-9.6,-4.0) {%
-  ・ホールセンサーは、3.3 V で動くアナログ出力の品を選ぶ。A と B は、1 波（N から次の N まで）の 1/4 ずらす\\
+  ・ホールセンサーは、3.3 V で動くアナログ出力の同じ品を 6 個。1 番が後ろ。磁石は全部同じ向きにする（決定 009）\\
+  ・6 個とも ADC1 のピン（GPIO1〜10）につなぐ。ADC2（GPIO11〜20）は無線と取り合いになるので使わない\\
   ・最初の試験は、センサーなしでもできる。IMU の基板は 3.3 V を作る IC が載っているので 5V ピンから動かす。AD0 は GND かつながないまま（番地 0x68）にする\\
   ・S3 を電池から動かすつなぎ方（5V ピンか 3V3 ピンか、昇圧がいるか）は、電池を決めるときに一緒に決める};
 \end{circuitikz}

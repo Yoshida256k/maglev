@@ -78,7 +78,7 @@ def main():
     st("INV DISABLE")
     state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    setp(COURSE=0, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
+    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
     st("INV SIM 0")
     st("INV DIR FWD")
     end = time.time() + 12
@@ -206,6 +206,10 @@ def main():
     fault("THETA_OFFSET が 180° 違う", "WRONGWAY", lambda: st("INV SPEED 5"))
     setp_off(THETA_OFFSET=90)
     run()
+    sim("OFFSET 180")   # ここから、ブレーキのつもりの力が逆に働く
+    fault("減速中に、逆に加速する", "WRONGWAY", lambda: st("INV STOP"))
+    sim("OFFSET 0")
+    run()
     fault("ESTOP コマンド", "CMD", lambda: g.send("INV ESTOP"))
     run()
     fault("非常停止ボタン", "ESTOP", lambda: g.send("INV TEST ESTOP"))
@@ -251,7 +255,7 @@ def main():
         check(f"リレー：{name}", st()["state"] == "SYNC" and float(s["v"]) * 3.6 > 0.8 * kmh and len(seen) >= 4
               and most <= 3 and late == 0 and float(s["cov_min"]) > 0.8,
               f"{float(s['v']) * 3.6:.2f} km/h、同時に最大 {most} 区間、間に合わなかった回数 {late}、"
-              f"模擬側で見た、磁石が通電区間に乗る割合の最小 {s['cov_min']}（無線の遅れを含む）")
+              f"模擬側で見た、磁石が通電区間に乗る割合の最小 {s['cov_min']}（無線の遅れを含む）、{d['fault']}")
         check("　電流が上限（2.5 A）以内", float(s["i_peak"]) < 2.75, f"最大 {s['i_peak']} A")
     fault("リレー運転中の ESTOP", "CMD", lambda: g.send("INV ESTOP"))
     time.sleep(0.1)

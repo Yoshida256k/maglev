@@ -6,7 +6,8 @@
 // SIM LOCK <0|1>        台車を押さえて動かなくする
 // SIM MUTE <ms>         その間、送信を止める
 // SIM JUMP <mm>         位置を飛ばす
-// SIM RAIL <mm>        直線のレール（両端で止まる壁つき）にする。0 で円
+// SIM RAIL <mm> [<磁極の間隔 mm> <駆動磁石の列 mm> <ohm> <mH>]
+//                       直線のレール（両端で止まる壁つき）にする。0 で円。[ ] を省くと円と同じ寸法・コイル
 // SIM HALL <0|1>        位置を、模擬のホールセンサーで読んで送る
 // SIM IMU <0|1>         模擬の IMU の角速度も使う（円のコース。SIM HALL 1 と一緒に使う）
 // SIM GAP <ms>          その間、マーカーを読めなくする
@@ -20,9 +21,11 @@
 
 namespace sim {
 
-static const float R = 0.48f, L = 0.38e-3f;  // 1 区間・1 相（要求仕様_ハード）
-static const float TAU = 0.0375f, TRACK = 3.0f, L_CART = 0.1875f;
-static const int N_SEC = 10;
+// 寸法 [m] と、1 区間・1 相のコイル [ohm, H]。円は要求仕様_ハード、直線は SIM RAIL で受け取る
+struct Dim { float tau, cart, R, L, sec; };
+static const Dim CIRCLE = {0.0375f, 0.1875f, 0.48f, 0.38e-3f, 0.3f};
+static Dim dim = CIRCLE;
+static const float TRACK = 3.0f;
 static const uint32_t DRIVE_TIMEOUT_US = 50000;
 
 static volatile bool enabled = false, locked = false;
@@ -47,12 +50,30 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 bool on() { return enabled; }
 bool hallOn() { return enabled && hall; }
 
-// マーカーの上のセンサー 2 個。中心と大きさのずれ、雑音も入れる
-void hallVolts(float wave, float &a, float &b) {
-  float t = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI;
-  float k = gapUntil && (int32_t)(millis() - gapUntil) < 0 ? 0 : 1;
-  a = 1700 + k * 310 * cosf(t) + (int)(esp_random() % 11) - 5;
-  b = 1600 + k * 270 * sinf(t) + (int)(esp_random() % 11) - 5;
+// マーカー磁石（同じ向き）の前のセンサー 6 個。波の形は、磁石の面から 15 mm の所の計算値（docs/decisions/009）。
+// 感度と中心のばらつき、取り付けのずれ（最大 0.4 mm）、雑音も入れる
+void hallVolts(float wave, float *v) {
+  using ::adc::N;
+  static const float H[N] = {210, 190, 205, 185, 220, 195}, C[N] = {1700, 1640, 1665, 1690, 1625, 1650}, OFF[N] = {0.3f, -0.4f, 0.1f, 0.4f, -0.2f, -0.3f};
+  static const float A[] = {-0.452f, 0.848f, 0.413f, 0.144f, 0.039f, 0.008f};  // 平均と、1〜5 倍の成分
+  const bool blind = gapUntil && (int32_t)(millis() - gapUntil) < 0;
+  static float ck[N], sk[N], made = 0;  // センサーの場所。1 波の長さが変わったときだけ計算する
+  for (int k = 0; made != wave && k < N; k++) {
+    float p = ((k - (N - 1) / 2.0f) / N + OFF[k] / wave) * 2 * (float)M_PI;
+    ck[k] = cosf(p), sk[k] = sinf(p);
+  }
+  made = wave;
+  const float t0 = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI, c0 = cosf(t0), s0 = sinf(t0);
+  uint32_t rnd = esp_random();
+  for (int k = 0; k < N; k++, rnd >>= 5) {
+    float c = c0 * ck[k] - s0 * sk[k], b1 = 0, b2 = 0;
+    for (int n = 5; n > 0; n--) {
+      float b0 = A[n] + 2 * c * b1 - b2;
+      b2 = b1, b1 = b0;
+    }
+    float f = blind ? -1 : A[0] + c * b1 - b2;  // 磁石がなければ、いちばん低い値のまま
+    v[k] = C[k] + H[k] * f + ((int)(rnd & 31) - 15.5f) * 0.3f;  // 雑音 ±4.7 mV
+  }
 }
 
 bool imuOn() { return enabled && gyro; }
@@ -96,14 +117,14 @@ void onDrive(const proto::SimDrive &d) {
 }
 
 // 磁石の列のうち、ON の区間に乗っている割合
-static float coverage(float pos, uint16_t sections) {
+static float coverage(float pos, uint16_t sections, const Dim &g) {
   const int N = 15;
   int hit = 0;
   for (int k = 0; k < N; k++) {
-    float p = pos - L_CART * (k + 0.5f) / N;
+    float p = pos - g.cart * (k + 0.5f) / N;
     if (p < 0) p += TRACK;
-    int s = (int)(p * (N_SEC / TRACK)) % N_SEC;
-    if (sections & (1u << s)) hit++;
+    int s = (int)(p / g.sec);
+    if (s < 16 && sections & (1u << s)) hit++;
   }
   return (float)hit / N;
 }
@@ -117,11 +138,13 @@ void step() {
   if (dt > 0.02f) dt = 0.02f;
   portENTER_CRITICAL(&mux);
   proto::SimDrive d = drv;
+  const Dim g = dim;
   bool ok = haveDrv && now - d.t_us < DRIVE_TIMEOUT_US;
   float pos = (float)(x - lap * (double)TRACK), v0 = v;
   portEXIT_CRITICAL(&mux);
 
-  const float cov = ok ? coverage(pos, d.sections) : 0, M = mass, KE_ = ke;
+  const float cov = ok ? coverage(pos, d.sections, g) : 0, M = mass, KE_ = ke;
+  const float R = g.R, L = g.L, TAU = g.tau;
   const bool live = ok && d.on && cov > 0;
   if (ok && d.on && cov < covMin) covMin = cov;
   const float vamp = live ? d.m_q15 / 32767.0f * d.vdc_10mv * 0.01f / 2 : 0, f = d.step_mhz * 1e-3f;
@@ -154,7 +177,7 @@ void step() {
   while (rail <= 0 && x >= (lap + 1) * (double)TRACK) lap++;
   while (rail <= 0 && x < lap * (double)TRACK) lap--;
   if (rail > 0) {
-    double lo = L_CART, hi = rail, c = x < lo ? lo : x > hi ? hi : x;
+    double lo = g.cart, hi = rail, c = x < lo ? lo : x > hi ? hi : x;
     if (c != x) {
       if (fabsf(v0) > 0.02f) hits++;
       x = c;
@@ -181,8 +204,8 @@ void fill(proto::Telemetry &t) {
 bool handleLine(const char *line) {
   if (strncmp(line, "SIM", 3) || (line[3] && line[3] != ' ')) return false;
   char sub[12] = "";
-  double a = 0;
-  int n = sscanf(line + 3, "%11s %lf", sub, &a);
+  double a = 0, e[4] = {};
+  int n = sscanf(line + 3, "%11s %lf %lf %lf %lf %lf", sub, &a, e, e + 1, e + 2, e + 3);
   if (!strcmp(sub, "ERR")) {
     portENTER_CRITICAL(&mux);
     float av = errN ? errSum / errN : 0, mx = errMax;
@@ -195,7 +218,7 @@ bool handleLine(const char *line) {
   bool ok = true;
   portENTER_CRITICAL(&mux);
   if (!strcmp(sub, "1") || (!strcmp(sub, "POS") && n == 2)) {
-    x = rail > 0 && n < 2 ? L_CART + 0.1 : a * 1e-3;
+    x = rail > 0 && n < 2 ? dim.cart + 0.1 : a * 1e-3;
     lap = rail > 0 ? 0 : (int)floor(x / TRACK);
     hits = 0;
     v = 0;
@@ -208,6 +231,7 @@ bool handleLine(const char *line) {
     gyro = false;
     gapUntil = 0;
     rail = 0;
+    dim = CIRCLE;
     drop = 0;
     locked = false;
     muteUntil = 0;
@@ -225,6 +249,11 @@ bool handleLine(const char *line) {
     locked = a != 0;
   } else if (!strcmp(sub, "RAIL") && n == 2 && (a == 0 || (a >= 250 && a <= 3000))) {
     rail = a * 1e-3f;
+    dim = CIRCLE;
+    lap = 0;
+  } else if (!strcmp(sub, "RAIL") && n == 6 && a <= 3000 && e[0] >= 5 && e[1] >= 1 && a >= e[1] + 10 && e[2] >= 0.01 && e[3] >= 0.001) {
+    rail = a * 1e-3f;
+    dim = {(float)e[0] * 1e-3f, (float)e[1] * 1e-3f, (float)e[2], (float)e[3] * 1e-3f, rail};  // 全体で 1 区間
     lap = 0;
   } else if (!strcmp(sub, "HALL") && n == 2) {
     hall = a != 0;
@@ -248,9 +277,9 @@ bool handleLine(const char *line) {
   portEXIT_CRITICAL(&mux);
   if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|RAIL|HALL|IMU|GAP|ERR|GET");
   else
-    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d",
+    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,
-        rail * 1000, ph, hall);
+        rail * 1000, ph, hall, dim.tau * 1000);
   return true;
 }
 

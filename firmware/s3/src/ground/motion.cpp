@@ -14,6 +14,8 @@ static double xTgt = 0;
 static float vCmd = 0, vref = 0, integ = 0;
 static float tStall = 0, tStop = 0, tIn = 0, tHold = 0;
 static float vWrong = 0;  // 目標と逆に走っている間の、最も遅かった速さ
+static float tWrong = 0;  // 逆走と見なせる状態が続いている時間 [s]
+static const float WRONG_S = 0.02f;  // これだけ続いたら止める。速さの読みの短い揺れでは止めない
 static bool arrived = false;
 
 static float clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -21,7 +23,7 @@ static float clamp(float v, float lo, float hi) { return v < lo ? lo : v > hi ? 
 void start(float v) {
   vref = v;
   vCmd = integ = 0;
-  tStall = tStop = 0;
+  tStall = tStop = tWrong = 0;
   vWrong = 1e9f;
   md = SPEED;
 }
@@ -111,7 +113,9 @@ Result step(float dt, double x, float v, float &m) {
   // 目標と逆に走っていて、遅くなるはずなのに速くなっている：THETA_OFFSET の間違いなど
   if (v * goal > 0) vWrong = 1e9f;
   vWrong = fminf(vWrong, fabsf(v));
-  if (v * goal <= 0 && fabsf(v) > 0.2f && fabsf(v) > vWrong + 0.15f) return WRONG_WAY;
+  bool wrong = v * goal <= 0 && fabsf(v) > 0.2f && fabsf(v) > vWrong + 0.15f;
+  tWrong = wrong ? tWrong + dt : 0;
+  if (tWrong >= WRONG_S) return WRONG_WAY;
   if (fabsf(v) > prm::V_MAX * 1.2f) return OVERSPEED;
 
   // --- 止まった・着いた ---

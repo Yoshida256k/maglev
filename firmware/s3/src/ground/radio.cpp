@@ -227,7 +227,7 @@ void begin() {
   outTexts = xQueueCreate(4, sizeof(proto::Text));
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);  // 省電力を切る（受信の遅れを減らす）
-  if (!startEspNow()) {
+  if (!tx.begin() || !startEspNow()) {
     Serial.println("[ground] esp_now_init failed");
     return;
   }

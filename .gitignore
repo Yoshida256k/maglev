@@ -5,3 +5,4 @@ log_*.txt
 Thumbs.db
 .venv/
 *.step
+cad/test_rail/out/

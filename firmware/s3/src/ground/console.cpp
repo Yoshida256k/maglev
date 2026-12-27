@@ -47,7 +47,7 @@ void begin() {
 }
 
 void poll(void (*onLine)(const char *)) {
-  while (reader.read(Serial1)) onLine(reader.buf);
+  if (reader.read(Serial1)) onLine(reader.buf);  // 1 回に 1 行だけ（serviceSerial と同じ理由）
 }
 
 void alive() { toWire("[ground] alive", 14); }

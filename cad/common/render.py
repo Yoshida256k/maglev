@@ -3,11 +3,12 @@ import vtk
 from jp_font import JP_FONT
 
 
-def actors(asm):
+def actors(asm, tol=0.2):
+    """tol を小さくすると、円がなめらかになる（0.02 くらいまで）"""
     out=[]
     for ch in asm.children:
         shp = ch.obj.val() if hasattr(ch.obj,"val") else ch.obj
-        pd = shp.toVtkPolyData(0.2, 0.05)
+        pd = shp.toVtkPolyData(tol, 0.05)
         m=vtk.vtkPolyDataMapper(); m.SetInputData(pd)
         a=vtk.vtkActor(); a.SetMapper(m)
         r,g,b,al = ch.color.toTuple() if ch.color else (0.7,0.7,0.7,1)

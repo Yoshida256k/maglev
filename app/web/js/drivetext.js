@@ -57,10 +57,11 @@ export function errorText(msg) {
 
 const HALL_ERRORS = [
   [/not calibrated/, "先にホールセンサーの校正をしてください"],
-  [/signal too small a=(\S+) b=(\S+)/, "マーカーの信号が小さすぎます（A の振れ $1 mV、B の振れ $2 mV）。センサーの高さと配線を確かめてください"],
-  [/move more than one wave/, "動かした距離が足りません。マーカーの 1 波（N から次の N）より長く動かしてください"],
+  [/signal too small n=(\d) h=(\S+)/, "$1 番のセンサーの信号が小さすぎます（振れ $2 mV）。磁石との距離と配線を確かめてください"],
+  [/move more than one wave/, "動かした距離が足りません。マーカー磁石の間隔より長く動かしてください"],
+  [/sensors do not match/, "6 個の信号がそろっていません。付ける順番・裏表・磁石との距離と、断線がないかを確かめてください"],
   [/run HALL CAL 1/, "先に「校正を始める」を押してください"],
-  [/WAVE out of range/, "1 波の長さは 2〜500 mm で入れてください"],
+  [/WAVE out of range/, "磁石の間隔は 2〜500 mm で入れてください"],
 ];
 export function cartErrorText(msg) {
   for (const [re, t] of HALL_ERRORS) { const m = msg.match(re); if (m) return t.replace(/\$(\d)/g, (_, i) => m[i]); }
@@ -77,7 +78,7 @@ export const PARAM_GROUPS = [
     VDC: "母線電圧。実際より小さくしない（電流の制限が甘くなる）",
     R_COIL: "コイルの抵抗（1 区間・1 相、2 個直列）", L_COIL: "コイルのインダクタンス（同上）",
     V_DROP: "IGBT とダイオードで減る電圧。測った値の 8 割にする。実際より大きくしない（電流が上限を超える）",
-    KE: "逆起電力（1 相のピーク）。0 の間は約 5 km/h で頭打ち。実際より大きくしない",
+    KE: "逆起電力（1 相のピーク）。0 の間は、速さが途中で頭打ちになる。実際より大きくしない",
     THETA_OFFSET: "電気角のずれ。「試験」の校正で決まる",
   }],
   ["電流と振幅の上限", {

@@ -39,6 +39,7 @@
 #include "radio.h"
 #include "sections.h"
 #include "console.h"
+#include "../common/status_led.h"
 
 namespace inv {
 
@@ -366,10 +367,24 @@ void begin() {
 // setup() の最後に呼ぶ。PWM の割り込みと同じコア 1 で、loop()（優先度 1）より優先する
 void startControl() { xTaskCreatePinnedToCore(controlTask, "control", 6144, nullptr, 5, nullptr, 1); }
 
+// 基板の RGB LED。表示だけなので、状態は mtx を取らずに読む（制御のタスクを待たせない）
+static void showLed() {
+  static uint32_t at = 0;
+  if (millis() - at < 50) return;
+  at = millis();
+  if (state == S_FAULT) return led::show(led::RED, led::FAST);
+  if (pwm3::sdHigh()) return led::show(led::YELLOW);  // コイルに電流を流せる状態
+  if (!ready || pwm3::estopPressed()) return led::show(led::RED);
+  if (simOn) return led::show(led::PURPLE);
+  if (radio::cart().ageUs > 500000) return led::show(led::BLUE, led::SLOW);
+  led::show(beatOn && !beatStale() ? led::CYAN : led::GREEN);
+}
+
 void service() {
   pwm3::kick(pwm3::BEAT_LOOP);
   probe::poll();
   printReport();
+  showLed();
 }
 
 static void control() {

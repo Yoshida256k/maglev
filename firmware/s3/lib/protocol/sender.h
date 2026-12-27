@@ -1,6 +1,9 @@
 // ESP-NOW の送信を、必ず 1 つずつにする。地上・台車の両方が使う。
 // 前の送信の完了通知（0.7〜1.0 ms 後）より先に次を頼むことを続けると、数秒で送信だけが ESP_ERR_ESPNOW_NO_MEM のまま
 // 止まり、戻らなくなる（2026-12-26 に実測。受信は動き続ける）。
+// 完了通知の関数が「終わってから」次を頼む。関数の途中で別のコアから頼むと、電波が混んでいるときに、次の完了通知が
+// 来ないまま固まる（2026-12-27 に実測：混んだ電波で約 100 秒に 11 回 → 0 回）。そこで、無線の処理と同じコア 0 の、
+// 無線（優先度 23）より低いタスクを通して知らせる。このタスクが動くのは、無線の処理が手を離した後になる
 #pragma once
 #include <Arduino.h>
 #include <WiFi.h>
@@ -14,6 +17,12 @@ namespace proto {
 class Sender {
  public:
   std::atomic<uint32_t> errors{0}, failed{0}, stuck{0};  // 頼めなかった、相手に届かなかった、完了通知が来なかった回数
+
+  // after：次を送れるようになったときに呼ぶ（なくてもよい）
+  bool begin(void (*after)() = nullptr) {
+    notify = after;
+    return xTaskCreatePinnedToCore(doneTask, "txdone", 3072, this, 20, &done, 0) == pdPASS;
+  }
 
   // 前の送信が終わっていなければ、何もせず false。どのタスクから呼んでもよい
   bool send(const uint8_t *mac, const void *data, size_t len) {
@@ -32,18 +41,16 @@ class Sender {
 
   bool free() {
     uint32_t s = since;
-    if (s && (int32_t)(millis() - s) > 200) {  // 完了通知が来なくなったときの保険
-      if (since.compare_exchange_strong(s, 0)) stuck++;
-    }
+    if (s && (int32_t)(millis() - s) > HANG_MS && !hung.exchange(true)) stuck++;
     return since == 0;
   }
 
   void onSent(esp_now_send_status_t status) {  // 完了通知から呼ぶ
     if (status != ESP_NOW_SEND_SUCCESS) failed++;
-    since = 0;
+    if (done) xTaskNotifyGive(done);
   }
 
-  bool broken() const { return row >= 20; }  // 続けて頼めない。restart() が必要
+  bool broken() const { return hung || row >= 20; }  // 固まった、または続けて頼めない。restart() が必要
 
   // 無線を入れ直す。この後、esp_now_init() とコールバック・相手の登録をやり直す
   void restart() {
@@ -57,9 +64,25 @@ class Sender {
     esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
     since = 0;
     row = 0;
+    hung = false;
   }
 
  private:
+  // 完了通知は、相手に届かないときでも 10 ms、混んだ電波でも 30 ms 以内に来た（実測）。固まると、待っても戻らない
+  static const int32_t HANG_MS = 100;
+
+  static void doneTask(void *self) {
+    Sender *s = (Sender *)self;
+    for (;;) {
+      ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+      s->since = 0;
+      if (s->notify) s->notify();
+    }
+  }
+
+  TaskHandle_t done = nullptr;
+  void (*notify)() = nullptr;
+  std::atomic<bool> hung{false};
   std::atomic<uint32_t> since{0};  // 送信を頼んだ時刻。0 = 空いている
   std::atomic<int> row{0};         // 続けて頼めなかった回数
 };

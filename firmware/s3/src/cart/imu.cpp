@@ -238,6 +238,8 @@ bool speed(float &mm_s) {
   return ok;
 }
 
+bool missing() { return cfg.on && !found; }
+
 static bool calibrate() {
   uint32_t w0 = windows;
   restartWindow = true;

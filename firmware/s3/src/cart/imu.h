@@ -11,6 +11,7 @@ constexpr int PIN_SDA = 9, PIN_SCL = 8;  // GPIO（2026-12-27 に作った台車
 
 void begin();                      // 保存した校正を読み、読み取りを始める
 bool speed(float &mm_s);           // 角速度 × 半径 [mm/s]（FWD が正）。使わない・読めていないときは false
+bool missing();                    // 使う設定なのに、つながっていない
 bool handleLine(const char *line); // "IMU ..."
 
 }  // namespace imu
