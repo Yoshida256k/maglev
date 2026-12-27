@@ -2,7 +2,7 @@
 //   1 kHz で TELEMETRY（位置・速度・時刻）を地上へ送る。位置はホールセンサー（hall.cpp）で測る。使っていなければ「決まっていない」とする
 //   SIM 1 で走行を模擬し、その位置と速度を送る（sim.cpp）
 //   PING には台車の時刻を足して PONG を返す（地上が 2 台の時計を合わせるため）
-//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."・"HALL ..."・"PLACE <mm>"（この 3 つは、地上から無線でも受け付ける）
+//   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."・"HALL ..."・"IMU ..."・"PLACE <mm>"（この 4 つは、地上から無線でも受け付ける）
 #include <Arduino.h>
 #include <WiFi.h>
 #include <esp_now.h>
@@ -12,6 +12,7 @@
 #include <atomic>
 #include "../common/board_info.h"
 #include "hall.h"
+#include "imu.h"
 #include "reply.h"
 #include "sim.h"
 
@@ -92,12 +93,11 @@ static bool command(const char *line) {
   double mm;
   if (sscanf(line, "PLACE %lf", &mm) == 1) {  // 台車を置いた位置を教える（模擬では、その位置に置く）
     if (sim::on()) sim::place(mm);
-    if (sim::hallOn()) delay(60);  // 模擬のセンサーが新しい位置に追いつくまで
     bool used = hall::on() && (!sim::on() || sim::hallOn());
     say("OK PLACE x=%.1f hall=%d ok=%d", mm, used, used ? hall::place(mm) : sim::on());
     return true;
   }
-  return sim::handleLine(line) || hall::handleLine(line);
+  return sim::handleLine(line) || hall::handleLine(line) || imu::handleLine(line);
 }
 
 // 前の送信が終わるのを、次の 1 ms まで待つ
@@ -116,6 +116,7 @@ static void telemetryTask(void *) {
     if (xTaskGetTickCount() - wake > 1) wake = xTaskGetTickCount();  // 遅れた分を、後から取り返そうとしない
     sim::step();
     hall::step();
+    sim::checkHall();
     uint32_t now = micros();  // 測った時刻。送信が空くのを待つ前に取る
     if (!peerAdded) continue;
     if (xQueuePeek(outbox, &o, 0)) {
@@ -157,6 +158,7 @@ void setup() {
   delay(1500);
   printBoardInfo();
   hall::begin();
+  imu::begin();
   texts = xQueueCreate(4, sizeof(proto::Text));
   outbox = xQueueCreate(6, sizeof(Out));
 
