@@ -302,6 +302,12 @@ const OFF = "停止（出力なし）";
 // コイルの電流（data-v。上限を 1、＋ が N）と、描いた磁力線の点の数
 const coils = () => page.locator(".c-coil").evaluateAll((e) => e.map((x) => +x.dataset.v));
 const ink = () => page.evaluate(() => { const c = document.querySelector(".d-field"); return c.width && c.height ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 40).length : 0; });
+// 図の色の数：赤（N）・青（S）・灰色（磁力線）
+const hues = () => page.evaluate(() => {
+  const c = document.querySelector(".d-field"), d = c.getContext("2d").getImageData(0, 0, c.width || 1, c.height || 1).data, n = { red: 0, blue: 0, gray: 0 };
+  for (let i = 0; i < d.length; i += 4) if (d[i + 3] > 40) { const k = d[i] - d[i + 2]; n[k > 60 ? "red" : k < -60 ? "blue" : "gray"]++; }
+  return n;
+});
 // 磁界の進む向き：0.4 秒の間に、3 相の値から求めた電気角がどれだけ増えたか [°]
 const turn = () => page.evaluate(async () => {
   const deg = () => { const [u, v, w] = [...document.querySelectorAll(".c-coil")].slice(0, 3).map((e) => +e.dataset.v); return Math.atan2(u * Math.sqrt(3), v - w) * 180 / Math.PI; };
@@ -367,6 +373,8 @@ check("動かせる範囲の外は断る", await toast(/目標は 315〜600 mm/)
 await move(500);
 check("センサーなしで動かす（確認が 1 回出る）", await isState("センサーなしで移動中") && dialogs.length === 1);
 check("動かす間、コイルの磁界を描く", await until(async () => await ink() > 500) && /A.*mT.*計算値/.test(await text(".d-power")), await text(".d-power"));
+const hue = await hues();
+check("ふだんはカラーで、磁力線は出ない", hue.red > 500 && hue.blue > 500 && hue.gray < (hue.red + hue.blue) / 100 && await page.locator('.d-look .sel[data-v="color"]').count() === 1, JSON.stringify(hue));
 await shot("直線_センサーなし_1280x800");
 check("着いたら知らせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000));
 check("台車が目標にいる", Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
@@ -374,7 +382,13 @@ await move(360, 1);
 await isState("センサーなしで移動中");
 check("往復して、元の位置に戻る", await toast(/目標まで動かしました/, 12000) && await isState(OFF, 4000) && Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
 await move(360, 0, 0.3);
-await isState("センサーなしで移動中"); await sleep(1300);
+await isState("センサーなしで移動中");
+const slow = performance.now();
+await click('.d-look [data-v="lines"]');
+check("「磁力線」を選ぶと、色を塗らずに線で描く", await until(async () => { const n = await hues(); return n.gray > 500 && !n.red && !n.blue; }, 500), JSON.stringify(await hues()));
+await click('.d-look [data-v="color"]');
+check("「カラー」に戻すと、線が消える", await until(async () => { const n = await hues(); return n.red > 500 && n.blue > 500 && n.gray < (n.red + n.blue) / 100; }, 500), JSON.stringify(await hues()));
+await sleep(Math.max(0, 1300 - (performance.now() - slow)));
 await click(".d-open .d-stop");
 check("途中で止められる", await isState(OFF, 4000) && await X() > 361 && await X() < 499, `${await text(".d-x")} mm`);
 await idle();
@@ -430,7 +444,7 @@ await click(".d-set summary");
 // リレーなしの円は 1 区間 1 A までなので、KE = 0 のままでは約 1.8 km/h しか出ない。模擬の台車の逆起電力（0.9）を入れる
 for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
-check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()));
+check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()) && !(await page.locator(".d-look").isVisible()));
 await click(".d-set summary");
 await click(".d-simon");
 check("円でも、模擬走行を始められる", await until(async () => (await text(".d-radio")) === "無線 OK" && await page.locator(".d-sim").isVisible()));

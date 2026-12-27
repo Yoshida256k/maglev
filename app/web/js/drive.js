@@ -28,6 +28,7 @@ export function createDrive(root, api) {
   let H = {}, hAt = 0, hallWait = 0;           // 台車のホールセンサーの命令への返事（"CART OK HALL ..."）
   let sens = null, sensAt = 0, sensAsked = 0;  // 台車のセンサーの今の値（"OK INV SENS ..."）
   let cur = { amp: 0, lag: 0, over: false };   // コイルの電流（計算値）
+  let look = "color";                          // 磁界の見せ方。磁力線（lines）は、選んだときだけ。覚えないので、開くたびにカラーから
   let P = {};                                  // パラメータ: 名前 → { v, def, min, max, unit }
   let armed = false;                           // この接続で、出力を入れる確認をしたか
   let run = null;                              // 実行中の手順（start()）
@@ -91,7 +92,8 @@ export function createDrive(root, api) {
         <h2>コース <span class="tag d-maptag"></span></h2>
         <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
         <p class="d-power"></p>
-        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span><i class="k-on"></i>ON の区間</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
+        <div class="d-row only-line"><span class="d-name">磁界</span><div class="seg two d-look"><button data-v="color">カラー</button><button data-v="lines">磁力線</button></div></div>
+        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>ON の区間</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
       </section>
       <details class="card d-sens"></details>
       <div class="d-more">
@@ -247,6 +249,9 @@ export function createDrive(root, api) {
     start(`INV MOVE ${S.mTarget} ${S.mSpeed} ${S.mM}${S.trips ? ` ${S.trips}` : ""}`, "MOVE", false);
   });
   on(".d-set-here", () => api.send(`INV PLACE ${S.place}`));
+  const setLook = (v) => { look = v; seg(".d-look", v); root.classList.toggle("look-lines", v === "lines"); };
+  on(".d-look button", (b) => { setLook(b.dataset.v); drawCourse(); });
+  setLook(look);
   on(".d-mode button", (b) => { S.mode = b.dataset.v; save(); paramsChanged(); paint(); });
   q(".d-here").addEventListener("change", (e) => {
     const v = parseFloat(e.target.value);
@@ -522,7 +527,7 @@ export function createDrive(root, api) {
       sub: moving ? (v > 0 ? "前へ" : "後へ") : `1 周 ${track} mm`,
     });
     const relay = val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : -1, i = Math.abs(cur.amp), live = now - devAt < STALE_MS;
-    course.drawCoils({ amp: live ? cur.amp / val("I_COIL_MAX", 2.5) : 0, deg: spin.at(now), on: relay });
+    course.drawCoils({ amp: live ? cur.amp / val("I_COIL_MAX", 2.5) : 0, deg: spin.at(now), on: relay, lines: look === "lines" });
     text(".d-power", !live || !i ? "コイルに電流は流れていない" : `コイルの電流 ${i.toFixed(1)} A${cur.over ? " 以下" : ""}` +
       `${line() ? `・真上で約 ${(i * MT_PER_A).toFixed(1)} mT` : ""}（計算値）${spin.rate < 1 ? `　図は ${(1 / spin.rate).toFixed(0)} 分の 1 の速さ` : ""}`);
     cancelAnimationFrame(raf);

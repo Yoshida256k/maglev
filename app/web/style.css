@@ -280,7 +280,8 @@ details.sub { margin-top: 12px; } details.sub summary { color: var(--dim); font-
 .c-stop { fill: rgba(255, 69, 58, .28); } .c-tick { stroke: var(--dim); } .c-way { font-size: 14px !important; }
 .d-course.line { max-height: none; } .d-course.line .c-sec { stroke-width: 8; } .d-course.line .c-cart { stroke-width: 26; opacity: .5; } .d-course.line text { font-size: 15px; }
 .d-view { position: relative; } .drive.line .d-view { max-width: min(1040px, 150vh); margin: 0 auto; } .d-field { position: absolute; left: 0; top: 0; width: 100%; } .d-course { position: relative; }
-.d-power { margin: 4px 0 0; font-size: 14px; }
+.d-power { margin: 4px 0 0; font-size: 14px; } .d-look { max-width: 320px; }
+.drive.line:not(.look-lines) .c-coil { fill: #fff; } .look-lines.line .k-deep { display: none; }   /* カラーでは、向きは地の色と N・S の文字で分かるので、矢印は白 */
 /* コイル：直線は巻線の断面と矢印、円は点（--a は電流の大きさ） */
 .c-top { stroke: #7d838d; stroke-width: 3; } .c-wire { fill: #a9744a; } .d-course .c-phase { fill: var(--text); font-weight: 600; }
 .c-coil { fill: #7d838d; } .c-coil.n { fill: var(--pole-n); } .c-coil.s { fill: var(--pole-s); } .d-course .c-pole { fill: var(--text); font-weight: 700; }

@@ -92,15 +92,15 @@ export function createCourse(svg, canvas, onPick) {
     });
     lines(-1);
   }
-  // 磁力線の準備。電流が流れる区間（ビット）が変わったときだけ、やり直す
+  // 磁界の図の準備。電流が流れる区間（ビット）が変わったときだけ、やり直す
   let fed = 0;
   function lines(on) {
     fed = on;
-    field.layout({ w: 800, h: YS - 12, xs: coils.map((k) => k.x), live: coils.map((k) => !!(on & bit(k))), y: YR + 17, r: COIL_R * W / track, top: YR - 12 });
+    field.layout({ w: 800, h: YS - 12, xs: coils.map((k) => k.x), live: coils.map((k) => !!(on & bit(k))), y: YR + 17, r: COIL_R * W / track, face: YR, top: YR - 12 });
   }
   const bit = (k) => 1 << Math.min(nSec - 1, Math.floor(k.mm / secLen));
 
-  // コイルの電流。p: { amp（電流のピーク ÷ 上限）, deg（電気角）, on（ON の区間のビット） }。符号は、＋ が上（台車の側）が N
+  // コイルの電流。p: { amp（電流のピーク ÷ 上限）, deg（電気角）, on（ON の区間のビット）, lines（磁力線で描く） }。符号は、＋ が上（台車の側）が N
   function drawCoils(p) {
     const wave = [0, 1, 2].map((i) => p.amp * coilWave(i, p.deg));
     let on = 0;
@@ -118,7 +118,7 @@ export function createCourse(svg, canvas, onPick) {
     });
     if (!line) return;
     if (on && p.amp && on !== fed) lines(on);
-    field.draw(on ? wave : [0, 0, 0]);
+    field.draw(on ? wave : [0, 0, 0], p.lines);
   }
 
   // s: { x, len（台車の長さ）, ok（位置が使えるか）, on（ON の区間のビット）, target（null = なし）, est（センサーなしの推定の位置。null = なし）, mid, sub }
