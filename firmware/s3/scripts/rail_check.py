@@ -1,4 +1,4 @@
-"""直線のレールでの運転（センサーなし・ホールセンサーあり）を、S3 2 台だけで確かめる。約 1 分。
+"""直線のレールでの運転（センサーなし・ホールセンサーあり）を、S3 2 台だけで確かめる。約 2 分。
 
 台車のボードが走行を模擬する（SIM RAIL：両端に壁のある、最初の試験用レール 687 mm）。モーターも配線もいらない。
 本物の磁石・コイルでの推力や精度は、ここでは分からない（制御のつながりと、端で止まることの確認）。
@@ -187,6 +187,20 @@ def main():
     setp(V_DROP=0)
     sim("DROP 0")
 
+    # --- 重さ・推力・引っかかりを、試験用レールの計算値にした台車（操作アプリの「脱調の見込み」と同じ値） ---
+    off()
+    sim("CART 0.41 0.32 0.14 1.3 1"), sim("1")
+    setp(HOLD_TIMEOUT=300)
+    for acc, m, name, ok in ((0.5, 0.3, "加速 0.5：ついてくる", lambda e, x: abs(e) < 15), (4, 0.3, "加速 4：脱調する（57 mm 以上ずれる）", lambda e, x: abs(e) > 57),
+                             (0.5, 0.1, "強さ 0.1：動き出さない", lambda e, x: abs(x - 330) < 3)):
+        off()
+        setp(ACC_OPEN=acc)
+        d, ls, s = go(330, f"MOVE 580 2 {m}")
+        x = float(s["x_mm"])
+        check(f"計算値の台車、{name}", d["fault"] == "NONE" and ok(x - 580, x), f"{x:.1f} mm（目標 580）、計算 {s['step_us']} µs")
+    off()
+    setp(ACC_OPEN=0.5, HOLD_TIMEOUT=2000)
+
     # --- ホールセンサー（模擬）：校正 → 位置を見て動かす ---
     off()
     sim("0")
@@ -205,7 +219,7 @@ def main():
     check("本物の入力の読み取り（6 個）が 0.5 ms 以内で、無線の回数が 8 割以上残り、途切れは 20 ms 未満",
           k["read"] == "1" and float(k["us"]) < 500 and rx > 0.8 * base > 0 and gap < 20, f"{k['us']} µs、毎秒 {base:.0f} → {rx:.0f} 回、途切れ 最大 {gap:.1f} ms")
     check("つながっていない入力では校正できない", far("HALL CAL 0").startswith("ERR"))
-    sim("RAIL 687 57 228 1.07 1.2"), sim("1"), far("SIM HALL 1")
+    sim("RAIL 687 57 228 1.07 1.2"), sim("CART 0.4 0.32 0.3 0 0"), sim("1"), far("SIM HALL 1")
     time.sleep(0.1)
     check("校正する前は使えない", "not calibrated" in far("HALL 1"))
     check("校正する前は、位置なし", st()["pos"] == "0")
