@@ -135,6 +135,36 @@ static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
 
 static QueueHandle_t texts;  // 台車からの返事。loop() が表示する
 
+// ---- 台車のセンサーの値（画面に出すだけ） ----
+static proto::Sensors lastSensors;
+static volatile bool haveSensors = false;
+static volatile uint32_t sensorsMs = 0;  // 受けた時刻
+static bool looking = false;             // INV SENS を受けてからしばらくの間、台車に「見ている」と伝える
+static uint32_t lookMs = 0;
+static const uint32_t LOOK_MS = 2000;
+
+float sensorsAgeMs() {
+  if (!haveSensors) return 99999;
+  uint32_t at = sensorsMs;  // 先に読む（受信は別のコアで進むので、後から読むと millis() を追い越すことがある）
+  return fminf(millis() - at, 99999);
+}
+
+void printSensors() {
+  lookMs = millis();
+  looking = true;
+  float age = sensorsAgeMs();
+  portENTER_CRITICAL(&mux);
+  proto::Sensors s = lastSensors;
+  portEXIT_CRITICAL(&mux);
+  auto on = [&](uint16_t f) { return (s.flags & f) != 0; };
+  out.printf("OK INV SENS age_ms=%.0f hall=%d hcal=%d hbusy=%d hread=%d hsim=%d v=%u,%u,%u,%u,%u,%u amp=%.2f "
+             "imu=%d ion=%d ical=%d clip=%d rate=%.2f yaw=%.1f acc=%.3f,%.3f,%.3f temp=%.1f err=%u\n",
+             age, on(proto::HALL_ON), on(proto::HALL_CAL), on(proto::HALL_BUSY), on(proto::HALL_READ), on(proto::HALL_SIM),
+             s.hall_mv[0], s.hall_mv[1], s.hall_mv[2], s.hall_mv[3], s.hall_mv[4], s.hall_mv[5], s.hall_amp / 1000.0,
+             on(proto::IMU_FOUND), on(proto::IMU_ON), on(proto::IMU_CAL), on(proto::IMU_CLIP), s.rate, s.yaw,
+             s.acc_mg[0] / 1000.0, s.acc_mg[1] / 1000.0, s.acc_mg[2] / 1000.0, s.temp_10 / 10.0, s.imu_errors);
+}
+
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
   if (proto::valid(data, len, proto::TELEMETRY, sizeof(proto::Telemetry))) {
@@ -145,6 +175,12 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
     onPong(p, now);
+  } else if (proto::valid(data, len, proto::SENSORS, sizeof(proto::Sensors))) {
+    portENTER_CRITICAL(&mux);
+    memcpy(&lastSensors, data, sizeof(lastSensors));
+    portEXIT_CRITICAL(&mux);
+    sensorsMs = millis();
+    haveSensors = true;
   } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
     xQueueSend(texts, data, 0);
   } else if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
@@ -255,8 +291,9 @@ void poll() {
     if (tx.send(BCAST, &h, sizeof(h))) lastHello = nowMs;
     else waiting = true;
   }
+  if (looking && nowMs - lookMs >= LOOK_MS) looking = false;
   if (cartAlive() && nowMs - lastPing >= PING_PERIOD_MS) {
-    proto::Ping p{{proto::VERSION, proto::PING}, seq, micros(), 0};
+    proto::Ping p{{proto::VERSION, proto::PING}, seq, micros(), 0, looking};
     if (tx.send(peerMac, &p, sizeof(p))) seq++, lastPing = nowMs;
     else waiting = true;
   }

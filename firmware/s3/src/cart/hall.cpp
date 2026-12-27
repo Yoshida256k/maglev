@@ -27,7 +27,7 @@ static const float SPAN_MIN = 25;  // これより振れが小さければ、マ
 // 正しく付いていれば、大きさは台車のどこでもほぼ同じ（計算では平均の 0.86〜1.13 倍）。1 個の裏返し・入れ違い・断線では 0.68 倍以下になる所がある
 static const float AMP_LO = 0.75f, AMP_HI = 1.35f;
 static const uint32_t STALE_US = 20000;  // これより古い値しかなければ、読めていない
-static const uint32_t LOOK_MS = 3000;  // 使っていなくても、HALL の命令を受けてからこの間は、表示のために読む
+static const uint32_t LOOK_MS = 3000;  // 使っていなくても、HALL の命令か look() からこの間は、表示のために読む
 // 追いかける計算（PLL）。1 波の中の角度のずれから、位置と速度をなめらかに求める
 static const float WN = 2 * (float)M_PI * 15, KP = 2 * WN, KI = WN * WN;
 // マーカーを読めない間、IMU の角速度で位置をつないでよい距離 [波] と時間 [s]。これを超えたら、位置は使わない
@@ -38,7 +38,7 @@ static bool wasSim = false, placed = false, seen = false, calib = false;
 static float volt[N];                     // 電圧 [mV]
 static float amp = 0;                     // 大きさ（1 が校正のとき）
 static bool fresh = false;                // 電圧を読めている
-static volatile uint32_t askedMs = 0;     // 最後に HALL の命令を受けた時刻（LOOK_MS）
+static volatile uint32_t askedMs = 0;     // 最後に HALL の命令か look() を受けた時刻（LOOK_MS）
 static double turns = 0;                  // 追いかけた位置 [波]
 static float vel = 0;                     // [波/s]
 static double zero = 0;                   // turns = 0 のときの位置 [mm]
@@ -212,6 +212,18 @@ void IRAM_ATTR fill(proto::Telemetry &t) {
   t.flags = placed && seen ? proto::POS_VALID : 0;
   portEXIT_CRITICAL(&mux);
 }
+
+void IRAM_ATTR fill(proto::Sensors &s) {
+  const Cal &c = cal();
+  portENTER_CRITICAL(&mux);
+  s.flags |= (c.on ? proto::HALL_ON : 0) | (c.h[0] > 0 ? proto::HALL_CAL : 0) | (calib ? proto::HALL_BUSY : 0) |
+             (fresh ? proto::HALL_READ : 0) | (wasSim ? proto::HALL_SIM : 0);
+  for (int k = 0; k < N; k++) s.hall_mv[k] = fresh ? (uint16_t)lroundf(fmaxf(volt[k], 0)) : 0;
+  s.hall_amp = seen ? (uint16_t)lroundf(fminf(amp, 60) * 1000) : 0;
+  portEXIT_CRITICAL(&mux);
+}
+
+void look() { askedMs = millis(); }
 
 bool place(double mm) {
   if (!on()) return false;

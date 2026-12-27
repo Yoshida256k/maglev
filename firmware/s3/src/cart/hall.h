@@ -14,6 +14,8 @@ bool on();                                // ホールセンサーの位置を�
 bool ready();                             // 使っていて、今の位置が分かっている
 void step();                              // 1 ms ごとに呼ぶ
 void fill(proto::Telemetry &t);           // 位置・速度・印を入れる
+void fill(proto::Sensors &s);             // 画面に出す、今の電圧・状態を入れる
+void look();                              // 使っていなくても、この後しばらくは表示のために読む
 float simError();                         // 模擬走行のとき：計算した位置と、模擬の本当の位置の差 [mm]。位置がなければ NAN
 bool place(double mm);                    // 今の位置を教える。使っていなければ false
 bool handleLine(const char *line);        // "HALL ..."

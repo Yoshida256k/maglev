@@ -21,6 +21,7 @@
 //                       LOST は、通信用の S3 が「相手が切れた」と伝えるもの。すぐ途切れたとみなす
 //                       合図が届いている間、もう片方（USB と、通信用の S3 への線）からは、止める・見る命令しか受けない
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
+// INV SENS              台車のセンサー（ホール・IMU）の今の値。走行中も、どちらの側からも聞ける
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
 // INV TEST ESTOP|OC|SDLOW|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
@@ -147,10 +148,10 @@ static void printReport() {
       buf, sizeof(buf),
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
       "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
-      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f\n",
+      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f sens_ms=%.0f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
-      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0);
+      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0, radio::sensorsAgeMs());
   out.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
@@ -618,6 +619,7 @@ static bool allowed(const char *sub, bool wire) {
 }
 
 static bool command(const char *line, const char *sub, const char *arg, bool wire) {
+  if (!strcmp(sub, "SENS")) return radio::printSensors(), true;  // 見るだけで、運転の状態には関係しない
   Lock l;
   if (!allowed(sub, wire)) return true;
 
