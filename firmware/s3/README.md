@@ -307,7 +307,7 @@ IMU からは角速度の**変化**だけを使います。MPU6050 の弱点の�
 | SD が外から Low に引かれた（`SDLOW`） | SD = Low |
 | 台車の値が `RADIO_TIMEOUT`（20 ms、仮）より古い（`RADIO`） | SD = Low |
 | 台車が位置を見失った（`POS`）、位置が飛んだ（`POSJUMP`）、模擬の値だった（`SIM`） | SD = Low |
-| 動かない（`STALL`）、目標と逆に加速する状態が 10 ms 続いた（`WRONGWAY`）、速すぎる（`OVERSPEED`）、直線のレールの端を越えた（`END`） | SD = Low |
+| 動かない（`STALL`）、目標と逆に加速する状態が 20 ms 続いた（`WRONGWAY`）、速すぎる（`OVERSPEED`）、直線のレールの端を越えた（`END`） | SD = Low |
 | `INV ESTOP`（`CMD`） | SD = Low |
 | 表示・コマンド側か、制御側のプログラムが 100 ms 止まった（`LOOP`） | PWM の割り込みが SD = Low にする。500 ms でウォッチドッグが再起動する |
 | 異常終了（パニック）・再起動 | 最初に SD = Low にする |
