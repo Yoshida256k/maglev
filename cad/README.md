@@ -14,7 +14,7 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 
 | 図 | 内容 |
 |---|---|
-| [t_overall.png](test_rail/t_overall.png) | **最初の試験で使うレール**（友人の CAD、687 mm）と台車。くわしくは [test_rail](test_rail/README.md) |
+| [t_overall.png](test_rail/t_overall.png) | **最初の試験で使うレール**（メンバーの CAD、687 mm）と台車。くわしくは [test_rail](test_rail/README.md) |
 | [s_overall.png](plan2_floor_drive/s_overall.png) | 本番の寸法で作った直線のレール（600 mm・2 区間）と基板一式。最初の試験では使わないが、基板の並べ方の参考にする |
 | [f_system.png](plan2_floor_drive/f_system.png) | 円のコースと基板一式 |
 | [e_boards.png](plan2_floor_drive/e_boards.png) | 基板の拡大 |
@@ -29,7 +29,7 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 
 ## フォルダ
 
-- `test_rail/`：最初の試験用レール。友人の STEP を読んで、台車のシャーシとストッパーを足す（[decisions/008](../docs/decisions/008_最初の試験用レール.md)）
+- `test_rail/`：最初の試験用レール。メンバーの STEP を読んで、台車のシャーシとストッパーを足す（[decisions/008](../docs/decisions/008_最初の試験用レール.md)）
 - フォルダ: `plan1_side_drive/`（第一案：側面駆動）、`plan2_floor_drive/`（第二案：床下駆動）、`comparison/`（比較 PDF の生成と切り抜き済みの図）
 - `common/shapes.py`・`common/render.py`: 両案で共通の形状の関数と、3D の図を描く関数（各案にコピーを置かず、ここを直す）。`shapes.py` の `CircleTrack`・`StraightTrack` は、同じ部品の並べ方で円と直線の両方を作るためのもの
 - `common/electronics.py`: 基板・電源・配線の形。`common/clearance.py`: 干渉の確認

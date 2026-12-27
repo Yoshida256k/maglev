@@ -1,6 +1,6 @@
 # 最初の試験用レール
 
-友人が CAD で作ったレールに、台車のシャーシとストッパーを足したモデルです。最初の試験に使います（[decisions/008](../../docs/decisions/008_最初の試験用レール.md)）。
+メンバーが CAD で作ったレールに、台車のシャーシとストッパーを足したモデルです。最初の試験に使います（[decisions/008](../../docs/decisions/008_最初の試験用レール.md)）。
 
 ![全体](t_overall.png)
 
@@ -10,13 +10,13 @@
 
 | 部品 | 数 | 作り方 |
 |---|---|---|
-| レール（re-ru） | 3 | 友人の CAD。印刷済み |
-| コイルの巻き枠（koiru） | 9 | 友人の CAD。UEW 0.9 mm を 70 回巻く |
-| ガイド 228 mm（gaido） | 4 | 友人の CAD |
-| 半分のガイド 114 mm | a・b 2 本ずつ | `out/guide_half_a.stl`・`guide_half_b.stl`（友人の組み立てデータから取り出したもの。a と b は左右が逆） |
+| レール（re-ru） | 3 | メンバーの CAD。印刷済み |
+| コイルの巻き枠（koiru） | 9 | メンバーの CAD。UEW 0.9 mm を 70 回巻く |
+| ガイド 228 mm（gaido） | 4 | メンバーの CAD |
+| 半分のガイド 114 mm | a・b 2 本ずつ | `out/guide_half_a.stl`・`guide_half_b.stl`（メンバーの組み立てデータから取り出したもの。a と b は左右が逆） |
 | 台車のシャーシ | 1 | `out/chassis.stl`。底を下にして印刷 |
 | 基板の台 | 1 | `out/tray.stl` |
-| ローラー | 4 | `out/roller.stl`。皿ねじの頭が出ない形。友人の ro-ta だと、ねじの頭がレールに当たる |
+| ローラー | 4 | `out/roller.stl`。皿ねじの頭が出ない形。もとの ro-ta だと、ねじの頭がレールに当たる |
 | スペーサー（1 mm） | 16＋予備 24 | `out/spacer.stl`。浮く力の調整用 |
 | ストッパー | 2 | `out/stopper.stl`。前の面に、厚さ 8 mm のスポンジを貼る |
 | 駆動磁石 30 × 20 × 10 mm、厚さ方向に着磁 | 4＋予備 1 | 買う |
@@ -79,7 +79,7 @@
 
 ## 計算の結果（丸磁石は 240 ミリテスラ・厚さ 2.5 mm、駆動磁石は N35、コイルは 70 回と仮定）
 
-| 項目 | 新しい台車 | 友人の枠のまま（0.6 kg として） |
+| 項目 | 新しい台車 | もとの枠のまま（0.6 kg として） |
 |---|---|---|
 | 浮く高さ（低いほうの端） | 平均 4.5 mm、最小 2.3 mm。床には着かない | 平均 4.8 mm。6 % の範囲で床に着く |
 | 高いほうの端 | 軽くガイドの縁に触れる（摩擦 最大 0.14 N） | ずっとガイドの縁に押し付けられる |
@@ -97,12 +97,12 @@
 | `check_clearance.py` | 台車を動かしたときの干渉とすき間 |
 | `render_views.py` | 図（PNG） |
 | `hall_field.py` | 位置センサーの個数・距離ごとの正確さと、付け間違いの見つけやすさの計算 |
-| `render_friend.py` | 友人の部品だけの図。何の部品かを見るためのもの。`out/friend/` に書き出す（Git には入れない） |
-| `parts/` | 友人の STEP（**Git には入れていない**。[Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取る）。`re-ru.step`・`koiru.step`・`gaido.step`・`ro-ta.step`・`sokutei.step`・`wa-ku_1.step`・`zentai.step` |
+| `render_parts.py` | メンバーの部品だけの図。何の部品かを見るためのもの。`out/parts/` に書き出す（Git には入れない） |
+| `parts/` | メンバーの STEP（**Git には入れていない**。[Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取る）。`re-ru.step`・`koiru.step`・`gaido.step`・`ro-ta.step`・`sokutei.step`・`wa-ku_1.step`・`zentai.step` |
 
 ## 作り直す方法
 
-友人の STEP 7 個を [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取り、`parts/` に置いてから実行します（準備は [cad/README.md](../README.md)）。`gh` が使えるなら、リポジトリ直下で次のようにすると置けます。
+メンバーの STEP 7 個を [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取り、`parts/` に置いてから実行します（準備は [cad/README.md](../README.md)）。`gh` が使えるなら、リポジトリ直下で次のようにすると置けます。
 
 ```
 gh release download cad-test-rail-2026-12-27 -D cad/test_rail/parts -p re-ru.step -p koiru.step -p gaido.step -p ro-ta.step -p sokutei.step -p wa-ku_1.step -p zentai.step

@@ -1,8 +1,8 @@
-"""最初の試験用レールのモデル（友人の CAD ＋ 足した部品。docs/decisions/008）
+"""最初の試験用レールのモデル（メンバーの CAD ＋ 足した部品。docs/decisions/008）
 
 単位 mm。x がレールに沿った向き（+x が前）で、1 枚目のレールの端が x = 0（firmware/s3 の位置と同じ）。
 y はコイルの中心線が 0、z はレールの上面が 0。
-- 友人の部品は、parts/ の STEP をそのまま読む（Git には入っていない。README を参照）
+- メンバーの部品は、parts/ の STEP をそのまま読む（Git には入っていない。README を参照）
 - ここで作る部品：台車のシャーシ、スペーサー、皿ねじ用のローラー、基板の台、両端のストッパー、位置センサーの台（後付け。docs/decisions/009）
 - 磁石の位置と引っ込める量は forces.py で決めた値を使う
 
@@ -20,9 +20,9 @@ PARTS, OUT = os.path.join(HERE, "parts"), os.path.join(HERE, "out")
 N_RAIL = 3
 LEN = f.RAIL * N_RAIL
 MAG_T = f.DISC_T                       # 丸磁石の厚さ【仮。実物を測る】
-Y0, Z0 = 59.5, 14.0                    # 友人の組み立ての座標から、このモデルの座標へ
+Y0, Z0 = 59.5, 14.0                    # メンバーの組み立ての座標から、このモデルの座標へ
 # ---------- 台車 ----------
-CART_L, CART_W = 228.0, 107.6          # 友人の枠と同じ
+CART_L, CART_W = 228.0, 107.6          # もとの枠と同じ
 ROLL_X, ROLL_Y, ROLL_R, ROLL_T = 110.3, 50.1, 9.1, 2.0
 SKIN, WALL, RIB_H = 1.6, 1.6, 8.0      # 底の板、壁とリブの厚さ、リブの高さ
 DRV_GAP = 0.2                          # 駆動磁石と壁のすき間（片側）
@@ -33,9 +33,9 @@ POST = [(-54, -14.6), (-54, 14.6), (23, -14.6), (23, 14.6)]     # 基板の台�
 POST_H = f.DRV_UP + f.DRV[2] + 0.6
 TRAY = (84.0, 46.0, 1.6, -16.0)        # 基板の台：長さ、幅、厚さ、中心の x
 FLY = 3.5                              # 図に描く浮く高さ（動く範囲は 2〜5）
-# ---------- 位置センサー（後付け）：友人の T 字の部品（1 個に丸磁石 1 個）を、台車のホールセンサー 6 個で読む ----------
+# ---------- 位置センサー（後付け）：メンバーの T 字の部品（1 個に丸磁石 1 個）を、台車のホールセンサー 6 個で読む ----------
 TEE = range(1, 8)                      # T 字の部品を付けるコイル（0 から数える）。両端は付けない（ねじ穴をストッパーで使う）
-TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石の面の y と、磁石の中心の高さ（友人の CAD）
+TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石の面の y と、磁石の中心の高さ（メンバーの CAD）
 HALL_N, HALL_PITCH = 6, 12.7           # 個数と間隔。ユニバーサル基板の穴 5 つ分で、磁石の間隔 76 mm のほぼ 1/6
 HALL_GAP = 15.0                        # 磁石の面からセンサーの中の感じる所まで
 HALL_H = TEE_Z - FLY                   # 台車の下面からの高さ
@@ -45,7 +45,7 @@ STAND_T, STAND_BOSS = 1.6, (28.0, -30.0)
 STAND_Y = TEE_FACE + HALL_GAP - HALL_IN + HALL_BODY[1] + HALL_PCB[2]   # 台の板の、基板が当たる面
 # ---------- ストッパー ----------
 STOP_FACE, SPONGE = 12.0, 8.0          # レールの端からスポンジの面まで、スポンジの厚さ
-STOP_HOLE = (23.5, 57.0)               # ガイドの上のねじ穴（友人の CAD）
+STOP_HOLE = (23.5, 57.0)               # ガイドの上のねじ穴（メンバーの CAD）
 
 RED, BLUE = cq.Color(0.82, 0.16, 0.16), cq.Color(0.16, 0.28, 0.80)
 box = lambda x0, x1, y0, y1, z0, z1: cq.Workplane("XY").box(x1 - x0, y1 - y0, z1 - z0, centered=False).translate((x0, y0, z0))
@@ -55,7 +55,7 @@ cyl = lambda r, z0, z1, x=0, y=0: cq.Workplane("XY").circle(r).extrude(z1 - z0).
 def load(name):
     path = os.path.join(PARTS, name + ".step")
     if not os.path.exists(path):
-        sys.exit(f"{path} がない。友人の STEP を cad/test_rail/parts/ に置く（README を参照）")
+        sys.exit(f"{path} がない。メンバーの STEP を cad/test_rail/parts/ に置く（README を参照）")
     return cq.importers.importStep(path).solids().vals()
 
 
@@ -113,7 +113,7 @@ def spacer():
 
 
 def roller():
-    """友人のローラーと同じ大きさで、皿ねじ（M3）の頭が下に出ないもの"""
+    """もとのローラーと同じ大きさで、皿ねじ（M3）の頭が下に出ないもの"""
     s = cyl(ROLL_R, 0, ROLL_T).cut(cyl(1.6, 0, ROLL_T))
     return s.cut(cq.Workplane("XY").circle(3.1).workplane(offset=1.6).circle(1.6).loft())
 
@@ -154,7 +154,7 @@ def sponge():
 
 
 def guides():
-    """友人の組み立てデータから：長いガイド 2 本と、半分のガイド 4 本（前の端・後ろの端）"""
+    """メンバーの組み立てデータから：長いガイド 2 本と、半分のガイド 4 本（前の端・後ろの端）"""
     s = load("zentai")
     return {"full": s[2:4], "start": [s[4], s[6]], "end": [s[5], s[7]], "coil": s[8], "tee": min(s[9:15], key=lambda v: v.Center().x)}
 
