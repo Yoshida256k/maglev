@@ -36,6 +36,7 @@ bool handleCommonCommand(const char *line) {
   return false;
 }
 
+// 1 回に 1 行だけ処理して戻る。続けて届くと loop() が進まず、地上では「動いている」合図が切れて FAULT LOOP で止まるため
 void serviceSerial(bool (*onLine)(const char *line)) {
   static char buf[128];
   static size_t n = 0;
@@ -46,6 +47,7 @@ void serviceSerial(bool (*onLine)(const char *line)) {
       buf[n] = 0;
       if (!onLine(buf)) Serial.printf("echo: %s\n", buf);
       n = 0;
+      return;
     } else if (n < sizeof(buf) - 1) {
       buf[n++] = c;
     }

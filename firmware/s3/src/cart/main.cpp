@@ -42,8 +42,9 @@ static void post(const void *data, size_t len, uint32_t rxUs = 0) {
   if (outbox) xQueueSend(outbox, &o, 0);
 }
 
-static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
-  tx.onSent(status);
+static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
+
+static void onFree() {  // 次を送れるようになった
   if (teleTask) xTaskNotifyGive(teleTask);
 }
 
@@ -178,7 +179,7 @@ void setup() {
 
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);
-  if (!startEspNow()) {
+  if (!tx.begin(onFree) || !startEspNow()) {
     Serial.println("[cart] esp_now_init failed");
     return;
   }
