@@ -12,6 +12,7 @@
 #include <atomic>
 #include "../common/board_info.h"
 #include "../common/status_led.h"
+#include "adc.h"
 #include "hall.h"
 #include "imu.h"
 #include "reply.h"
@@ -230,8 +231,10 @@ void loop() {
   }
   if (tx.broken()) {  // 送信だけが止まった。無線を入れ直し、上の処理で地上をもう一度登録する
     peerAdded = false;
+    adc::hold(true);  // 無線の準備の間は、ADC を止めておく（adc.h）
     delay(3);
     tx.restart();
+    adc::hold(false);
     if (startEspNow()) helloSeen = true;
     restarts++;
     Serial.println("[cart] radio restarted");

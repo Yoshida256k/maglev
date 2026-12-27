@@ -56,7 +56,7 @@ async function fakeBoards() {
   const defs = [...src.matchAll(/^\s+X\((\w+),\s*([^,]+),\s*([^,]+),\s*([^,]+),\s*"([^"]*)"\)/gm)]
     .map((m) => [m[1], ...m.slice(2, 5).map((v) => (v.trim() === "M_CEIL" ? 0.3 : +v)), m[5]]);
   const prm = Object.fromEntries(defs.map((d) => [d[0], d[1]]));
-  const c = { on: false, x: 0, v: 0, mute: 0, rail: 0, simHall: 0, hall: 0, cal: 0, busy: 0, from: 0, placed: 0, wave: 24 };
+  const c = { on: false, x: 0, v: 0, mute: 0, rail: 0, simHall: 0, hall: 0, cal: 0, busy: 0, from: 0, placed: 0, wave: 76 };
   const g = { st: "OFF", fault: "NONE", dir: "FWD", f: 0, m: 0, ft: 0, mt: 0, deg: 0, vt: 0, xt: 0, sim: 0, after: "OFF", t: 0, arrived: 0, est: 0, xe: 0, ve: 0, legs: 0, back: [], beat: 0, old: false };
   const link = () => (!g.beat ? 0 : Date.now() - g.beat > prm.LINK_TIMEOUT ? 2 : 1);
   const line1 = () => prm.COURSE === 1, spare = (open) => prm.END_MM + (open ? prm.TAU_MM : 0);
@@ -147,13 +147,13 @@ async function fakeBoards() {
       if (a[1] === "WAVE") c.wave = +a[2];
       if (a[1] === "CAL" && a[2] === "1") { c.busy = 1; c.from = c.x; }
       if (a[1] === "CAL" && a[2] === "0") {
-        if (!c.simHall) return out("ERR HALL signal too small a=3 b=2 mV"), true;
-        if (Math.abs(c.x - c.from) < c.wave * 0.8) return c.busy = 0, out("ERR HALL move more than one wave"), true;
+        if (!c.simHall) return out("ERR HALL signal too small n=2 h=3 mV"), true;
+        if (Math.abs(c.x - c.from) < c.wave * 0.95) return c.busy = 0, out("ERR HALL move more than one wave"), true;
         c.busy = 0; c.cal = 1;
       }
       if (a[1] === "1" && !c.cal) return out("ERR HALL not calibrated"), true;
       if (a[1] === "0" || a[1] === "1") c.hall = +a[1];
-      out(`OK HALL on=${c.hall} cal=${c.cal} busy=${c.busy} pos=${c.placed} x=${c.x.toFixed(1)} a=1650 b=1950 amp=1.00 wave=${c.wave.toFixed(2)} ha=300 hb=280 sign=1 moved=0 us=200`);
+      out(`OK HALL on=${c.hall} cal=${c.cal} busy=${c.busy} pos=${c.placed} x=${c.x.toFixed(1)} v=1650,1700,1580,1620,1710,1690 amp=1.00 wave=${c.wave.toFixed(2)} h=${c.cal ? "210,190,205,185,220,195" : "0,0,0,0,0,0"} sign=1 moved=0.00 us=130 bridge=0 read=1`);
     } else return false;
     return true;
   }
@@ -358,7 +358,7 @@ await click(".d-simhall");
 check("模擬のホールセンサーに切り替えると、位置なしになる", await until(async () => (await text(".d-radio")) === "位置なし"));
 await click(".d-hon");
 check("校正の前は使えない", await toast(/先にホールセンサーの校正/));
-await fill('[data-k="wave"]', 24);
+await fill('[data-k="wave"]', 76);
 await click(".d-hcal1");
 check("校正を始める", await toast(/校正中です/));
 await click('.d-mode [data-v="open"]');

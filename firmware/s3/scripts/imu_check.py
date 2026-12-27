@@ -118,9 +118,9 @@ def simulated(g, c):
     for x in ("0", "KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", "RAIL 600", "1", "HALL 1"):
         sim(x)
     setp(L_RAIL_MM=600, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3)   # 円のコースの寸法
-    st("SIM 1"), hall("WAVE 20")
+    st("SIM 1"), hall("WAVE 75")
     # 直線で動かしながら、模擬のセンサーを校正してから、円に切り替える
-    st("PLACE 260"), st("ENABLE"), state(g, "IDLE"), hall("CAL 1"), st("MOVE 340 2 0.1")
+    st("PLACE 260"), st("ENABLE"), state(g, "IDLE"), hall("CAL 1"), st("MOVE 370 2 0.1")
     state(g, "OFF", 12)
     if not check("模擬のホールセンサーの校正", "OK" in hall("CAL 0") and "on=1" in hall("1")):
         return
@@ -153,14 +153,15 @@ def simulated(g, c):
             going = going and d["state"] == "SYNC" and int(e["n"]) > 300 and float(sim()["v"]) > 0.9 * kmh / 3.6
         return d, float(e["max"]) if going else float("nan"), float(e["avg"])
 
-    for kmh, lim_av, lim in ((5, 0.3, 1.5), (15, 0.5, 3)):
+    # 模擬のセンサーには、取り付けのずれ（最大 0.4 mm）を入れてある。PLACE した所では、それだけで 0.23 mm の差になる（計算値）
+    for kmh, lim_av, lim in ((5, 0.55, 1.5), (15, 0.75, 3)):
         d, mx, av = run(kmh, 0, 0, 2.5)
         check(f"SPEED {kmh}：ホールだけで走り、位置の差は平均 {lim_av} mm・最大 {lim} mm 以内", d["fault"] == "NONE" and mx < lim and abs(av) < lim_av,
               f"平均 {av:+.2f} mm、最大 {mx:.2f} mm、{d['fault']}")
     d, mx, _ = run(5, 0, 15, 2)
     check("IMU なし：マーカーが 15 ms 読めないと止まる", d["fault"] == "POS" and d["sd"] == "0" and mx == mx, d["fault"])
     d, mx, av = run(5, 1, 0, 2)
-    check("IMU あり：0 点が 20 °/s ずれていても、位置の差は平均 0.3 mm・最大 1.5 mm 以内", d["fault"] == "NONE" and mx < 1.5 and abs(av) < 0.3,
+    check("IMU あり：0 点が 20 °/s ずれていても、位置の差は平均 0.55 mm・最大 1.5 mm 以内", d["fault"] == "NONE" and mx < 1.5 and abs(av) < 0.55,
           f"平均 {av:+.2f} mm、最大 {mx:.2f} mm、{d['fault']}")
     b0 = int(kv(hall())["bridge"])
     d, mx, _ = run(5, 1, 15, 2)

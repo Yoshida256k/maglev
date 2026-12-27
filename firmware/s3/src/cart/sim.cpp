@@ -50,12 +50,30 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 bool on() { return enabled; }
 bool hallOn() { return enabled && hall; }
 
-// マーカーの上のセンサー 2 個。中心と大きさのずれ、雑音も入れる
-void hallVolts(float wave, float &a, float &b) {
-  float t = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI;
-  float k = gapUntil && (int32_t)(millis() - gapUntil) < 0 ? 0 : 1;
-  a = 1700 + k * 310 * cosf(t) + (int)(esp_random() % 11) - 5;
-  b = 1600 + k * 270 * sinf(t) + (int)(esp_random() % 11) - 5;
+// マーカー磁石（同じ向き）の前のセンサー 6 個。波の形は、磁石の面から 15 mm の所の計算値（docs/decisions/009）。
+// 感度と中心のばらつき、取り付けのずれ（最大 0.4 mm）、雑音も入れる
+void hallVolts(float wave, float *v) {
+  using ::adc::N;
+  static const float H[N] = {210, 190, 205, 185, 220, 195}, C[N] = {1700, 1640, 1665, 1690, 1625, 1650}, OFF[N] = {0.3f, -0.4f, 0.1f, 0.4f, -0.2f, -0.3f};
+  static const float A[] = {-0.452f, 0.848f, 0.413f, 0.144f, 0.039f, 0.008f};  // 平均と、1〜5 倍の成分
+  const bool blind = gapUntil && (int32_t)(millis() - gapUntil) < 0;
+  static float ck[N], sk[N], made = 0;  // センサーの場所。1 波の長さが変わったときだけ計算する
+  for (int k = 0; made != wave && k < N; k++) {
+    float p = ((k - (N - 1) / 2.0f) / N + OFF[k] / wave) * 2 * (float)M_PI;
+    ck[k] = cosf(p), sk[k] = sinf(p);
+  }
+  made = wave;
+  const float t0 = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI, c0 = cosf(t0), s0 = sinf(t0);
+  uint32_t rnd = esp_random();
+  for (int k = 0; k < N; k++, rnd >>= 5) {
+    float c = c0 * ck[k] - s0 * sk[k], b1 = 0, b2 = 0;
+    for (int n = 5; n > 0; n--) {
+      float b0 = A[n] + 2 * c * b1 - b2;
+      b2 = b1, b1 = b0;
+    }
+    float f = blind ? -1 : A[0] + c * b1 - b2;  // 磁石がなければ、いちばん低い値のまま
+    v[k] = C[k] + H[k] * f + ((int)(rnd & 31) - 15.5f) * 0.3f;  // 雑音 ±4.7 mV
+  }
 }
 
 bool imuOn() { return enabled && gyro; }

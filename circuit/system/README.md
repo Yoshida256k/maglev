@@ -37,7 +37,7 @@
 ## 直し方
 PDF と PNG は `system_circuit.tex` から作ります（手で直さない）。
 
-- ピンを変えたら、`firmware/s3` の定義（`src/ground/pwm3.h`・`sections.h`・`console.h`、`src/bridge/main.cpp`、`src/cart/hall.h`・`imu.h`）と 4〜6 枚目をそろえる
+- ピンを変えたら、`firmware/s3` の定義（`src/ground/pwm3.h`・`sections.h`・`console.h`、`src/bridge/main.cpp`、`src/cart/adc.h`・`imu.h`）と 4〜6 枚目をそろえる
 - 部品を変えたら、[材料表](../../docs/材料表.md) もそろえる
 - 線の色は、CAD の配線の色（`cad/common/electronics.py`）とそろえてある
 

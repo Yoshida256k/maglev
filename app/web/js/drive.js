@@ -5,7 +5,7 @@ import { createCourse } from "./course.js";
 import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
-const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 20, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
+const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
 const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
 const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
@@ -106,12 +106,12 @@ export function createDrive(root, api) {
           </div>
           <div class="d-btns"><button class="btn d-dc">直流励磁</button><button class="btn d-cal">校正する</button><button class="btn d-stop">止める</button></div>
           <p class="note">校正：直流励磁で台車を引き寄せ、止まってから「校正する」。電気角のずれ（THETA_OFFSET）が決まる。残すときは「設定」で保存する。</p>
-          <h3>ホールセンサー <span class="tag">台車のアナログホール 2 個（A・B）</span></h3>
+          <h3>ホールセンサー <span class="tag">台車のアナログホール 6 個</span></h3>
           <p class="info d-hallinfo">–</p>
-          <div class="d-fields"><label><span>マーカーの 1 波（N から次の N）</span><input type="number" data-k="wave" min="2" max="500" step="any"><span class="unit">mm</span></label></div>
+          <div class="d-fields"><label><span>マーカー磁石の間隔</span><input type="number" data-k="wave" min="2" max="500" step="any"><span class="unit">mm</span></label></div>
           <div class="d-btns"><button class="btn d-hcal1">校正を始める</button><button class="btn d-hcal0">校正を終える</button></div>
           <div class="d-btns"><button class="btn d-hget">値を見る</button><button class="btn d-hon">使う</button><button class="btn d-hoff">使わない</button></div>
-          <p class="note">校正：「始める」を押し、台車を手で「前」へ 1 波より長くゆっくり動かして「終える」。そのあと「使う」を押し、「位置合わせ」をする。</p>
+          <p class="note">校正：「始める」を押し、台車を手で「前」へ、磁石の間隔（76 mm）より長くゆっくり動かして「終える」。そのあと「使う」を押し、「位置合わせ」をする。</p>
           <h3>模擬走行 <span class="tag">モーターなしで画面と制御を試す</span></h3>
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
           <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
@@ -286,6 +286,7 @@ export function createDrive(root, api) {
 
   // ---------------- 台車（地上から無線で送る） ----------------
   const toCart = (cmd) => api.send(`INV CART ${cmd}`);
+  const list = (v) => (v || "–").replaceAll(",", "・");
   function onCart(t) {
     if (t.startsWith("ERR")) {
       hallWait = 0;
@@ -298,7 +299,7 @@ export function createDrive(root, api) {
       if (document.activeElement !== q('[data-k="wave"]')) { S.wave = +k.wave; q('[data-k="wave"]').value = S.wave; }
       // 押したボタンの返事が来たら知らせる（先に送った HALL WAVE の返事では、まだ待つ）
       const done = hallWait === 1 && k.busy === "1" ? "校正中です。台車を「前」へゆっくり動かしてください"
-        : hallWait === 2 && k.busy === "0" ? `ホールセンサーを校正しました（A の振れ ${k.ha} mV、B の振れ ${k.hb} mV）`
+        : hallWait === 2 && k.busy === "0" ? `ホールセンサーを校正しました（6 個の振れ ${list(k.h)} mV）`
         : hallWait === 3 && k.on === "1" ? "ホールセンサーを使います。「位置合わせ」をしてください" : "";
       if (done) { hallWait = 0; api.toast(done); }
     } else if (t.startsWith("OK SIM")) {
@@ -467,7 +468,7 @@ export function createDrive(root, api) {
       ? "コイルの磁界で台車を引き寄せ、決めた距離だけ動かす。センサーはいらない。動かせる範囲は両端で少しせまい。"
       : "台車のホールセンサーの位置を見ながら走る。先に「試験」で校正する。");
     text(".d-hallinfo", !hAt ? "まだ読んでいません（「値を見る」）" : `${H.on === "1" ? "使用中" : "使っていない"}・${H.cal === "1" ? "校正済み" : "未校正"}${H.busy === "1" ? "・校正中" : ""}　` +
-      `A ${H.a} mV　B ${H.b} mV${H.on === "1" ? `　強さ ${H.amp}（1 前後が正常）　位置 ${H.pos === "1" ? `${H.x} mm` : "なし"}` : ""}`);
+      `1〜6 番 ${list(H.v)} mV${H.on === "1" ? `　強さ ${H.amp}（1 前後が正常）　位置 ${H.pos === "1" ? `${H.x} mm` : "なし"}` : ""}`);
     q(".d-hcal0").disabled = !live || H.busy !== "1";
     for (const s of [".d-hcal1", ".d-hget", ".d-hon", ".d-hoff"]) q(s).disabled = !live || ["SYNC", "GOTO", "STOPPING"].includes(state);
     q(".d-simhall").disabled = !live || state !== "OFF" || dev.sim !== "1";
