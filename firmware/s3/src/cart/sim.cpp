@@ -8,10 +8,14 @@
 // SIM JUMP <mm>         位置を飛ばす
 // SIM RAIL <mm>        直線のレール（両端で止まる壁つき）にする。0 で円
 // SIM HALL <0|1>        位置を、模擬のホールセンサーで読んで送る
+// SIM IMU <0|1>         模擬の IMU の角速度も使う（円のコース。SIM HALL 1 と一緒に使う）
+// SIM GAP <ms>          その間、マーカーを読めなくする
+// SIM ERR               ホールで計算した位置と、模擬の本当の位置の差（前に聞いてからの平均と最大）
 // SIM GET               今の値を表示
 #include "sim.h"
 #include <Arduino.h>
 #include <math.h>
+#include "hall.h"
 #include "reply.h"
 
 namespace sim {
@@ -28,7 +32,11 @@ static int lap = 0;   // x が何周目か
 static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
 static float rail = 0;    // 直線のレールの長さ [m]。0 = 円
 static int hits = 0;      // 端の壁に当たった回数
-static volatile bool hall = false;
+static volatile bool hall = false, gyro = false;
+static uint32_t gapUntil = 0;  // この時刻まで、マーカーを読めない
+static double errSum = 0;     // SIM ERR 用
+static float errMax = 0;
+static int errN = 0;
 static float covMin = 1;  // 出力中、磁石が ON の区間に乗っていた割合の最小
 static uint32_t stepUs = 0;  // 計算にかかった時間
 static uint32_t lastUs = 0, muteUntil = 0;
@@ -42,8 +50,32 @@ bool hallOn() { return enabled && hall; }
 // マーカーの上のセンサー 2 個。中心と大きさのずれ、雑音も入れる
 void hallVolts(float wave, float &a, float &b) {
   float t = (float)(fmod(x * 1000 / wave, 1.0) + 0.2) * 2 * (float)M_PI;
-  a = 1700 + 310 * cosf(t) + (int)(esp_random() % 11) - 5;
-  b = 1600 + 270 * sinf(t) + (int)(esp_random() % 11) - 5;
+  float k = gapUntil && (int32_t)(millis() - gapUntil) < 0 ? 0 : 1;
+  a = 1700 + k * 310 * cosf(t) + (int)(esp_random() % 11) - 5;
+  b = 1600 + k * 270 * sinf(t) + (int)(esp_random() % 11) - 5;
+}
+
+bool imuOn() { return enabled && gyro; }
+
+// MPU6050 の性能の表より悪めの値：0 点のずれ 20 °/s、目盛りのずれ 3 %、雑音 ±0.5 °/s
+bool imuSpeed(float &mm_s) {
+  const float R_MM = TRACK * 1000 / (2 * (float)M_PI), RAD = (float)M_PI / 180;
+  float noise = ((int)(esp_random() % 1001) - 500) * 1e-3f;
+  mm_s = v * 1000 * 1.03f + (20 + noise) * RAD * R_MM;
+  return true;
+}
+
+double trueMm() { return x * 1000; }
+
+void checkHall() {
+  if (!hallOn()) return;
+  float e = ::hall::simError();
+  if (isnan(e)) return;
+  portENTER_CRITICAL(&mux);
+  errSum += e;
+  errN++;
+  errMax = fmaxf(errMax, fabsf(e));
+  portEXIT_CRITICAL(&mux);
 }
 
 void place(double mm) {
@@ -151,6 +183,15 @@ bool handleLine(const char *line) {
   char sub[12] = "";
   double a = 0;
   int n = sscanf(line + 3, "%11s %lf", sub, &a);
+  if (!strcmp(sub, "ERR")) {
+    portENTER_CRITICAL(&mux);
+    float av = errN ? errSum / errN : 0, mx = errMax;
+    int cnt = errN;
+    errSum = errMax = errN = 0;
+    portEXIT_CRITICAL(&mux);
+    say("OK SIM ERR n=%d avg=%.2f max=%.2f", cnt, av, mx);
+    return true;
+  }
   bool ok = true;
   portENTER_CRITICAL(&mux);
   if (!strcmp(sub, "1") || (!strcmp(sub, "POS") && n == 2)) {
@@ -164,6 +205,8 @@ bool handleLine(const char *line) {
   } else if (!strcmp(sub, "0")) {
     enabled = false;
     hall = false;
+    gyro = false;
+    gapUntil = 0;
     rail = 0;
     drop = 0;
     locked = false;
@@ -185,6 +228,10 @@ bool handleLine(const char *line) {
     lap = 0;
   } else if (!strcmp(sub, "HALL") && n == 2) {
     hall = a != 0;
+  } else if (!strcmp(sub, "IMU") && n == 2) {
+    gyro = a != 0;
+  } else if (!strcmp(sub, "GAP") && n == 2) {
+    gapUntil = millis() + (uint32_t)a;
   } else if (!strcmp(sub, "MUTE") && n == 2) {
     muteUntil = millis() + (uint32_t)a;
   } else if (!strcmp(sub, "JUMP") && n == 2) {
@@ -199,7 +246,7 @@ bool handleLine(const char *line) {
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|RAIL|HALL|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|LOCK|MUTE|JUMP|RAIL|HALL|IMU|GAP|ERR|GET");
   else
     say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,

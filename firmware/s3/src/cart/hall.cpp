@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include <math.h>
+#include "imu.h"
 #include "reply.h"
 #include "sim.h"
 
@@ -23,6 +24,8 @@ static Cal cals[2];                // 0：本物、1：模擬（SIM HALL 1。保
 static const float SPAN_MIN = 60;  // これより振れが小さければ、マーカーを読めていない [mV]
 // 追いかける計算（PLL）。1 波の中の角度のずれから、位置と速度をなめらかに求める
 static const float WN = 2 * (float)M_PI * 15, KP = 2 * WN, KI = WN * WN;
+// マーカーを読めない間、IMU の角速度で位置をつないでよい距離 [波] と時間 [s]。これを超えたら、位置は使わない
+static const float BRIDGE_WAVES = 1.5f, BRIDGE_S = 0.2f;
 
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static bool wasSim = false, placed = false, seen = false, calib = false;
@@ -31,6 +34,10 @@ static double turns = 0;                  // 追いかけた位置 [波]
 static float vel = 0;                     // [波/s]
 static double zero = 0;                   // turns = 0 のときの位置 [mm]
 static int bad = 0;
+static float gap = 0, gapS = 0;           // マーカーを読めずに進んだ距離 [波] と時間 [s]
+static float gyroPrev = 0;                // 前の回の、IMU から求めた速度 [波/s]
+static bool gyroHave = false;
+static uint32_t bridged = 0;              // IMU でつないだ回数
 static float mnA, mxA, mnB, mxB, prevT;   // 校正中
 static double calTurns;
 static bool havePrev;
@@ -88,6 +95,8 @@ void step() {
     va = analogRead(PIN_A) * (3100 / 4095.0f);
     vb = analogRead(PIN_B) * (3100 / 4095.0f);
   }
+  float mmS = 0;
+  const bool gyro = imu::speed(mmS);
   portENTER_CRITICAL(&mux);
   a = va, b = vb;
   if (calib) calStep();
@@ -95,21 +104,42 @@ void step() {
     float ca = (a - c.cA) / c.hA, sb = (b - c.cB) / c.hB;
     amp = sqrtf(ca * ca + sb * sb);
     float m = c.sign * atan2f(sb, ca) / (2 * (float)M_PI);
-    if (!seen) turns = m, vel = 0, seen = true;
+    if (!seen) turns = m, vel = gap = gapS = 0, bad = 0, seen = true, gyroHave = false;  // 読み直す前の速度との差は足さない
+    // IMU からは速度の「変化」だけをもらう。0 点のずれが位置に入らず、IMU が途切れても続けられる
+    float w = mmS / c.wave;
+    if (gyro && gyroHave) vel += w - gyroPrev;
+    gyroPrev = w;
+    turns += vel * dt;  // 今の時刻まで進めてから、マーカーとのずれを直す
     float e = wrap(m - (float)(turns - floor(turns)));
-    bad = amp < 0.4f || amp > 1.8f || fabsf(e) > 0.35f ? bad + 1 : 0;
-    if (bad == 0) {
-      turns += (vel + KP * e) * dt;
+    if (amp < 0.4f || amp > 1.8f || fabsf(e) > 0.35f) {
+      bad++;
+      gap += fabsf(vel) * dt;
+      gapS += dt;
+      if (gyro && bad == 6) bridged++;
+    } else {
+      bad = 0;
+      gap = gapS = 0;
+      turns += KP * e * dt;
       vel += KI * e * dt;
-    } else if (bad > 5) {  // マーカーを見失った。もう一度 PLACE で教えるまで、位置は使わない
+    }
+    if (bad > 5 && !(gyro && gap < BRIDGE_WAVES && gapS < BRIDGE_S)) {  // マーカーを見失った。もう一度 PLACE で教えるまで、位置は使わない
       placed = seen = false;
       vel = 0;
     }
   } else if (c.on) {
     placed = seen = false;  // 読む間隔が空きすぎた
   }
+  gyroHave = gyro && c.on;
   portEXIT_CRITICAL(&mux);
   stepUs = micros() - now;
+}
+
+float simError() {
+  float w = cal().wave;
+  portENTER_CRITICAL(&mux);
+  float e = placed && seen ? (float)(zero + turns * w - sim::trueMm()) : NAN;
+  portEXIT_CRITICAL(&mux);
+  return e;
 }
 
 void fill(proto::Telemetry &t) {
@@ -126,8 +156,12 @@ bool place(double mm) {
   if (!on()) return false;
   float w = cal().wave;
   portENTER_CRITICAL(&mux);
+  placed = seen = false;  // 前の位置は忘れて、今のマーカーから読み直す
+  portEXIT_CRITICAL(&mux);
+  delay(60);  // 計算が落ち着くまで
+  portENTER_CRITICAL(&mux);
   zero = mm - turns * w;
-  placed = seen;
+  placed = seen && bad == 0;
   portEXIT_CRITICAL(&mux);
   return placed;
 }
@@ -173,8 +207,8 @@ bool handleLine(const char *line) {
   } else if (strcmp(sub, "GET")) {
     return say("ERR HALL usage: HALL 1|0|GET|WAVE <mm>|CAL <1|0>"), true;
   }
-  say("OK HALL on=%d cal=%d busy=%d pos=%d x=%.1f a=%.0f b=%.0f amp=%.2f wave=%.2f ha=%.0f hb=%.0f sign=%.0f moved=%.2f us=%lu",
-      c.on, c.hA > 0, calib, placed && seen, zero + turns * c.wave, a, b, amp, c.wave, c.hA, c.hB, c.sign, calTurns, (unsigned long)stepUs);
+  say("OK HALL on=%d cal=%d busy=%d pos=%d x=%.1f a=%.0f b=%.0f amp=%.2f wave=%.2f ha=%.0f hb=%.0f sign=%.0f moved=%.2f us=%lu bridge=%lu",
+      c.on, c.hA > 0, calib, placed && seen, zero + turns * c.wave, a, b, amp, c.wave, c.hA, c.hB, c.sign, calTurns, (unsigned long)stepUs, (unsigned long)bridged);
   return true;
 }
 

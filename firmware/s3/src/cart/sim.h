@@ -8,6 +8,10 @@ namespace sim {
 bool on();
 bool hallOn();                           // 模擬した台車の位置を、模擬のホールセンサー（hall.cpp）で読む
 void hallVolts(float wave, float &a, float &b);  // そのときの電圧 [mV]
+bool imuOn();                            // 模擬の IMU を使う（imu.cpp）
+bool imuSpeed(float &mm_s);              // 模擬の IMU から求めた速度 [mm/s]。0 点のずれ・目盛りのずれ・雑音つき
+double trueMm();                         // 模擬の本当の位置 [mm]（周回数を含む）
+void checkHall();                        // ホールで計算した位置との差を集計する。hall::step() の後に呼ぶ
 void place(double mm);                   // 台車をその位置に置く
 void onDrive(const proto::SimDrive &d);  // 受信コールバックから
 void step();                             // 1 ms ごとに呼ぶ
