@@ -1,13 +1,16 @@
 // 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
-// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js
 import { $, $$, kv } from "./util.js";
 import { createCourse } from "./course.js";
+import { coilCount, coilCurrent, createSpin, MT_PER_A } from "./field.js";
+import { createSensors } from "./sensors.js";
 import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
-const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20 };
+const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true };
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
 const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
+const SENS_MS = 300;             // センサーの値を聞く間隔（台車は 0.1 秒ごとに送ってくる）
 const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
 const NO_REPLY_MS = 2500;        // つないでからこの時間、状態が返らなければ別のボードとみなす
 const PREDICT_MS = 300;          // コース図の台車を、最後の返事からこの時間までは速度で進めて描く
@@ -22,12 +25,14 @@ export function createDrive(root, api) {
   let dev = {}, devAt = 0, openAt = 0;         // 最後の "OK INV state=..." と、受け取った時刻
   let noGround = false;                        // Bluetooth で、通信用のボードと地上の線が切れている
   let wrong = "";                              // 地上ではないボードをつないだときの名前
-  let H = {}, hAt = 0, hallWait = 0;           // 台車のホールセンサーの値（"CART OK HALL ..."）
+  let H = {}, hAt = 0, hallWait = 0;           // 台車のホールセンサーの命令への返事（"CART OK HALL ..."）
+  let sens = null, sensAt = 0, sensAsked = 0;  // 台車のセンサーの今の値（"OK INV SENS ..."）
+  let cur = { amp: 0, lag: 0, over: false };   // コイルの電流（計算値）
   let P = {};                                  // パラメータ: 名前 → { v, def, min, max, unit }
   let armed = false;                           // この接続で、出力を入れる確認をしたか
   let run = null;                              // 実行中の手順（start()）
   let unsaved = false, stoppedHidden = false;
-  let pollTimer = 0, beatTimer = 0, askedAt = 0, raf = 0, active = false;
+  let pollTimer = 0, beatTimer = 0, sensTimer = 0, askedAt = 0, raf = 0, active = false;
 
   root.innerHTML = `
     <div class="d-bar">
@@ -84,9 +89,11 @@ export function createDrive(root, api) {
       </section>
       <section class="card d-map">
         <h2>コース <span class="tag d-maptag"></span></h2>
-        <svg class="d-course" role="img" aria-label="コース図"></svg>
-        <p class="note d-keys"><span><i class="k-on"></i>ON の区間</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
+        <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
+        <p class="d-power"></p>
+        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span><i class="k-on"></i>ON の区間</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
       </section>
+      <details class="card d-sens"></details>
       <div class="d-more">
         <details class="card d-test"><summary>試験</summary>
           <p class="note">ここでの運転は、台車の位置を見ません（校正を除く）。</p>
@@ -107,10 +114,10 @@ export function createDrive(root, api) {
           <div class="d-btns"><button class="btn d-dc">直流励磁</button><button class="btn d-cal">校正する</button><button class="btn d-stop">止める</button></div>
           <p class="note">校正：直流励磁で台車を引き寄せ、止まってから「校正する」。電気角のずれ（THETA_OFFSET）が決まる。残すときは「設定」で保存する。</p>
           <h3>ホールセンサー <span class="tag">台車のアナログホール 6 個</span></h3>
-          <p class="info d-hallinfo">–</p>
+          <p class="note">今の値は、上の「センサーと状態」に出る。</p>
           <div class="d-fields"><label><span>マーカー磁石の間隔</span><input type="number" data-k="wave" min="2" max="500" step="any"><span class="unit">mm</span></label></div>
           <div class="d-btns"><button class="btn d-hcal1">校正を始める</button><button class="btn d-hcal0">校正を終える</button></div>
-          <div class="d-btns"><button class="btn d-hget">値を見る</button><button class="btn d-hon">使う</button><button class="btn d-hoff">使わない</button></div>
+          <div class="d-btns"><button class="btn d-hon">使う</button><button class="btn d-hoff">使わない</button></div>
           <p class="note">校正：「始める」を押し、台車を手で「前」へ、磁石の間隔（76 mm）より長くゆっくり動かして「終える」。そのあと「使う」を押し、「位置合わせ」をする。</p>
           <h3>模擬走行 <span class="tag">モーターなしで画面と制御を試す</span></h3>
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
@@ -130,7 +137,8 @@ export function createDrive(root, api) {
   const q = (s) => $(s, root);
   const on = (s, f) => $$(s, root).forEach((e) => e.addEventListener("click", () => f(e)));
   const seg = (s, v) => $$(`${s} button`, root).forEach((b) => b.classList.toggle("sel", b.dataset.v === v));
-  const course = createCourse(q(".d-course"), (mm) => {
+  const spin = createSpin(), sensors = createSensors(q(".d-sens"));
+  const course = createCourse(q(".d-course"), q(".d-field"), (mm) => {
     if (line()) mm = Math.min(Math.max(mm, Math.ceil(lo())), Math.floor(hi()));
     S[line() && S.mode === "open" ? "mTarget" : "target"] = mm;
     q(".d-target").value = S.target;
@@ -276,7 +284,6 @@ export function createDrive(root, api) {
   $('[data-k="wave"]', root).addEventListener("change", () => toCart(`HALL WAVE ${S.wave}`));
   on(".d-hcal1", () => { hallWait = 1; toCart(`HALL WAVE ${S.wave}`); toCart("HALL CAL 1"); });
   on(".d-hcal0", () => { hallWait = 2; toCart("HALL CAL 0"); });
-  on(".d-hget", () => toCart("HALL GET"));
   on(".d-hon", () => { hallWait = 3; toCart("HALL 1"); });
   on(".d-hoff", () => toCart("HALL 0"));
   on(".d-save", () => api.send("INV SAVE"));
@@ -354,7 +361,8 @@ export function createDrive(root, api) {
   }
   function paramsChanged() {
     const sec = val("L_TRACK_MM", 3000) / Math.max(1, Math.round(val("N_SEC", 10)));
-    course.layout(line() ? { line: true, len: val("L_RAIL_MM", 687), sec, lo: lo(), hi: hi() } : { line: false, len: val("L_TRACK_MM", 3000), sec });
+    const len = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000), coils = coilCount(len, val("TAU_MM", 57));
+    course.layout(line() ? { line: true, len, sec, coils, lo: lo(), hi: hi() } : { line: false, len, sec, coils });
     root.classList.toggle("line", line());
     text(".d-maptag", line() ? "タップすると目標になる" : "円をタップすると目標になる・時計回りが「前」");
     q('[data-k="mM"]').max = val("M_ABS", 0.3);
@@ -372,9 +380,16 @@ export function createDrive(root, api) {
       dev = kv(msg);
       devAt = performance.now();
       askedAt = 0;
+      cur = coilCurrent(dev, val);
+      spin.sync(dev, cur.lag, devAt);
       if (!prev) { seg(".d-dir", S.dir); if (beats()) beat(); else api.toast("地上のプログラムが古いため、アプリの合図が途切れても止まりません。書き込み直してください", true); }
       if (MOVING.includes(st()) !== MOVING.includes(prev)) schedule();
       paint();
+    } else if (msg.startsWith("OK INV SENS")) {
+      sens = kv(msg);
+      sensAt = performance.now();
+      sensAsked = 0;
+      paintSensors();
     } else if (msg.startsWith("PRM ")) {
       onParam(msg);
     } else if (msg === "OK INV GET") {
@@ -467,10 +482,8 @@ export function createDrive(root, api) {
     text(".d-modetext", S.mode === "open"
       ? "コイルの磁界で台車を引き寄せ、決めた距離だけ動かす。センサーはいらない。動かせる範囲は両端で少しせまい。"
       : "台車のホールセンサーの位置を見ながら走る。先に「試験」で校正する。");
-    text(".d-hallinfo", !hAt ? "まだ読んでいません（「値を見る」）" : `${H.on === "1" ? "使用中" : "使っていない"}・${H.cal === "1" ? "校正済み" : "未校正"}${H.busy === "1" ? "・校正中" : ""}　` +
-      `1〜6 番 ${list(H.v)} mV${H.on === "1" ? `　強さ ${H.amp}（1 前後が正常）　位置 ${H.pos === "1" ? `${H.x} mm` : "なし"}` : ""}`);
     q(".d-hcal0").disabled = !live || H.busy !== "1";
-    for (const s of [".d-hcal1", ".d-hget", ".d-hon", ".d-hoff"]) q(s).disabled = !live || ["SYNC", "GOTO", "STOPPING"].includes(state);
+    for (const s of [".d-hcal1", ".d-hon", ".d-hoff"]) q(s).disabled = !live || ["SYNC", "GOTO", "STOPPING"].includes(state);
     q(".d-simhall").disabled = !live || state !== "OFF" || dev.sim !== "1";
     q(".d-simon").checked = dev.sim === "1";
     q(".d-simon").disabled = state !== "OFF";
@@ -481,7 +494,12 @@ export function createDrive(root, api) {
     text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
+    paintSensors();
     drawCourse();
+  }
+  function paintSensors() {
+    if (!S.sens) return text(".s-age", "");
+    if (active) sensors.paint({ k: sens, gone: performance.now() - sensAt, d: dev, live: !!st() && !wrong && performance.now() - devAt < STALE_MS, cur, radioMs: val("RADIO_TIMEOUT", 20), known: dev.sens_ms !== undefined });
   }
 
   // コース図と数字。動いている間は、返事の合間も速度から位置を進めて描く
@@ -503,8 +521,12 @@ export function createDrive(root, api) {
       mid: ok ? `${+dev.lap < 0 ? "−" : ""}${Math.abs(+dev.lap)} 周` : "位置なし",
       sub: moving ? (v > 0 ? "前へ" : "後へ") : `1 周 ${track} mm`,
     });
+    const relay = val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : -1, i = Math.abs(cur.amp), live = now - devAt < STALE_MS;
+    course.drawCoils({ amp: live ? cur.amp / val("I_COIL_MAX", 2.5) : 0, deg: spin.at(now), on: relay });
+    text(".d-power", !live || !i ? "コイルに電流は流れていない" : `コイルの電流 ${i.toFixed(1)} A${cur.over ? " 以下" : ""}` +
+      `${line() ? `・真上で約 ${(i * MT_PER_A).toFixed(1)} mT` : ""}（計算値）${spin.rate < 1 ? `　図は ${(1 / spin.rate).toFixed(0)} 分の 1 の速さ` : ""}`);
     cancelAnimationFrame(raf);
-    if (active && moving && dt < PREDICT_MS) raf = requestAnimationFrame(drawCourse);
+    if (active && dt < PREDICT_MS && (moving || (i && spin.moving(now)))) raf = requestAnimationFrame(drawCourse);
   }
 
   // ---------------- 状態の問い合わせ ----------------
@@ -517,6 +539,14 @@ export function createDrive(root, api) {
       if (!devAt || performance.now() - devAt > STALE_MS) paint();
       schedule();
     }, run ? POLL_BUSY_MS : MOVING.includes(st()) ? POLL_FAST_MS : POLL_MS);
+  }
+
+  // センサーの値の問い合わせ。表示を開いている間だけ
+  function askSensors() {
+    const now = performance.now();
+    if (!S.sens || wrong || dev.sens_ms === undefined || document.hidden || (sensAsked && now - sensAsked < STALE_MS)) return paintSensors();
+    sensAsked = now;
+    api.send("INV SENS");
   }
 
   // 合図。画面が固まったら途切れるように、画面と同じスレッドから送る（Web Worker にしない）
@@ -545,9 +575,12 @@ export function createDrive(root, api) {
     api.send("INV STATUS");
     api.send("INV GET");
     H = {}; hAt = hallWait = 0;
+    sens = null; sensAt = sensAsked = 0; cur = { amp: 0, lag: 0, over: false };
     schedule();
     clearInterval(beatTimer);
     beatTimer = setInterval(beat, BEAT_MS);
+    clearInterval(sensTimer);
+    sensTimer = setInterval(askSensors, SENS_MS);
     paint();
   }
   function onDisconnect() {
@@ -555,10 +588,13 @@ export function createDrive(root, api) {
     if (run) run.cancel = true;
     clearTimeout(pollTimer);
     clearInterval(beatTimer);
+    clearInterval(sensTimer);
     cancelAnimationFrame(raf);
     root.hidden = true;
   }
 
+  q(".d-sens").open = S.sens;
+  q(".d-sens").addEventListener("toggle", (e) => { S.sens = e.target.open; save(); askSensors(); });
   q(".d-speed").value = S.speed;
   q(".d-target").value = S.target;
   q(".d-here").value = S.place;

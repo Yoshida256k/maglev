@@ -69,9 +69,18 @@ async function fakeBoards() {
       write(t) { buf += t; for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); cmd(l) || dev[role].say(l === "ID" ? `OK ID MAGLEV-${role}` : `echo: ${l}`); } } };
   };
   const say = (s) => dev.ground.say(s), age = () => (Date.now() < c.mute ? 300 : 1.2);
-  const status = () => say(`OK INV state=${g.st} f=${g.f.toFixed(3)} ftgt=${g.ft} m=${g.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${g.deg.toFixed(1)} dir=${g.dir} ` +
+  // 電気角と強さ：位置を見て走る間と MOVE は位置から、ほかは周波数から（inverter.cpp と同じ）
+  const wave = () => {
+    const ele = (x) => x / (2 * prm.TAU_MM) * 360 + prm.THETA_OFFSET, hz = (v) => v * 1000 / (2 * prm.TAU_MM), mod = (d) => ((d % 360) + 360) % 360;
+    if (["SYNC", "GOTO", "STOPPING"].includes(g.st)) return { f: hz(c.v), th: mod(ele(c.x)), m: 0.05 * (Math.sign(c.v) || 1) };
+    if (g.st === "MOVE") return { f: hz(g.ve), th: mod(ele(g.xe) - 90), m: g.mt };
+    return { f: g.f, th: mod(g.deg), m: g.m };
+  };
+  const sensAge = () => (Date.now() < c.mute ? Date.now() - c.muteAt : 40);
+  const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
+  const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()}`}`);
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()}`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -82,6 +91,10 @@ async function fakeBoards() {
     const live = !["OFF", "FAULT"].includes(g.st), sync = ["SYNC", "GOTO", "STOPPING"].includes(g.st);
     switch (a[1]) {
       case "BEAT": g.beat = Date.now(); return true;
+      case "SENS":
+        say(`OK INV SENS age_ms=${sensAge()} hall=${c.hall} hcal=${c.cal} hbusy=${c.busy} hread=1 hsim=${c.simHall} v=${volts()} amp=${c.hall ? "1.00" : "0.00"} ` +
+          `imu=${+!c.noImu} ion=0 ical=1 clip=0 rate=0.31 yaw=12.5 acc=0.010,-0.020,0.998 temp=28.4 err=0`);
+        return true;
       case "GET": if (a[2]) say(line(a[2])); else defs.forEach((d) => say(line(d[0]))); say("OK INV GET"); return true;
       case "SET": {
         const d = defs.find((x) => x[0] === a[2]);
@@ -141,7 +154,7 @@ async function fakeBoards() {
       if (a[1] === "0") c.on = false;
       if (a[1] === "RAIL") c.rail = +a[2];
       if (a[1] === "HALL") Object.assign(c, { simHall: +a[2], hall: 0, cal: 0, busy: 0, placed: 0 });
-      if (a[1] === "MUTE") c.mute = Date.now() + +a[2];
+      if (a[1] === "MUTE") [c.mute, c.muteAt] = [Date.now() + +a[2], Date.now()];
       out(`OK SIM on=${+c.on} rail=${c.rail} hits=0 hall=${c.simHall}`);
     } else if (a[0] === "HALL") {
       if (a[1] === "WAVE") c.wave = +a[2];
@@ -168,7 +181,7 @@ async function fakeBoards() {
       g.fault = "LINK"; say("EVT INV LINK LOST"); status();
     }
     if (g.st === "PRECHARGE" && now - g.t > 10) g.st = "IDLE";
-    if (g.st === "RUN") g.f = to(g.f, g.ft, 50);
+    if (g.st === "RUN") { g.f = to(g.f, g.ft, 50); g.deg += 360 * g.f * dt * (g.dir === "REV" ? -1 : 1); }
     if (["RUN", "DC", "RAMPDOWN"].includes(g.st)) g.m = to(g.m, Math.min(g.mt, 0.1), 2);
     if (g.st === "RAMPDOWN" && !g.m) { off("OFF"); status(); }
     if (["SYNC", "GOTO", "STOPPING"].includes(g.st) && age() > 20) trip("RADIO");
@@ -197,6 +210,7 @@ async function fakeBoards() {
     if (g.st === "STOPPING" && !c.v) { off("OFF"); status(); }
   }, 5).unref();
   dev.ground.old = (v) => { g.old = v; };
+  dev.ground.noImu = (v) => { c.noImu = v; };
   return dev;
 }
 
@@ -237,6 +251,7 @@ function fakeBluetooth() {
     if (!bt.open) throw new DOMException("GATT Server is disconnected", "NetworkError");
     while (bt.stall) await new Promise((r) => setTimeout(r, 20));
     await new Promise((r) => setTimeout(r, 5));
+    if (!bt.open) return;                        // 送っている間に切れたら、届かない
     buf += new TextDecoder().decode(u8);
     for (let i; (i = buf.indexOf("\n")) >= 0;) { const l = buf.slice(0, i); buf = buf.slice(i + 1); line(l); }
   } };
@@ -258,11 +273,12 @@ const boards = REAL ? { ground: realBoard("ground"), cart: realBoard("cart"), br
 const browser = await chromium.launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const tx = [], errors = [], dialogs = [];
+let sensTx = 0;       // INV SENS を送った回数
 page.on("pageerror", (e) => errors.push(String(e)));
 page.on("console", (m) => { if (m.type() === "error") errors.push(m.text()); });
 const answers = [];   // prompt() への答え
 page.on("dialog", (d) => { dialogs.push(d.message()); d.accept(d.type() === "prompt" ? answers.shift() ?? "" : undefined); });
-await page.exposeFunction("__write", (role, text) => { if (role === "ground") tx.push(...text.split("\n").filter((l) => l && l !== "INV STATUS" && l !== "INV BEAT")); boards[role].write(text); });
+await page.exposeFunction("__write", (role, text) => { if (role === "ground") { sensTx += text.includes("INV SENS"); tx.push(...text.split("\n").filter((l) => l && !["INV STATUS", "INV SENS", "INV BEAT"].includes(l))); } boards[role].write(text); });
 let cartLine = "";
 for (const [role, b] of Object.entries(boards)) b.onData = (t) => { if (role === "cart") cartLine = t; page.evaluate(([r, x]) => { if (r === "ground") window.__bt?.push(x); window.__push?.(r, x); }, [role, t]).catch(() => {}); };
 await page.addInitScript(fakeSerial);
@@ -283,6 +299,16 @@ const fill = async (s, v) => { await page.locator(s).fill(String(v)); await page
 const cart = (s) => boards.cart.write(s + "\n");
 const connect = (role) => page.evaluate((r) => { window.__pick = r; document.querySelector("#connect").click(); }, role);
 const OFF = "停止（出力なし）";
+// コイルの電流（data-v。上限を 1、＋ が N）と、描いた磁力線の点の数
+const coils = () => page.locator(".c-coil").evaluateAll((e) => e.map((x) => +x.dataset.v));
+const ink = () => page.evaluate(() => { const c = document.querySelector(".d-field"); return c.width && c.height ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 40).length : 0; });
+// 磁界の進む向き：0.4 秒の間に、3 相の値から求めた電気角がどれだけ増えたか [°]
+const turn = () => page.evaluate(async () => {
+  const deg = () => { const [u, v, w] = [...document.querySelectorAll(".c-coil")].slice(0, 3).map((e) => +e.dataset.v); return Math.atan2(u * Math.sqrt(3), v - w) * 180 / Math.PI; };
+  let sum = 0, was = deg();
+  for (const t = performance.now(); performance.now() - t < 400;) { await new Promise(requestAnimationFrame); const d = deg(); sum += d - was - 360 * Math.round((d - was) / 360); was = d; }
+  return Math.round(sum);
+});
 const nParam = [...(await readFile(path.join(ROOT, "firmware/s3/src/ground/params.h"), "utf8")).matchAll(/^\s+X\(\w+,/gm)].length;
 const move = async (mm, trips = 0, kmh = 2) => { await fill('[data-k="mTarget"]', mm); await fill('[data-k="mSpeed"]', kmh); await fill('[data-k="trips"]', trips); await click(".d-mv"); };
 const shot = async (name) => { if (SHOTS) { await mkdir(SHOTS, { recursive: true }); await page.screenshot({ path: path.join(SHOTS, `${name}.png`) }); } };
@@ -301,6 +327,22 @@ check("信号線: RTS を先に、別々に下げる（S3 をリセットしな�
 await until(async () => (await page.locator(".d-param").count()) > 0);
 check("設定に全部のパラメータが出る", (await page.locator(".d-param").count()) === nParam, `${await page.locator(".d-param").count()} / ${nParam}`);
 check("説明のないパラメータがない", !(await text(".d-params")).includes("その他"));
+
+// コイルとセンサーの表示
+check("直線のコース図に、コイルが 9 個出る", await until(async () => (await coils()).length === 9) && (await page.locator(".c-phase").allTextContents()).join("") === "UVWUVWUVW");
+check("出力が OFF なら、磁界を描かない", await ink() === 0 && (await coils()).every((v) => !v) && /流れていない/.test(await text(".d-power")));
+check("センサーの値が出る", await until(async () => (await text(".s-age")) === "今の値") && /使っていない/.test(await text(".s-hall")), `${await text(".s-hall")} / IMU ${await text(".s-imu")}`);
+if (!REAL) {
+  check("IMU の値が出る", await text(".s-imu") === "正常" && await text(".s-yaw") === "12.5" && await text(".s-az") === "1.00" && await text(".s-temp") === "28.4");
+  boards.ground.noImu(true);
+  check("IMU がなければ「見つからない」と出て、値を出さない", await until(async () => (await text(".s-imu")) === "見つからない") && await text(".s-yaw") === "–" && !(await page.locator(".d-alert").isVisible()));
+  boards.ground.noImu(false);
+}
+await click(".d-sens summary"); await sleep(400);
+const quiet = sensTx; await sleep(700);
+check("閉じている間は、センサーの値を聞かない", sensTx === quiet);
+await click(".d-sens summary");
+check("開くと、また聞く", await until(() => sensTx > quiet + 1));
 
 // 2. 直線：位置を教える前・位置がないときは、出力を入れない
 const X = async () => parseFloat((await text(".d-x")).replace("約", ""));
@@ -324,6 +366,7 @@ await move(650);
 check("動かせる範囲の外は断る", await toast(/目標は 315〜600 mm/), await text("#toast"));
 await move(500);
 check("センサーなしで動かす（確認が 1 回出る）", await isState("センサーなしで移動中") && dialogs.length === 1);
+check("動かす間、コイルの磁界を描く", await until(async () => await ink() > 500) && /A.*mT.*計算値/.test(await text(".d-power")), await text(".d-power"));
 await shot("直線_センサーなし_1280x800");
 check("着いたら知らせる", await toast(/目標まで動かしました/, 8000) && await isState(OFF, 4000));
 check("台車が目標にいる", Math.abs(await X() - 500) <= 8, `${await text(".d-x")} mm`);
@@ -346,7 +389,7 @@ check("端の手前で、自分で止まって知らせる", await toast(/レー
 await idle();
 check("止まった位置が、先頭の入ってよい範囲の中", await X() <= 658 && await X() > 625, `${await text(".d-x")} mm`);
 const rail = await page.locator(".d-course").boundingBox();
-await page.mouse.click(rail.x + rail.width * (30 + 740 * 0.6) / 800, rail.y + rail.height * 62 / 130);
+await page.mouse.click(rail.x + rail.width * (30 + 740 * 0.6) / 800, rail.y + rail.height * 138 / 262);
 check("コース図をタップすると目標になる", Math.abs(+(await page.inputValue(".d-target")) - 412) <= 5, await page.inputValue(".d-target"));
 await fill(".d-back", 1);
 await click(".d-move");
@@ -368,20 +411,26 @@ await toast(/目標まで動かしました/, 8000); await isState(OFF, 4000);
 await click(".d-hcal0");
 check("動かした後に、校正を終える", await toast(/校正しました/), await text("#toast"));
 await click(".d-hon");
-check("使う", await toast(/ホールセンサーを使います/) && await until(async () => /使用中・校正済み/.test(await text(".d-hallinfo"))), await text(".d-hallinfo"));
+check("使う", await toast(/ホールセンサーを使います/) && await until(async () => /^使用中・位置なし・模擬の値$/.test(await text(".s-hall"))), await text(".s-hall"));
 await fill(".d-here", 500); await click(".d-set-here");
 check("位置合わせをすると、位置が決まる", await toast(/位置を合わせました/) && await until(async () => (await text(".d-radio")) === "無線 OK"));
 await click('.d-mode [data-v="hall"]');
 await fill(".d-target", 350);
-await click(".d-move");
+check("位置が決まると「使用中」になる", await until(async () => (await text(".s-hall")) === "使用中・模擬の値") && Math.abs(+(await text(".s-amp")) - 1) < 0.2, `${await text(".s-hall")} 強さ ${await text(".s-amp")}`);
+await click(".d-move"); await isState("位置決め中");
+const seen = new Set();
+for (let i = 0; i < 12; i++) { if (await state() === "位置決め中") seen.add(await text(".s-bar b")); await sleep(100); }
+check("走っている間も、ホールセンサーの値が変わっていく", seen.size >= 3, [...seen].slice(0, 5).join("、"));
 check("ホールセンサーの位置で運ぶ", await toast(/着きました/, 9000) && await isState(OFF, 6000) && Math.abs(await X() - 350) <= 5, `${await text(".d-x")} mm`);
 await click(".d-simhall"); await sleep(200);
 await click(".d-simon"); await until(async () => !(await page.locator(".d-simon").isChecked()) && (await text(".d-radio")) === "位置なし");
 
 // 6. 円に切り替える
 await click(".d-set summary");
-for (const [k, v] of Object.entries({ L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
+// リレーなしの円は 1 区間 1 A までなので、KE = 0 のままでは約 1.8 km/h しか出ない。模擬の台車の逆起電力（0.9）を入れる
+for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
+check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()));
 await click(".d-set summary");
 await click(".d-simon");
 check("円でも、模擬走行を始められる", await until(async () => (await text(".d-radio")) === "無線 OK" && await page.locator(".d-sim").isVisible()));
@@ -393,6 +442,8 @@ await click(".d-go");
 check("走る（確認が 1 回出る）", await isState("走行中") && dialogs.length === 1, tx.slice(-3).join(" / "));
 const near = (v) => until(async () => Math.abs(+(await text(".d-v")) - v) <= 0.1, 4000);
 check("3.0 km/h になる", await near(3), await text(".d-v"));
+const fwd = await turn();
+check("前へ走ると、磁界が前へ進む（速いときはゆっくり描く）", fwd > 200 && fwd < 700 && /分の 1 の速さ/.test(await text(".d-power")), `0.4 秒で ${fwd}°、${await text(".d-power")}`);
 await click('.d-step[data-d="1"]');
 check("走りながら 3.5 km/h に変える", await near(3.5), await text(".d-v"));
 check("走っている間は向きを変えられない", await page.locator('.d-dir [data-v="REV"]').isDisabled());
@@ -404,6 +455,8 @@ await click(".d-go");
 const x0 = await until(async () => +(await text(".d-v")) > 1, 4000) && +(await text(".d-x"));
 await sleep(400);
 const dx = ((+(await text(".d-x")) - x0 + 4500) % 3000) - 1500;
+const rev = await turn();
+check("後へ走ると、磁界が後へ進む", rev < -100, `0.4 秒で ${rev}°`);
 check("後ろ向きに走る（確認は出ない）", dx < -50 && dialogs.length === 1, `0.4 秒で ${dx} mm`);
 
 // 8. 画面が隠れたら止まる
@@ -459,11 +512,21 @@ check("周波数で回す", await isState("周波数で運転中") && await unti
 await click(".d-test .d-stop");
 check("止める（試験）", await isState(OFF, 4000));
 await until(async () => (await text(".d-v")) === "0.0", 6000);
-await click(".d-dc"); await isState("直流励磁中");
+for (const [deg, k] of [[90, 0], [210, 2], [330, 1]]) {
+  await fill('.d-fields [data-k="deg"]', deg); await click(".d-dc"); await isState("直流励磁中");
+  const good = async () => { const v = (await coils()).slice(0, 3), a = v[k]; return a > 0.1 && v.every((x, i) => i === k || Math.abs(x + a / 2) < 0.02); };
+  check(`直流励磁 ${deg}°：${"UVW"[k]} のコイルが N、ほかは半分の強さの S`, await until(good), (await coils()).slice(0, 3).join(" "));
+}
+await fill('.d-fields [data-k="deg"]', 0); await click(".d-dc");
 let cal = false;
 for (let i = 0; i < 16 && !cal; i++) { await sleep(500); await click(".d-cal"); cal = await toast(/校正しました/, 200); }   // 台車が止まるまでは断られる
 check("直流励磁 → 校正", cal, await text("#toast"));
 await click(".d-test .d-stop"); await isState(OFF, 4000);
+
+check("止めると、磁界が消える", await until(async () => (await coils()).every((v) => !v)));
+cart("SIM MUTE 2200");
+check("台車から届かなくなると、古い値だと知らせる", await until(async () => /秒前の古い値/.test(await text(".s-age"))), await text(".s-age"));
+check("届き始めると、戻る", await until(async () => (await text(".s-age")) === "今の値", 5000));
 
 // 12. 設定
 await click(".d-set summary");
@@ -507,6 +570,9 @@ if (!REAL) {   // 合図を知らない、古い地上のプログラム
   boards.ground.old(true);
   await connect("ground");
   check("地上のプログラムが古いと知らせる", await toast(/プログラムが古い/) && await isState(OFF));
+  if (!(await page.locator(".d-sens").evaluate((e) => e.open))) await click(".d-sens summary");
+  const n = sensTx; await sleep(700);
+  check("古いプログラムには、センサーの値を聞かない", sensTx === n && /古いため/.test(await text(".s-age")));
   boards.ground.old(false);
   await page.evaluate(() => window.__open.ground.error(new Error("lost")));
   await until(() => page.locator(".inst").isVisible());
