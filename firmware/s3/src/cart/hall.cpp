@@ -64,6 +64,7 @@ static void save() {
 }
 
 bool on() { return cal().on; }
+bool ready() { return cal().on && placed && seen; }
 
 static void calStep() {
   mnA = fminf(mnA, a), mxA = fmaxf(mxA, a), mnB = fminf(mnB, b), mxB = fmaxf(mxB, b);

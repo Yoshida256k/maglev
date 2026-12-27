@@ -1,4 +1,5 @@
 #include "board_info.h"
+#include "status_led.h"
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
@@ -26,6 +27,7 @@ bool handleCommonCommand(const char *line) {
     Serial.printf("OK ID MAGLEV-%s\n", ROLE_NAME);
     return true;
   }
+  if (led::handleLine(line)) return true;
   if (strcmp(line, "reboot") == 0) {
     Serial.printf("[%s] rebooting\n", ROLE_NAME);
     delay(50);

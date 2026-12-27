@@ -7,6 +7,7 @@
 #include <Arduino.h>
 #include <esp_task_wdt.h>
 #include "../common/board_info.h"
+#include "../common/status_led.h"
 #include "console.h"
 #include "inverter.h"
 #include "radio.h"
@@ -25,6 +26,7 @@ static void onWire(const char *line) {
 
 void setup() {
   pwm3::safePins();  // 必ず最初：SD = Low、全 IN = Low
+  led::begin();
   Serial.setTxBufferSize(4096);  // INV GET の全項目が一度に入る大きさ（標準の 256 では切れる）
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように

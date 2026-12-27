@@ -8,6 +8,7 @@
 #include <Arduino.h>
 #include <Preferences.h>
 #include "../common/board_info.h"
+#include "../common/status_led.h"
 #include "ble.h"
 #include "wire.h"
 
@@ -115,7 +116,10 @@ static void onUsb(const char *line) {
   }
 }
 
+static bool bleOk = false;
+
 void setup() {
+  led::begin();
   Serial.setRxBufferSize(4096);
   Serial.setTxBufferSize(4096);
   Serial.begin(115200);
@@ -126,7 +130,8 @@ void setup() {
   Serial1.setTxBufferSize(1024);
   Serial1.begin(wire::BAUD, SERIAL_8N1, PIN_RX, PIN_TX);
   ble::setKey(loadKey());
-  Serial.printf("[bridge] ble %s\n", ble::begin("MAGLEV") ? "ready" : "FAILED");
+  bleOk = ble::begin("MAGLEV");
+  Serial.printf("[bridge] ble %s\n", bleOk ? "ready" : "FAILED");
 }
 
 void loop() {
@@ -143,6 +148,11 @@ void loop() {
     told = ok;
     ble::send(ok ? "EVT BRIDGE GROUND 1" : "EVT BRIDGE GROUND 0");
   }
+
+  if (!bleOk) led::show(led::RED);
+  else if (!ok) led::show(led::YELLOW, led::SLOW);
+  else if (!ble::ready()) led::show(led::BLUE, led::SLOW);
+  else led::show(led::GREEN);
 
   if (!viaUsb && millis() - lastReport >= 1000) {
     lastReport = millis();

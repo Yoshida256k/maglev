@@ -11,6 +11,7 @@
 #include <sender.h>
 #include <atomic>
 #include "../common/board_info.h"
+#include "../common/status_led.h"
 #include "hall.h"
 #include "imu.h"
 #include "reply.h"
@@ -152,7 +153,19 @@ static bool startEspNow() {
   return true;
 }
 
+static bool radioOk = false;
+
+static void showLed() {
+  uint32_t heard = lastHeardMs;  // 先に読む（受信は別のコアで進む）
+  if (!radioOk) return led::show(led::RED);
+  if (!peerAdded || millis() - heard > 1500) return led::show(led::BLUE, led::SLOW);
+  if (sim::on()) return led::show(led::PURPLE);
+  if (imu::missing()) return led::show(led::YELLOW, led::SLOW);
+  led::show(hall::ready() ? led::CYAN : led::GREEN);
+}
+
 void setup() {
+  led::begin();
   Serial.begin(115200);
   Serial.setTxTimeoutMs(0);
   delay(1500);
@@ -168,6 +181,7 @@ void setup() {
     Serial.println("[cart] esp_now_init failed");
     return;
   }
+  radioOk = true;
   // 無線の処理はコア 0。送信タスクはコア 1 で、loop()（表示）より優先する
   xTaskCreatePinnedToCore(telemetryTask, "telemetry", 4096, nullptr, 5, &teleTask, 1);
   Serial.printf("[cart] ESP-NOW ready, channel=%d. waiting for ground...\n", (int)WiFi.channel());
@@ -231,5 +245,6 @@ void loop() {
                   (unsigned long)tx.errors.exchange(0), (unsigned long)tx.failed.exchange(0),
                   (unsigned long)tx.stuck.exchange(0), (unsigned long)restarts.load());
   }
+  showLed();
   delay(1);
 }

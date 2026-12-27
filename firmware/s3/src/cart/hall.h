@@ -11,6 +11,7 @@ constexpr int PIN_A = 1, PIN_B = 2;  // GPIO（ADC1）。仮
 
 void begin();                             // 保存した校正を読む
 bool on();                                // ホールセンサーの位置を地上へ送る
+bool ready();                             // 使っていて、今の位置が分かっている
 void step();                              // 1 ms ごとに呼ぶ
 void fill(proto::Telemetry &t);           // 位置・速度・印を入れる
 float simError();                         // 模擬走行のとき：計算した位置と、模擬の本当の位置の差 [mm]。位置がなければ NAN
