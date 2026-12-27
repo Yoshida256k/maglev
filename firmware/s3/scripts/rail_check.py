@@ -229,7 +229,7 @@ def main():
     check("使い始めても、置いた位置を教えるまでは位置なし", "on=1" in r and st()["pos"] == "0")
     d, ls, s = go(280, "GOTO 640 BACK 1")
     check("ホールセンサーで GOTO（1 往復）", d["fault"] == "NONE" and abs(float(s["x_mm"]) - 280) < 5 and s["hits"] == "0",
-          f"台車 {s['x_mm']} mm、センサー {d['x']} mm")
+          f"台車 {s['x_mm']} mm、センサー {d['x']} mm、{d['fault']}")
     d, ls, s = go(270, "SPEED 6")
     check("ホールセンサーで SPEED 6 → 端の手前で止まる", d["fault"] == "NONE" and any("EVT INV END" in t for t in ls) and s["hits"] == "0", f"{s['x_mm']} mm {d['fault']}")
     k = kv(far("HALL GET"))
