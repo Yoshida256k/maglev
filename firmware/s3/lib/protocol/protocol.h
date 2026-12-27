@@ -6,7 +6,7 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 4;
+constexpr uint8_t VERSION = 5;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -16,6 +16,7 @@ enum Type : uint8_t {
   TELEMETRY = 5,  // 台車 → 地上：位置・速度・測った時刻（1 kHz）
   SIM_DRIVE = 6,  // 地上 → 台車：今の出力。台車が走行を模擬するときだけ使う（試験用）
   TEXT = 7,       // 地上 → 台車：コマンド（HALL・SIM・PLACE）。台車 → 地上：その返事
+  SENSORS = 8,    // 台車 → 地上：センサーの今の値（10 回/秒）。画面に出すだけで、制御には使わない
 };
 
 struct __attribute__((packed)) Header {
@@ -28,6 +29,7 @@ struct __attribute__((packed)) Ping {  // PING / PONG 共通
   uint32_t seq;        // 通し番号
   uint32_t t_send_us;  // 地上が送った時刻（地上の micros()）
   uint32_t t_cart_us;  // 台車が受けた時刻（台車の micros()）。PING では 0
+  uint8_t look;        // PING：アプリがセンサーの値を見ている（1 の間、台車は使っていないホールセンサーも読む）
 };
 
 enum TelemetryFlags : uint8_t {
@@ -43,6 +45,30 @@ struct __attribute__((packed)) Telemetry {
   int16_t lap;       // 周回数（FWD で増える）
   int32_t vel_mm_s;  // 速度 [mm/s]（FWD が正）
   uint8_t flags;     // TelemetryFlags
+};
+
+enum SensorFlags : uint16_t {
+  HALL_ON = 1,        // 位置に使っている
+  HALL_CAL = 2,       // 校正済み
+  HALL_BUSY = 4,      // 校正中
+  HALL_READ = 8,      // 電圧を読めている（つながっていなくても、浮いた電圧が読める）
+  HALL_SIM = 16,      // 模擬のセンサーの値
+  IMU_FOUND = 32,     // つながっている
+  IMU_ON = 64,        // 位置に使っている
+  IMU_CAL = 128,      // 校正済み
+  IMU_CLIP = 256,     // 直前の 1 秒に、測れる範囲を超えた
+};
+
+struct __attribute__((packed)) Sensors {
+  Header h;
+  uint16_t flags;        // SensorFlags
+  uint16_t hall_mv[6];   // ホールセンサーの電圧 [mV]
+  uint16_t hall_amp;     // 6 個を合わせた強さ × 1000（1000 が校正のとき）
+  float rate;            // 向きが変わる速さ [°/s]。左回りが正
+  float yaw;             // 向き [°]。起動か IMU ZERO からの合計
+  int16_t acc_mg[3];     // 加速度 [1/1000 g]。センサーの X・Y・Z
+  int16_t temp_10;       // IMU の温度 [0.1 ℃]
+  uint16_t imu_errors;   // IMU の読み取りに失敗した回数
 };
 
 struct __attribute__((packed)) SimDrive {

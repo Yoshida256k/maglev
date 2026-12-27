@@ -1,5 +1,6 @@
 // 台車（ESP32-S3 Super Mini）
 //   1 kHz で TELEMETRY（位置・速度・時刻）を地上へ送る。位置はホールセンサー（hall.cpp）で測る。使っていなければ「決まっていない」とする
+//   センサーの今の値（SENSORS）を 100 ms ごとに送る。画面に出すだけで、制御には使わない
 //   SIM 1 で走行を模擬し、その位置と速度を送る（sim.cpp）
 //   PING には台車の時刻を足して PONG を返す（地上が 2 台の時計を合わせるため）
 //   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reboot"・"SIM ..."・"HALL ..."・"IMU ..."・"PLACE <mm>"（この 4 つは、地上から無線でも受け付ける）
@@ -70,6 +71,7 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
     p.h.type = proto::PONG;
+    if (p.look) hall::look();
     post(&p, sizeof(p), now);
   } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
     if (texts) xQueueSend(texts, data, 0);
@@ -110,8 +112,10 @@ static bool IRAM_ATTR waitFree() {
   return true;
 }
 
+static const uint32_t SENSORS_US = 100000;
+
 static void IRAM_ATTR telemetryTask(void *) {
-  uint32_t seq = 0;
+  uint32_t seq = 0, sensorsAt = 0;
   TickType_t wake = xTaskGetTickCount();
   static Out o;
   for (;;) {
@@ -132,6 +136,14 @@ static void IRAM_ATTR telemetryTask(void *) {
       continue;
     }
     if (sim::muted()) continue;
+    if (now - sensorsAt >= SENSORS_US) {  // この 1 回だけ、TELEMETRY の代わりに送る
+      proto::Sensors s = {};
+      s.h = {proto::VERSION, proto::SENSORS};
+      hall::fill(s);
+      imu::fill(s);
+      if (waitFree() && tx.send(groundMac, &s, sizeof(s))) sensorsAt = now;
+      continue;
+    }
     proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, 0, 0, 0, 0};
     if (sim::on() && !sim::hallOn()) {
       sim::fill(t);

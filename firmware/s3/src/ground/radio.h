@@ -19,6 +19,8 @@ void printSecond();  // この 1 秒の受信の集計を表示する
 bool handleLine(const char *line);  // "reset"（集計を 0 に）・"stats"（集計を表示）
 Cart cart();
 bool sendText(const char *s);  // 台車へコマンドを送る。返事は "CART ..." と表示する。つながっていなければ false
+void printSensors();           // 台車のセンサーの今の値を表示する（INV SENS）
+float sensorsAgeMs();          // その値の古さ。一度も受けていなければ 99999
 // 模擬走行の台車へ、今の出力を伝える（試験用）
 bool sendSim(uint32_t theta, float fHz, float m, bool on, uint16_t sections, float vdc);
 

@@ -101,6 +101,21 @@ def main():
     s = kv(ask(c, "SIM GET", "OK SIM"))
     check("走行中に途切れても、減速して止まり、端に当たらない", abs(float(d["v"])) < 0.05 and s["hits"] == "0", f"v={d['v']} m/s、{s['x_mm']} mm、壁 {s['hits']} 回")
 
+    # 台車のセンサーの値（画面用）は、位置を見て走っている間も届く。台車への命令（INV CART）は断られるまま
+    ready()
+    st("SPEED 1")
+    time.sleep(0.2)
+    r = []
+    for _ in range(4):
+        r.append(kv(ask(g, "INV SENS", "OK INV SENS")))
+        time.sleep(0.12)
+    n = len(g.lines)
+    g.send("INV CART HALL GET")
+    d = st()
+    check("走行中も、台車のセンサーの値が 0.25 秒以内の新しさで届く", d["state"] == "SYNC" and all(float(x["age_ms"]) < 250 for x in r) and r[-1]["hread"] == "1",
+          f"{d['state']}、古さ {'・'.join(x['age_ms'] for x in r)} ms、IMU {'あり' if r[-1]['imu'] == '1' else 'なし'}")
+    check("走行中は、台車への命令を断る", any("ERR INV stop first" in t for t in g.lines[n:]))
+
     ready()
     st("RUN 10 0.05")
     n = len(g.lines)

@@ -114,6 +114,7 @@ static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 static bool found = false, fresh = false;
 static float rate = 0;        // 上向きの軸の角速度 [°/s]。左回りが正。0 点は引いていない
 static uint32_t rateUs = 0;
+static float accNow[3] = {};  // 今の加速度 [g]
 static double yaw = 0;        // [°]。0 点を引いて足し合わせたもの
 static Stat last;
 static uint32_t windows = 0, errors = 0, starts = 0;
@@ -181,6 +182,7 @@ static void task(void *) {
     float w = g[0] * cfg.up[0] + g[1] * cfg.up[1] + g[2] * cfg.up[2];
     rate = w;
     rateUs = t1;
+    for (int i = 0; i < 3; i++) accNow[i] = a[i];
     fresh = !c;  // 振り切れた値は使わない
     if (prevUs && t1 - prevUs < 50000) yaw += (w - cfg.bias) * ((t1 - prevUs) * 1e-6f);
     portEXIT_CRITICAL(&mux);
@@ -236,6 +238,17 @@ bool IRAM_ATTR speed(float &mm_s) {
   mm_s = rate * cfg.radius * ((float)M_PI / 180);
   portEXIT_CRITICAL(&mux);
   return ok;
+}
+
+void IRAM_ATTR fill(proto::Sensors &s) {
+  portENTER_CRITICAL(&mux);
+  s.flags |= (found ? proto::IMU_FOUND : 0) | (cfg.on ? proto::IMU_ON : 0) | (cfg.cal ? proto::IMU_CAL : 0) | (last.clip ? proto::IMU_CLIP : 0);
+  s.rate = rate - cfg.bias;
+  s.yaw = (float)yaw;
+  for (int i = 0; i < 3; i++) s.acc_mg[i] = (int16_t)lroundf(accNow[i] * 1000);
+  s.temp_10 = (int16_t)lroundf(last.temp * 10);
+  s.imu_errors = errors > 65535 ? 65535 : errors;
+  portEXIT_CRITICAL(&mux);
 }
 
 bool missing() { return cfg.on && !found; }
