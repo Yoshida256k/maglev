@@ -138,7 +138,9 @@ def main():
     rx = [fields(t) for t in g.lines[n:] if "] 1s " in t]
     rate = sum(x["recv"] for x in rx) / len(rx) if rx else 0
     check("測っている間、無線を受けている", rate > 500, f"毎秒 {rate:.0f}")
-    check("割り込みの抜けなし（10 秒）", d["isr_miss"] == "0" and float(d["isr_n"]) > 199000,
+    # USB への表示（Arduino の HWCDC::write）が、同じコアの割り込みを最大 約 60 µs 止める。そのとき 1 回抜けるのは、
+    # 値の更新が 50 µs 遅れるだけなので許す。続けて抜けないこと（間隔が 3 周期 = 150 µs 未満）は必ず確かめる
+    check("割り込みがほぼ抜けない（10 秒に 3 回以内、続けては抜けない）", int(d["isr_miss"]) <= 3 and float(d["isr_gap_max_us"]) < 150 and float(d["isr_n"]) > 199000,
           f"{d['isr_n']} 回、処理 平均 {d['isr_avg_us']} / 最大 {d['isr_max_us']} µs、間隔の最大 {d['isr_gap_max_us']} µs")
 
     # --- 止め方 ---
