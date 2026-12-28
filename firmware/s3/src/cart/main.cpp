@@ -180,8 +180,7 @@ static void showLed() {
 
 void setup() {
   led::begin();
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);
+  beginUsb();
   delay(1500);
   printBoardInfo();
   hall::begin();

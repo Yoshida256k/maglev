@@ -3,6 +3,24 @@
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
+#include <hal/usb_serial_jtag_ll.h>
+
+// 起動の途中に USB で届いた分を読み捨てる。Serial.begin() は「届いた」の印だけを消し、中身を受け口に残す。
+// 残ったままだと次が入らず、USB の受信が止まり続ける（再起動の間も、アプリは 0.1 秒ごとに命令を送っている）
+static void dropStaleUsb() {
+  uint8_t d[64];
+  noInterrupts();
+  // 印があれば、割り込みがこれから読む分なので触らない。中身を先に見る（逆だと、間に届いた分を取り違える）
+  if (usb_serial_jtag_ll_rxfifo_data_available() && !(usb_serial_jtag_ll_get_intraw_mask() & USB_SERIAL_JTAG_INTR_SERIAL_OUT_RECV_PKT))
+    usb_serial_jtag_ll_read_rxfifo(d, sizeof(d));
+  interrupts();
+}
+
+void beginUsb() {
+  Serial.begin(115200);
+  Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
+  dropStaleUsb();
+}
 
 void printBoardInfo() {
   uint8_t mac[6];

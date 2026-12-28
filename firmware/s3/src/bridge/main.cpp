@@ -122,8 +122,7 @@ void setup() {
   led::begin();
   Serial.setRxBufferSize(4096);
   Serial.setTxBufferSize(4096);
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
+  beginUsb();
   delay(1500);
   printBoardInfo();
   Serial1.setRxBufferSize(8192);

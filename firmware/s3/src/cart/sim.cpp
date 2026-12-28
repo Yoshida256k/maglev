@@ -257,7 +257,9 @@ bool handleLine(const char *line) {
     ke = KE0;
     mass = MASS0;
     friction = FRICTION0;
-    offsetDeg = drop = cog = 0;
+    offsetDeg = 0;
+    drop = 0;
+    cog = 0;
     locked = false;
     muteUntil = 0;
   } else if (!strcmp(sub, "KE") && n == 2) {

@@ -28,8 +28,7 @@ void setup() {
   pwm3::safePins();  // 必ず最初：SD = Low、全 IN = Low
   led::begin();
   Serial.setTxBufferSize(4096);  // INV GET の全項目が一度に入る大きさ（標準の 256 では切れる）
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);  // モニターを開いていなくても止まらないように
+  beginUsb();
   console::begin();
   delay(1500);
   printBoardInfo();

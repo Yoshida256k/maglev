@@ -4,7 +4,7 @@
     python scripts/serial_check.py                          # 今のチャンネルで 10 秒
     python scripts/serial_check.py --secs 20 --channels 1,6,11
     python scripts/serial_check.py --secs 600 --log radio.log --quiet
-    python scripts/serial_check.py --reboot                 # 片方ずつ再起動し、つながり直すかと、地上が命令を受け付けるかも見る
+    python scripts/serial_check.py --reboot                 # 片方ずつ再起動し、つながり直すかと、その後も命令を受け付けるかを見る（通信用もつないであれば一緒に）
 ポートは ports.local.ini の custom_mac から探す。pyserial が要る（PlatformIO の penv に入っている）。
 """
 import argparse
@@ -14,6 +14,7 @@ import re
 import sys
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 
 from serial import Serial, SerialException
 from serial.tools import list_ports
@@ -202,14 +203,24 @@ def main():
                            for t in ground.lines[n:])
             print(f"{x.name} の再起動: " + (f"{time.time() - t0 + 1:.0f} 秒でつながり直した" if back else "つながり直さない"))
             ok &= back
-        done = 0
-        while done < 3 and reboot_while_sending(ground):
-            done += 1
-        print(f"再起動の間も命令を送る: {'3 回とも、その後も受け付ける' if done == 3 else f'{done + 1} 回目で受け付けなくなった'}")
-        if done < 3:
+        sec = cp["env:bridge"] if cp.has_section("env:bridge") else {}
+        if sec.get("upload_port") or find_port(sec.get("custom_mac", "")):
+            b["bridge"] = Board("bridge", sec.get("custom_mac", ""), sec.get("upload_port"), emit)
+
+        def times(x):
+            n = 0
+            while n < 3 and reboot_while_sending(x):
+                n += 1
+            return n
+
+        with ThreadPoolExecutor() as ex:   # USB は別々なので、同時に調べる
+            done = dict(zip(b, ex.map(times, b.values())))
+        for name, n in done.items():
+            print(f"{name} の再起動の間も命令を送る: {'3 回とも、その後も受け付ける' if n == 3 else f'{n + 1} 回目で受け付けなくなった'}")
+        if min(done.values()) < 3:
             print("戻し方: esptool --port <ポート> --before usb-reset --after hard-reset chip-id\n\n不合格", flush=True)
             os._exit(1)   # 書き込みが詰まったポートは、閉じるのにも時間がかかる
-        time.sleep(2.5)   # 無線のつながり直しと時計合わせを待つ
+        time.sleep(5)   # 無線のつながり直しと時計合わせを待つ
 
     for ch in [c for c in a.channels.split(",") if c] or [None]:
         if ch:
