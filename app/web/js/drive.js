@@ -137,6 +137,12 @@ export function createDrive(root, api) {
           <p class="note">変えた値はすぐ効く。保存しないと、ボードの電源を切ったときに戻る。変更と保存は、止めてから。</p>
           <p class="d-forefor" hidden></p>
           <p class="d-fore" data-for="move" hidden></p>
+          <div class="d-wifi" hidden>
+            <h3>無線 <span class="tag">地上と台車</span></h3>
+            <p class="d-ch"></p>
+            <p class="note d-chnote" hidden></p>
+            <div class="d-btns"><button class="btn d-find">すいているチャンネルを選び直す</button></div>
+          </div>
           <div class="d-params"></div>
         </details>
         <details class="card d-log"><summary>通信ログ</summary></details>
@@ -305,6 +311,22 @@ export function createDrive(root, api) {
     if (confirm("全部のパラメータを既定の値に戻しますか？\n（保存するまで、ボードに残っている値は変わりません）")) api.send("INV DEFAULTS");
   });
 
+  // ---------------- 無線のチャンネル ----------------
+  let finding = 0;                                           // 「選び直す」を押した時刻
+  on(".d-find", () => { finding = performance.now(); api.send("INV CHANNEL FIND"); });
+  function onChannel(k) {
+    if (!k.ch) return;
+    const busy = k.busy === "1", all = ["1", "6", "11"].filter((c) => +k[`t${c}`] > 0);
+    q(".d-wifi").hidden = false;
+    text(".d-ch", busy ? "チャンネルを選んでいます…" : `チャンネル ${k.ch}${val("CHANNEL", 0) ? "（設定の CHANNEL で決めている）" : "（自動）"}`);
+    q(".d-chnote").hidden = !all.length;
+    text(".d-chnote", `選んだときの待ち時間：${all.map((c) => `${c} は ${(k[`t${c}`] / 1000).toFixed(2)} ms`).join("、")}（短いほどすいている）`);
+    if (finding && !busy) {
+      if (performance.now() - finding < 5000) api.toast(`チャンネル ${k.ch} を選びました`);
+      finding = 0;
+    }
+  }
+
   // ---------------- 台車（地上から無線で送る） ----------------
   const toCart = (cmd) => api.send(`INV CART ${cmd}`);
   const list = (v) => (v || "–").replaceAll(",", "・");
@@ -407,12 +429,15 @@ export function createDrive(root, api) {
       sensAt = performance.now();
       sensAsked = 0;
       paintSensors();
+    } else if (/^(OK|EVT) INV CHANNEL ch=/.test(msg)) {
+      onChannel(kv(msg));
     } else if (msg.startsWith("PRM ")) {
       onParam(msg);
     } else if (msg === "OK INV GET") {
       buildParams();
       paramsChanged();
       if (!hAt) toCart("HALL GET");
+      if (P.CHANNEL) api.send("INV CHANNEL"); else q(".d-wifi").hidden = true;   // 古い地上のプログラムにはない
       paint();
     } else if (msg.startsWith("OK INV SET")) {
       unsaved = true; paramsChanged(); paint();
@@ -426,6 +451,7 @@ export function createDrive(root, api) {
       api.send("INV GET THETA_OFFSET");
     } else if (msg.startsWith("ERR INV")) {
       const t = errorText(msg.slice(8));
+      finding = 0;
       if (run) run.err = t; else api.toast(t, true);
       Object.keys(P).forEach(showParam);               // 断られた値を元に戻す
       paint();

@@ -254,6 +254,7 @@ details.sub { margin-top: 12px; } details.sub summary { color: var(--dim); font-
 .d-fore { margin: 12px 0 0; padding: 8px 10px; border-left: 4px solid var(--fc); background: var(--well); font-size: 14px; } .d-fore[hidden], .d-forefor[hidden] { display: none; }
 .d-fore.old { opacity: .5; }
 .d-fore b { margin-right: 4px; color: var(--fc); white-space: nowrap; } .d-fore { --fc: var(--ok); } .d-fore.edge { --fc: var(--inv); } .d-fore.slip, .d-fore.stuck { --fc: #ff7a70; }
+.d-ch { margin: 8px 0 0; }
 .d-forefor { margin: 12px 0 0; color: var(--dim); font-size: 13px; } .d-forefor + .d-fore { margin-top: 4px; }
 .drive summary { cursor: pointer; font-size: 16px; font-weight: 700; padding: 6px 0; } .d-dirty { margin-left: 8px; color: var(--inv); }
 .d-fields { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 10px; margin-top: 8px; }

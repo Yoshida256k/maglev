@@ -60,6 +60,14 @@ static proto::TextReceiver commands;  // 地上から無線で届いたコマン
 static proto::TextSender replies;     // その返事
 static volatile uint32_t lastHeardMs = 0;  // 地上から最後に受けた時刻
 
+// 地上がチャンネルを選んでいる間（TUNE）は、何も送らない。決まったら、loop() が移る
+static volatile uint32_t quietAt = 0, quietMs = 0;
+static volatile uint8_t moveTo = 0;
+static bool IRAM_ATTR quiet() {
+  uint32_t at = quietAt;  // 先に読む（受信は別のコアで進む）
+  return quietMs && millis() - at < quietMs;
+}
+
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
   if (len >= (int)sizeof(proto::Header) && data[0] == proto::VERSION) lastHeardMs = millis();
@@ -75,6 +83,13 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     p.h.type = proto::PONG;
     if (p.look) hall::look();
     post(&p, sizeof(p), now);
+  } else if (proto::valid(data, len, proto::TUNE, sizeof(proto::Tune))) {
+    if (peerAdded && memcmp(info->src_addr, groundMac, 6)) return;  // ほかの地上のもの
+    proto::Tune t;
+    memcpy(&t, data, sizeof(t));
+    quietAt = millis();
+    quietMs = t.quiet_ms;
+    if (t.ch >= 1 && t.ch <= 13) moveTo = t.ch;
   } else if (commands.onRecv(data, len)) {
   } else if (proto::valid(data, len, proto::SIM_DRIVE, sizeof(proto::SimDrive))) {
     proto::SimDrive d;
@@ -126,7 +141,7 @@ static void IRAM_ATTR telemetryTask(void *) {
     hall::step();
     sim::checkHall();
     uint32_t now = micros();  // 測った時刻。送信が空くのを待つ前に取る
-    if (!peerAdded) continue;
+    if (!peerAdded || quiet()) continue;
     if (xQueuePeek(outbox, &o, 0)) {
       if (!waitFree()) continue;
       if (o.data[1] == proto::PONG) {  // 送るまで待った分は、受けた時刻と送る時刻の真ん中にすれば、時計合わせがずれない
@@ -226,16 +241,22 @@ void loop() {
                     groundMac[2], groundMac[3], groundMac[4], groundMac[5]);
     }
   }
+  if (uint8_t ch = moveTo) {
+    moveTo = 0;
+    if (ch != WiFi.channel()) {
+      esp_wifi_set_channel(ch, WIFI_SECOND_CHAN_NONE);
+      Serial.printf("[cart] moved to channel=%d\n", ch);
+    }
+  }
   // 地上の声が 2 秒聞こえなければ、チャンネルを替えて探す（台車は再起動すると 1 に戻るため）。HELLO は 0.5 秒ごと
   static uint32_t lastHop = 0;
   uint32_t heard = lastHeardMs;  // 先に読む（受信は別のコアで進むので、後から読むと millis() を追い越すことがある）
   if (millis() - heard > 2000 && millis() - lastHop > 700) {
-    static const uint8_t CHANNELS[] = {1, 6, 11};
     static int k = 0;
     lastHop = millis();
-    k = (k + 1) % 3;
-    esp_wifi_set_channel(CHANNELS[k], WIFI_SECOND_CHAN_NONE);
-    Serial.printf("[cart] searching ground, channel=%d\n", CHANNELS[k]);
+    k = (k + 1) % proto::CHANNEL_N;
+    esp_wifi_set_channel(proto::CHANNELS[k], WIFI_SECOND_CHAN_NONE);
+    Serial.printf("[cart] searching ground, channel=%d\n", proto::CHANNELS[k]);
   }
   // 地上が再起動したときに備え、HELLO を受けている間は ACK を返す（0.5 秒に 1 回まで）
   if (peerAdded && helloSeen && millis() - lastAck >= 500) {

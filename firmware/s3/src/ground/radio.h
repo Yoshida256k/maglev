@@ -17,6 +17,11 @@ void begin();
 void poll();         // loop() から呼び続ける
 void printSecond();  // この 1 秒の受信の集計を表示する
 bool handleLine(const char *line);  // "reset"（集計を 0 に）・"stats"（集計を表示）
+// 無線のチャンネルを決め直し、台車も連れていく。0：すいているものを選ぶ（約 0.8 秒）。1・6・11：それにする。
+// その間は台車とつながらないので、止まっているときだけ呼ぶ。台車へ命令を送っている途中なら false
+bool tune(int ch);
+bool usable(double ch);              // tune() に渡せる値か
+void printChannel();                // 今のチャンネルと、選んだときに測った値（INV CHANNEL）
 Cart cart();
 bool sendText(const char *s);  // 台車へコマンドを送る。届くまで 1 秒間送り直す。返事は "CART ..." と表示する。つながっていなければ false
 const char *textProblem();     // "BUSY"：まだ届いていないコマンドがある  "PLACE"：最後の「置いた位置」が届かなかった  nullptr：なし

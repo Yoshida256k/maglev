@@ -1,9 +1,10 @@
-"""操作アプリの合図（INV BEAT）が途切れたら、減速して止まることと、無線の命令が台車に届くことを確かめる。約 40 秒。
+"""操作アプリの合図（INV BEAT）が途切れたら、減速して止まることと、無線の命令が台車に届くこと、無線のチャンネルを選べることを確かめる。約 50 秒。
 
 台車のボードが走行を模擬する。使い方は rail_check.py と同じ（モニターは閉じ、インバーターはつながない）:
     python scripts/link_check.py
 """
 import configparser
+import re
 import sys
 import threading
 import time
@@ -82,6 +83,32 @@ def main():
     st("PLACE 330"), time.sleep(0.5)
     r = ask(g, "INV SPEED 0.5", "INV")
     check("教え直せば、走り出せる", "state=SYNC" in r, r[:60])
+    st("DISABLE"), state(g, "OFF", 6)
+
+    # 無線のチャンネル：選び直す・決める。どちらも台車がついてくる
+    def tune(cmd):
+        n = len(g.lines)
+        g.send(cmd)
+        k = dict(re.findall(r"(\w+)=(\d+)", g.wait("EVT INV CHANNEL ch=", 3, n) or ""))
+        time.sleep(0.4)
+        return k, float(st()["age_ms"])
+
+    k, age = tune("INV CHANNEL FIND")
+    t = {x: int(k.get(f"t{x}", 0)) for x in ("1", "6", "11")}
+    check("待ち時間が最も短いチャンネルを選び、台車もついてくる", min(t.values()) > 0 and k.get("ch") == min(t, key=t.get) and age < 20,
+          f"{'・'.join(f'{x}：{v / 1000:.2f} ms' for x, v in t.items())} → {k.get('ch')}（位置の古さ {age} ms）")
+    k, age = tune("INV SET CHANNEL 11")
+    check("決めたチャンネルに、台車もついてくる", k.get("ch") == "11" and age < 20, f"{k.get('ch')}（{age} ms）")
+    check("使わないチャンネルは断る", "ERR INV CHANNEL must be" in ask(g, "INV SET CHANNEL 3", "INV"))
+    tune("INV SET CHANNEL 0")
+    n = len(g.lines)
+    g.send("INV CHANNEL FIND"), time.sleep(0.02), g.send("ch 6"), c.send("ch 6")
+    time.sleep(1.8)
+    k = kv(ask(g, "INV CHANNEL", "OK INV CHANNEL ch="))
+    check("選んでいる途中でも、ch で決められる", (k["ch"], k["busy"]) == ("6", "0") and float(st()["age_ms"]) < 20 and not any("EVT INV CHANNEL" in x for x in g.lines[n:]), k["ch"])
+    st("ENABLE"), state(g, "IDLE")
+    r = [ask(g, f"INV {x}", "INV") for x in ("CHANNEL FIND", "SET CHANNEL 1")]
+    check("出力が入っている間は、チャンネルを変えない", all("ERR INV disable first" in x for x in r) and kv(ask(g, "INV CHANNEL", "OK INV CHANNEL ch="))["ch"] == "6", " / ".join(r))
     st("DISABLE"), state(g, "OFF", 6)
 
     # 合図を送らない使い方（モニター・ほかの確認スクリプト）は変わらない
