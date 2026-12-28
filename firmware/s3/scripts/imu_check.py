@@ -124,8 +124,8 @@ def simulated(g, c):
     state(g, "OFF", 12)
     if not check("模擬のホールセンサーの校正", "OK" in hall("CAL 0") and "on=1" in hall("1")):
         return
-    setp(COURSE=0, KE=0.9, I_INV_MAX=25)
-    sim("RAIL 0")
+    setp(COURSE=0, KE=0.9, N_SEC=1)
+    sim("RING 1 0.48 0.38")   # 円。1 周を 1 区間（全部直列）とする
 
     slow = []
 

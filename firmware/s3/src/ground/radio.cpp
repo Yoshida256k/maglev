@@ -236,10 +236,11 @@ static bool startEspNow() {
 // 1・6・11 で短い合図（TUNE）を送り続け、送り終わるまでの時間の平均が最も短いものにする。混んでいると、空くまで待たされて
 // 長くなる。合図は、台車への「静かに」も兼ねる（台車の 1 kHz の送信で、今のチャンネルだけが混んで見えるのを防ぐ）。
 // 妨害は出たり消えたりするので、1 つをまとめて測らず、短く区切って 3 周する
-static const int TUNE_ROUNDS = 3, TUNE_MS = 80, TUNE_TELL = 3;
+static const int TUNE_ROUNDS = 3, TUNE_MS = 80, TUNE_TELL = 6;
 static const uint16_t QUIET_MS = 1000;       // 地上が途中で止まっても、台車はこの時間で元に戻る
 static int tuneStep = 0, tuneBest = 0, told = 0;
 static bool probing = false;
+static proto::Sender::Result heard{0};       // 行き先の知らせが、台車に届いたか
 static uint32_t tuneAt = 0, probeUs = 0, tuneSum[proto::CHANNEL_N], tuneCnt[proto::CHANNEL_N];
 
 static uint8_t channel() {
@@ -256,6 +257,7 @@ static const int MEASURE = TUNE_ROUNDS * proto::CHANNEL_N;  // ここまでは�
 static void tuneEnter(int step) {
   tuneStep = step;
   told = 0;
+  heard = 0;
   tuneAt = millis();
   // 知らせるときは、選んだチャンネルが最後になる順に回る
   int k = step < MEASURE ? step % proto::CHANNEL_N : (tuneBest + 1 + step - MEASURE) % proto::CHANNEL_N;
@@ -281,8 +283,9 @@ static void tunePoll() {  // 1 回に 1 つだけ進める（loop() を止めな
   }
   t.ch = proto::CHANNELS[tuneBest];
   t.quiet_ms = 50;  // 地上がそのチャンネルへ行くまで
-  if (told < TUNE_TELL) {
-    if (tx.send(BCAST, &t, sizeof(t)) || millis() - tuneAt > 50) told++;
+  if (told < TUNE_TELL && heard != 1) {  // 全員あては、混んでいると大半が消える。つながっていた台車には、届くまで送り直す形でも交互に知らせる
+    bool direct = peerAdded && told % 2 == 0;
+    if (tx.send(direct ? peerMac : BCAST, &t, sizeof(t), direct ? &heard : nullptr) || millis() - tuneAt > 50) told++;
     return;
   }
   if (tuneStep < MEASURE + proto::CHANNEL_N - 1) return tuneEnter(tuneStep + 1);
@@ -386,6 +389,8 @@ static void onLost(const char *s) {
   out.printf("CART ERR not delivered (%s)\n", s);
 }
 
+static const uint32_t HELLO_MS = 50;
+
 void poll() {
   static uint32_t lastHello = 0, lastPing = 0, seq = 0;
   uint32_t nowMs = millis();
@@ -398,11 +403,14 @@ void poll() {
                   peerMac[2], peerMac[3], peerMac[4], peerMac[5]);
   }
   if (tuning && !tx.broken()) return tunePoll();
-  // 台車を探している間と、返事が 1 秒ないとき（台車の再起動など）は HELLO で呼びかける
+  // 台車を探している間と、返事が 1 秒ないとき（台車の再起動など）は HELLO で呼びかける。
+  // 全員あて（BCAST）は送り直しがなく、電波が混んでいると 8〜9 割が消える（2026-12-28 に実測）。台車が同じチャンネルにいる 0.7 秒の間に
+  // 届くよう、短い間隔で送る。前につながっていた台車には、届くまで送り直す形（あて先つき）でも交互に送る
   waiting = false;
-  if (!cartAlive() && nowMs - lastHello >= 500) {
+  if (!cartAlive() && nowMs - lastHello >= HELLO_MS) {
+    static bool direct = false;
     proto::Header h{proto::VERSION, proto::HELLO};
-    if (tx.send(BCAST, &h, sizeof(h))) lastHello = nowMs;
+    if (tx.send(peerAdded && direct ? peerMac : BCAST, &h, sizeof(h))) lastHello = nowMs, direct = !direct;
     else waiting = true;
   }
   if (looking && nowMs - lookMs >= LOOK_MS) looking = false;

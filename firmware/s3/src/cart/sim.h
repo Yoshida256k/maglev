@@ -11,6 +11,7 @@ void hallVolts(float wave, float *v);    // そのときの 6 個の電圧 [mV]
 bool imuOn();                            // 模擬の IMU を使う（imu.cpp）
 bool imuSpeed(float &mm_s);              // 模擬の IMU から求めた速度 [mm/s]。0 点のずれ・目盛りのずれ・雑音つき
 double trueMm();                         // 模擬の本当の位置 [mm]（周回数を含む）
+uint32_t at();                           // それが、いつの時刻のものか [us]
 void checkHall();                        // ホールで計算した位置との差を集計する。hall::step() の後に呼ぶ
 void place(double mm);                   // 台車をその位置に置く
 void onDrive(const proto::SimDrive &d);  // 受信コールバックから

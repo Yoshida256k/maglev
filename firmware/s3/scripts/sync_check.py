@@ -71,14 +71,15 @@ def main():
     for b in (g, c):
         b.send("ch 6")
     check("台車が模擬走行に応える", sim("0")["on"] == "0")
-    for x in ("KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0"):
+    ring = "RING 1 0.48 0.38"   # 1 周を 1 区間（全部直列）とする。並列の区間は、後の「区間リレー」で確かめる
+    for x in ("KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", ring):
         sim(x)
     g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
     st("INV RESET")
     st("INV DISABLE")
     state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3, I_INV_MAX=25)  # 円のコース（直線は rail_check.py）。10 区間に 2.5 A ずつ流せることにして、制御を見る
+    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, N_SEC=1, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3)  # 円のコース（直線は rail_check.py、30 km/h は ring_check.py）
     st("INV SIM 0")
     st("INV DIR FWD")
     end = time.time() + 12
@@ -199,6 +200,7 @@ def main():
     sim("LOCK 0")
     run()
     fault("位置が分からなくなる", "POS", lambda: sim("0"))
+    sim(ring)
     setp_off(THETA_OFFSET=-90)
     sim("POS 0")
     time.sleep(0.05)
@@ -233,23 +235,37 @@ def main():
     st("INV DIR FWD")
 
     # --- 区間リレー ---
-    setp_off(RELAY=0, KE=0.9, I_INV_MAX=10, V_MAX=8.33)
-    sim("POS 100")
+    # 10 区間を並列につなぐ。台車のいない区間には逆起電力がないので、そこに一番大きい電流が流れる
+    setp_off(RELAY=0, N_SEC=10, KE=0.25, V_MAX=8.34)
+    for x in ("RING 10 0.48 0.38", "KE 0.25", "MASS 0.2", "FRICTION 0.05", "POS 100"):
+        sim(x)
     time.sleep(0.05)
     ready()
     sim()
-    st("INV SPEED 5")
+    st("INV SPEED 3")
     time.sleep(2.5)
     v, s = speeds(0.5), sim()
-    check("リレーなしの円：1 区間 1 A に抑えて、5 km/h で走る", all(abs(x - 5) < 0.25 for x in v) and float(s["i_peak"]) < 1.2,
-          f"{min(v):.2f}〜{max(v):.2f} km/h、電流の最大 {s['i_peak']} A")
-    setp_off(RELAY=1)
+    check("リレーなしの円：1 区間 1 A・インバーター 10 A に抑えて、3 km/h で走る",
+          all(abs(x - 3) < 0.25 for x in v) and float(s["i_peak"]) < 1.1 and float(s["i_inv"]) < 11,
+          f"{min(v):.2f}〜{max(v):.2f} km/h、1 区間の最大 {s['i_peak']} A、インバーター {s['i_inv']} A")
+    setp_off(RELAY=1, KE=0.69)
+    sim("KE 0.69"), sim("MASS 0.5"), sim("POS 100")
+    time.sleep(0.05)
+    ready()
+    sim()
+    st("INV SPEED 15")
+    time.sleep(2.5)
+    v, s = speeds(0.5), sim()
+    check("並列の区間：速く走らせようとしても、台車のいない区間の電流が上限（2.5 A）を超えない（約 7 km/h で頭打ち）",
+          float(s["i_peak"]) < 2.75 and 5 < max(v) < 9, f"最高 {max(v):.1f} km/h、1 区間の最大 {s['i_peak']} A")
+    setp_off(KE=0.25)
+    sim("KE 0.25"), sim("MASS 0.2")
 
     def relays():
         return int(st()["relay"], 16)
 
-    st("INV RELAY 2 10")
-    check("RELAY：手で選べる", relays() == 0b1000000010, f"{relays():010b}")
+    t = ask(g, "INV RELAY 2 10", "INV")
+    check("RELAY：手で選べる", relays() == 0b1000000010, f"{relays():010b} {t[:60]}")
     st("INV RELAY NONE")
     check("RELAY NONE", relays() == 0)
     for kmh, name in ((3, "遅いとき（電流を切ってから切り替える）"), (9, "速いとき（通電したまま切り替える）")):
@@ -283,7 +299,8 @@ def main():
     d = state(g, "OFF", 6)
     check("区間の境目への GOTO", d["state"] == "OFF" and d["fault"] == "NONE" and abs(float(sim()["x_mm"]) - 310) <= 5,
           f"{sim()['x_mm']} mm")
-    setp_off(RELAY=0)
+    setp_off(RELAY=0, N_SEC=1, KE=0.9)
+    sim(ring), sim("KE 0.9"), sim("MASS 0.5")
     run()
     g.stop = True
     g.thread.join(1)

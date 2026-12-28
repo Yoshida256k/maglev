@@ -62,6 +62,11 @@ void IRAM_ATTR limits(float v, float &lo, float &hi) {
   float z = zLimit(freq(v)), e = prm::KE * v / (prm::VDC / 2);
   lo = e - z;
   hi = e + z;
+  // 区間が並列のとき：台車のいない区間には逆起電力がないので、そこでも電流が上限を超えない電圧までにする（要求仕様 3.3 の式と同じ）
+  if (course::sectionCount() > 1) {
+    lo = fmaxf(lo, -z);
+    hi = fminf(hi, z);
+  }
   // KE を測っていない間は、走っている向きと逆の電圧を出さない（逆起電力と足し合わさって、電流が上限を超えるため）
   if (prm::KE == 0 && v > 0.2f) lo = 0;
   if (prm::KE == 0 && v < -0.2f) hi = 0;
