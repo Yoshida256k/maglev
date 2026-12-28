@@ -1,0 +1,199 @@
+{
+ "kind": "autocal",
+ "name": "既定",
+ "note": "計算の確かめ用。本当の値は truth（KE 0.30、摩擦 0.16 N、減る電圧 1.3 V）。求め方を変えたら、analyze でこの記録から同じ値が出るかを見る",
+ "date": "2026-12-28T07:53:56Z",
+ "sim": true,
+ "truth": "0.3 0.3 0.16 1.3 1",
+ "offset_deg": 0,
+ "ver": "1fc43938",
+ "seconds": 71,
+ "input": {
+  "mass_kg": 0.3,
+  "R_COIL": 1.07,
+  "VDC": 24
+ },
+ "measured": {
+  "KE": 0.299,
+  "KE_sd": 0.004,
+  "V_DROP": 1.29,
+  "V_DROP_sd": 0.01,
+  "friction_N": 0.167,
+  "friction_sd": 0.006,
+  "drag_N_per_mps": 0,
+  "drag_sd": 0.019,
+  "cogging_max_N": 0.311,
+  "cogging_N": [
+   0.026,
+   0.035,
+   0.013,
+   -0.008,
+   0.007,
+   0.031,
+   0.014,
+   -0.031,
+   -0.046,
+   -0.021,
+   -0.001,
+   0.025,
+   0.116,
+   0.233,
+   0.197,
+   -0.064,
+   -0.318,
+   -0.24,
+   0.134,
+   0.357,
+   0.109,
+   -0.343,
+   -0.425,
+   0.011,
+   0.47,
+   0.418,
+   -0.052,
+   -0.364,
+   -0.189,
+   0.193,
+   0.311,
+   0.074,
+   -0.208,
+   -0.271,
+   -0.159,
+   -0.059,
+   -0.032,
+   -0.019,
+   0.007,
+   0.011,
+   -0.012,
+   -0.016,
+   0.013,
+   0.034,
+   0.024,
+   0.013
+  ],
+  "cogging_period_mm": 229,
+  "fit_rms_mm": 0.294,
+  "hall_bend_mm": 0.3,
+  "used_s": 33.6,
+  "angle_shift_deg": 0.3,
+  "angle_lag_mm": 6.3,
+  "hall_swing_mV": [
+   214,
+   194,
+   210,
+   189,
+   225,
+   200
+  ]
+ },
+ "limits": {
+  "current_A": 2.16,
+  "force_N": 0.967,
+  "acc_mps2": 2.67,
+  "by": "M_ABS"
+ },
+ "changed": {
+  "THETA_OFFSET": [
+   90,
+   90.3
+  ],
+  "KE": [
+   0,
+   0.23
+  ],
+  "V_DROP": [
+   0,
+   1.03
+  ],
+  "KP_V": [
+   1,
+   1.2
+  ],
+  "KI_V": [
+   5,
+   6
+  ],
+  "ACC_MAX": [
+   1,
+   1.8
+  ]
+ },
+ "verify": {
+  "err_mm": 1.2,
+  "over_mm": 1.3,
+  "vmax_mps": 0.819,
+  "expect_over_mm": 1.2,
+  "expect_vmax_mps": 0.816
+ },
+ "notes": [],
+ "params": {
+  "VDC": 24,
+  "R_COIL": 1.07,
+  "L_COIL": 1.2,
+  "V_DROP": 1.03,
+  "I_COIL_MAX": 2.5,
+  "I_INV_MAX": 10,
+  "N_ON_MAX": 3,
+  "M_ABS": 0.3,
+  "RAMP_F_HZ_PER_S": 50,
+  "RAMP_M_PER_S": 0.5,
+  "COURSE": 1,
+  "L_RAIL_MM": 687,
+  "END_MM": 30,
+  "ACC_OPEN": 0.5,
+  "T_PULL": 1000,
+  "TAU_MM": 57,
+  "L_TRACK_MM": 6870,
+  "KE": 0.23,
+  "THETA_OFFSET": 90.3,
+  "THETA_LEAD": 0,
+  "V_MAX": 8.33,
+  "V_GOTO": 1,
+  "ACC_MAX": 1.8,
+  "KP_V": 1.2,
+  "KI_V": 6,
+  "KP_X": 5,
+  "POS_TOL": 5,
+  "T_SETTLE": 200,
+  "HOLD_TIMEOUT": 2000,
+  "T_STALL": 1000,
+  "RADIO_TIMEOUT": 20,
+  "CHANNEL": 0,
+  "LINK_TIMEOUT": 500,
+  "POS_JUMP_MAX": 10,
+  "RELAY": 0,
+  "N_SEC": 10,
+  "L_CART_MM": 228,
+  "T_RELAY_ON_MAX": 15,
+  "T_RELAY_OFF_MAX": 5,
+  "T_MARGIN": 5,
+  "T_DECAY": 4,
+  "V_HOTSWITCH": 1
+ },
+ "records": [
+  {
+   "name": "angle",
+   "why": "NONE",
+   "seconds": 21.17,
+   "lost": 0
+  },
+  {
+   "name": "force1",
+   "why": "NONE",
+   "seconds": 15.3,
+   "lost": 0
+  },
+  {
+   "name": "force2",
+   "why": "NONE",
+   "seconds": 20.74,
+   "lost": 0
+  },
+  {
+   "name": "verify",
+   "why": "NONE",
+   "seconds": 5.23,
+   "lost": 0
+  }
+ ]
+}

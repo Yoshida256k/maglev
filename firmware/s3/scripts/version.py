@@ -1,6 +1,6 @@
 """プログラムの版（Git の番号）を src/common/fw_version.h に書く。記録がどの版のものか、後で分かるようにするため。
 
-コミットしていない変更があれば、後ろに + を付ける。中身が変わったときだけ書くので、毎回ビルドし直しにはならない。
+プログラム（src・lib・platformio.ini）に、コミットしていない変更があれば、後ろに + を付ける。中身が変わったときだけ書くので、毎回ビルドし直しにはならない。
 """
 import subprocess
 from pathlib import Path
@@ -15,7 +15,7 @@ def git(*a):
 
 
 try:
-    ver = git("rev-parse", "--short=8", "HEAD") + ("+" if git("status", "--porcelain", "--untracked-files=no", ".") else "")
+    ver = git("rev-parse", "--short=8", "HEAD") + ("+" if git("status", "--porcelain", "src", "lib", "platformio.ini") else "")
 except Exception:  # Git がない PC でもビルドできるように
     ver = ""
 text = f'// scripts/version.py が作る。Git には入れない\n#define FW_VERSION "{ver or "unknown"}"\n'

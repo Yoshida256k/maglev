@@ -9,11 +9,10 @@
 // 必要なもの: Node.js、playwright（--real では PlatformIO も）
 import { createRequire } from "node:module";
 import { createServer } from "node:http";
-import { spawn } from "node:child_process";
 import { readFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
-import os from "node:os";
 import path from "node:path";
+import { realBoard } from "./board.mjs";
 
 const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
@@ -25,31 +24,6 @@ let ng = 0;
 const check = (name, ok, more = "") => { if (!ok) ng++; console.log(`${ok ? "OK" : "NG"}  ${name}${more !== "" ? `  (${more})` : ""}`); };
 
 // ---------------- ボード（本物・偽物とも { write(text), onData, close() }） ----------------
-function realBoard(role) {
-  const py = path.join(os.homedir(), ".platformio/penv", process.platform === "win32" ? "Scripts/python.exe" : "bin/python");
-  const code = `
-import sys, threading, configparser
-sys.path.insert(0, "scripts")
-from serial import Serial
-from serial_check import INI, find_port
-cp = configparser.ConfigParser(inline_comment_prefixes=(";",)); cp.read(INI, encoding="utf-8")
-s = Serial(); s.port = find_port(cp["env:${role}"]["custom_mac"]); s.baudrate = 115200; s.timeout = 0.02; s.dtr = s.rts = False; s.open()
-def out():
-    while True:
-        b = s.read(s.in_waiting or 1)
-        if b: sys.stdout.buffer.write(b); sys.stdout.buffer.flush()
-threading.Thread(target=out, daemon=True).start()
-while True:
-    b = sys.stdin.buffer.readline()
-    if not b: break
-    s.write(b)
-`;
-  const p = spawn(py, ["-u", "-c", code], { cwd: path.join(ROOT, "firmware/s3"), stdio: ["pipe", "pipe", "inherit"] });
-  const b = { onData: () => {}, write: (t) => p.stdin.write(t), close: () => new Promise((r) => { p.on("close", r); p.stdin.end(); }) };
-  p.stdout.setEncoding("utf8").on("data", (t) => b.onData(t));
-  return b;
-}
-
 // firmware/s3 の地上・台車のまね。状態の移り変わりと返事の形だけで、制御の中身は簡単なもの
 async function fakeBoards() {
   const src = await readFile(path.join(ROOT, "firmware/s3/src/ground/params.h"), "utf8");
@@ -80,7 +54,7 @@ async function fakeBoards() {
   const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
   const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()}`}`); };
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1}`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -120,7 +94,16 @@ async function fakeBoards() {
       case "ENABLE": if (link() === 2) return err("no beat from the app"); if (g.st === "FAULT") return err("fault (INV RESET first)"); if (g.st === "OFF") { g.st = "PRECHARGE"; g.t = Date.now(); g.fault = "NONE"; } break;
       case "RESET": if (g.st === "FAULT") { g.st = "OFF"; g.fault = "NONE"; } break;
       case "ESTOP": trip("CMD"); return true;
+      case "REC": {   // 中身が空の記録（自動校正が、使えない記録で止まることを見る）
+        if (!a[2]) { say("REC RUN id=1 n=200 lost=0 sens=2 sens_lost=0 ago_s=1.0 why=NONE"); say(`OK INV REC ver=fake0000 ok=1 busy=0 cap=200000 states=OFF,PRECHARGE,IDLE,RUN,DC,SYNC,GOTO,MOVE,STOPPING,RAMPDOWN,FAULT`); return true; }
+        const at = +a[4], k = Math.min(+a[5], Math.floor(((a[2] === "GET" ? 200 : 2) - at) / +(a[6] || 1))), b = Buffer.alloc(32 * Math.max(0, k));
+        for (let i = 0; i < k; i++) b.writeUInt32LE((at + i * +(a[6] || 1)) * 1000, i * 32);
+        if (k > 0) say(`REC ${a[3]} ${at} ${k} ${b.toString("base64")}`);
+        say(`OK INV REC ${a[2]} id=${a[3]} from=${at} step=${a[6] || 1} n=${Math.max(0, k)}`); return true;
+      }
       case "DISABLE": case "STOP":
+        g.after = a[1] === "STOP" ? "IDLE" : "OFF";
+        if (g.hold) { g.hold = 0; off(g.after); break; }
         if (sync) { g.st = "STOPPING"; g.vt = 0; } else if (["RUN", "DC"].includes(g.st)) { g.st = "RAMPDOWN"; g.mt = 0; } else if (g.st !== "FAULT") off("OFF");
         break;
       case "RUN": g.st = "RUN"; g.ft = +a[2]; g.mt = +a[3]; break;
@@ -178,7 +161,7 @@ async function fakeBoards() {
       }
       if (a[1] === "1" && !c.cal) return out("ERR HALL not calibrated"), true;
       if (a[1] === "0" || a[1] === "1") c.hall = +a[1];
-      out(`OK HALL on=${c.hall} cal=${c.cal} busy=${c.busy} pos=${c.placed} x=${c.x.toFixed(1)} v=1650,1700,1580,1620,1710,1690 amp=1.00 wave=${c.wave.toFixed(2)} h=${c.cal ? "210,190,205,185,220,195" : "0,0,0,0,0,0"} sign=1 moved=0.00 us=130 bridge=0 read=1`);
+      out(`OK HALL on=${c.hall} cal=${c.cal} busy=${c.busy} pos=${c.placed} x=${c.x.toFixed(1)} v=1650,1700,1580,1620,1710,1690 amp=1.00 wave=${c.wave.toFixed(2)} h=${c.cal ? "210,190,205,185,220,195" : "0,0,0,0,0,0"} sign=${c.back ? -1 : 1} moved=${((c.x - c.from) / c.wave).toFixed(2)} us=130 bridge=0 read=1`);
     } else return false;
     return true;
   }
@@ -195,7 +178,8 @@ async function fakeBoards() {
     if (g.st === "PRECHARGE" && now - g.t > 10) g.st = "IDLE";
     if (g.st === "RUN") { g.f = to(g.f, g.ft, 50); g.deg += 360 * g.f * dt * (g.dir === "REV" ? -1 : 1); }
     if (["RUN", "DC", "RAMPDOWN"].includes(g.st)) g.m = to(g.m, Math.min(g.mt, 0.1), 2);
-    if (g.st === "RAMPDOWN" && !g.m) { off("OFF"); status(); }
+    if (g.hold && now - g.hold > prm.HOLD_TIMEOUT) { g.hold = 0; off("OFF"); status(); }
+    if (g.st === "RAMPDOWN" && !g.m) { off(g.after); status(); }
     if (["SYNC", "GOTO", "STOPPING"].includes(g.st) && age() > 20) trip("RADIO");
     if (g.st === "GOTO") {
       const e = (g.xt - c.x) / 1000;
@@ -208,20 +192,22 @@ async function fakeBoards() {
       const room = (g.vt > 0 ? hi() - c.x : c.x - lo()) / 1000;
       if (g.vt && room < 0.003) { g.st = "STOPPING"; g.vt = 0; say(`EVT INV END x=${c.x.toFixed(1)}`); }
     }
-    if (g.st === "MOVE" && now - g.t > 400) {
+    if (g.st === "MOVE" && !g.hold && now - g.t > 400) {
       const e = g.xt - g.xe, d = g.vm * dt * 1000;
       g.ve = Math.sign(e) * g.vm;
       if (Math.abs(e) > d) g.xe += Math.sign(e) * d;
       else if (g.xe = g.xt, --g.legs) [g.xt, g.from] = [g.from, g.xt];
-      else { if (c.on) c.x = g.xe; say(`EVT INV MOVED x=${g.xe.toFixed(1)}`); off("OFF"); status(); }
+      else { if (c.on) c.x = g.xe; say(`EVT INV MOVED x=${g.xe.toFixed(1)}`); if (prm.HOLD_TIMEOUT > 3000) { g.hold = now; g.ve = 0; g.legs = 1; } else { off("OFF"); status(); } }
       if (c.on) c.x = g.xe;
     }
     if (g.st === "SYNC" && line1()) g.lim = Math.sign(g.vt) * Math.min(Math.abs(g.vt), Math.max(0, (g.vt > 0 ? hi() - c.x : c.x - lo()) / 1000) * 5); else g.lim = g.vt;
     c.v = to(c.v, ["SYNC", "GOTO", "STOPPING"].includes(g.st) ? g.lim : 0, g.st === "GOTO" || line1() ? 20 : 3);
     c.x += c.v * dt * 1000;
-    if (g.st === "STOPPING" && !c.v) { off("OFF"); status(); }
+    if (g.st === "STOPPING" && !c.v) { off(g.after || "OFF"); status(); }
   }, 5).unref();
   dev.ground.old = (v) => { g.old = v; };
+  dev.ground.press = (ago = 0) => { g.pressed = Date.now() - ago * 1000; };   // 人が非常停止スイッチを押して戻した
+  dev.cart.back = (v) => { c.back = v; };     // 台車が逆へ動く
   dev.ground.lose = (v) => { g.lose = v; };   // 台車への命令が届かない
   dev.ground.noImu = (v) => { c.noImu = v; };
   dev.cart.car = () => c.car;
@@ -386,6 +372,15 @@ check("センサーありに切り替えると、走行と位置決めが出る"
 await click(".d-go");
 check("位置がないと走らせない", await toast(/位置を測れていません|無線が届いて/) && !tx.length, tx.join());
 
+if (!REAL) {   // 自動校正は、非常停止を押して戻すまで始められない（実機のとき）
+  await click(".d-auto summary");
+  check("自動校正：非常停止を押すまで始められない", /先に、非常停止スイッチ/.test(await text(".d-aready")) && !(await page.locator(".d-acal").isEnabled()), await text(".d-aready"));
+  boards.ground.press(); await until(async () => page.locator(".d-acal").isEnabled());
+  check("押して戻すと、始められる", /● 非常停止を確認/.test(await text(".d-aready")) && await page.locator(".d-acal").isEnabled(), await text(".d-aready"));
+  boards.ground.press(200); await sleep(400);
+  check("2 分を過ぎると、もう一度押すまで始められない", !(await page.locator(".d-acal").isEnabled()));
+}
+
 // 3. 直線・センサーなし（模擬走行の台車で、本当に動いたかも見る）
 await click('.d-mode [data-v="open"]');
 await fill(".d-here", 320);
@@ -513,6 +508,43 @@ const seen = new Set();
 for (let i = 0; i < 12; i++) { if (await state() === "位置決め中") seen.add(await text(".s-bar b")); await sleep(100); }
 check("走っている間も、ホールセンサーの値が変わっていく", seen.size >= 3, [...seen].slice(0, 5).join("、"));
 check("ホールセンサーの位置で運ぶ", await toast(/着きました/, 9000) && await isState(OFF, 6000) && Math.abs(await X() - 350) <= 5, `${await text(".d-x")} mm`);
+// 5b. 自動校正（直線、模擬走行）
+if (!(await page.locator(".d-auto").evaluate((e) => e.open))) await click(".d-auto summary");
+await click(".d-simhall"); await isState(OFF);                       // 模擬のセンサーを外す。実機と同じように、校正の前から始めるため
+await click(".d-simhall"); await sleep(400);
+const setting = async (k) => +(await page.inputValue(`.d-param[data-name="${k}"] input`));
+check("自動校正：模擬走行では、非常停止の確認はいらない", /模擬走行なので/.test(await text(".d-aready")) && await page.locator(".d-acal").isEnabled(), await text(".d-aready"));
+if (!REAL) {
+  dialogs.length = 0; await click(".d-acal");
+  check("始めると、段階が出る（確認が 1 回出る）", await until(async () => /▶ センサー/.test(await text(".d-steps")), 5000) && dialogs.length === 1 && !(await page.locator(".d-mv").isEnabled()), await text(".d-steps"));
+  await sleep(700); await shot("自動校正_途中_1280x800");
+  await click(".d-auto .d-stop");
+  check("途中で止めると、出力が切れて設定が元に戻る", await until(async () => /中止しました.*元に戻しました/.test(await text(".d-amsg")), 8000) && await isState(OFF) && await until(async () => await setting("HOLD_TIMEOUT") === 2000), `${await text(".d-amsg")} / ${await setting("HOLD_TIMEOUT")}`);
+  boards.cart.back(true); await click(".d-acal");
+  check("台車が逆へ動いたら、止めて理由を出す", await until(async () => /V と W の線/.test(await text(".d-amsg")), 15000) && await isState(OFF) && /✖ センサー/.test(await text(".d-steps")), await text(".d-amsg"));
+  boards.cart.back(false); await click(".d-acal");
+  check("使えない記録なら、設定を変えずに止まる", await until(async () => /電気角を求められませんでした/.test(await text(".d-amsg")), 25000) && await until(async () => await setting("HOLD_TIMEOUT") === 2000 && await setting("THETA_OFFSET") === 90), await text(".d-amsg"));
+  check("失敗したときは、結果を出さない", !(await page.locator(".d-ares").isVisible()));
+} else {
+  await click(".d-acal");
+  const ended = await until(async () => /秒で終わりました|中止/.test(await text(".d-amsg")), 150000);
+  check("自動校正が、ボードの模擬走行で 3 分以内に終わる", ended && /終わりました/.test(await text(".d-amsg")), await text(".d-amsg"));
+  await shot("自動校正_結果_1280x800");
+  const ke = await setting("KE");
+  check("結果の表に、求めた値が出る", /KE/.test(await text(".d-atable")) && ke > 0.2 && ke < 0.27 && /逆起電力 0\.(29|30|31)/.test(await text(".d-ameas")), `${await text(".d-ameas")}`);
+  const [file] = await Promise.all([page.waitForEvent("download"), click(".d-afile")]);
+  const saved = JSON.parse(await readFile(await file.path(), "utf8"));
+  check("記録をファイルに残せる", saved.summary.kind === "autocal" && saved.records.length === 4 && saved.records[1].fast.length > 50000 && saved.log.length > 20, `${file.suggestedFilename()}、${saved.records.map((r) => r.name)}`);
+  await click(".d-aundo");
+  check("「元に戻す」で、校正の前の設定に戻る", await until(async () => await setting("KE") === 0 && await setting("THETA_OFFSET") === 90), `KE=${await setting("KE")}`);
+}
+{
+  const [file] = await Promise.all([page.waitForEvent("download", { timeout: 60000 }), (async () => { if (!(await page.locator(".d-log").evaluate((e) => e.open))) await click(".d-log summary"); await click(".d-lastrun"); })()]);
+  const saved = JSON.parse(await readFile(await file.path(), "utf8"));
+  check("直前の運転の記録をファイルに残せる", saved.summary.kind === "fetch" && saved.records[0].fast.startsWith("t,x,aux,v") && saved.records[0].slow.startsWith("t,h1"), file.suggestedFilename());
+}
+await click(".d-auto summary"); await click(".d-log summary");
+
 await click(".d-simhall"); await sleep(200);
 await click(".d-simon"); await until(async () => !(await page.locator(".d-simon").isChecked()) && (await text(".d-radio")) === "位置なし");
 

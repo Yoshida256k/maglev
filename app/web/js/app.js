@@ -24,13 +24,13 @@ let raf = 0, rafCompute = false, rafTimer = 0, animTimer = 0, lastSig = "";
 // ---------------------------------------------------------------------
 function send(cmd) {
   if (!link) return;
-  if (!["INV STATUS", "INV SENS", "INV BEAT"].includes(cmd)) log(cmd, "tx");     // 定期の問い合わせと合図はログに出さない
+  if (!["INV STATUS", "INV SENS", "INV BEAT"].includes(cmd) && !cmd.startsWith("INV REC GET")) log(cmd, "tx");     // 定期の問い合わせと合図はログに出さない
   link.write(cmd + "\n");
 }
 
 let lastInvLog = "";
 function handleLine(line) {
-  if (/^(PRM |\[\w+\] (alive|1s) )/.test(line)) return void (link?.s3 && drive.handleLine(line));   // 定期の表示・パラメータの一覧はログに出さない
+  if (/^(PRM |REC |OK INV REC|\[\w+\] (alive|1s) )/.test(line)) return void (link?.s3 && drive.handleLine(line));   // 定期の表示・パラメータの一覧はログに出さない
   if (line.startsWith("OK INV") || line.startsWith("AUD ")) {
     // ポーリング応答は状態が変わったときだけログに残す
     const st = line.startsWith("OK INV") ? (line.match(/state=(\S+)/) || [])[1] : null;
