@@ -84,6 +84,9 @@ async function fakeBoards() {
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
+  // 無線のチャンネル（radio.cpp の tune と printChannel）。6 がすいているとき
+  const chan = () => `ch=${g.ch || 6} busy=0 t1=${g.ch ? 0 : 1402} t6=${g.ch ? 0 : 1333} t11=${g.ch ? 0 : 2143}`;
+  const tune = (ch) => { g.ch = ch; c.muteAt = Date.now(); c.mute = c.muteAt + (ch ? 20 : 800); setTimeout(() => say(`EVT INV CHANNEL ${chan()}`), ch ? 20 : 800); };
   const line = (n) => { const d = defs.find((x) => x[0] === n); return `PRM ${n}=${prm[n]} def=${d[1]} min=${d[2]} max=${d[3]} unit=${d[4]}`; };
   make("ground", (l) => {
     const a = l.trim().split(/\s+/);
@@ -100,8 +103,16 @@ async function fakeBoards() {
         const d = defs.find((x) => x[0] === a[2]);
         if (live && g.st !== "IDLE") return err("stop first");
         if (!(+a[3] >= d[2] && +a[3] <= d[3])) return err(`${a[2]} out of range ${d[2]}-${d[3]}`);
-        prm[a[2]] = +a[3]; say(line(a[2])); say(`OK INV SET ${a[2]}`); return true;
+        if (a[2] === "CHANNEL" && ![0, 1, 6, 11].includes(+a[3])) return err("CHANNEL must be 0, 1, 6 or 11");
+        if (a[2] === "CHANNEL" && live) return err("disable first");
+        prm[a[2]] = +a[3]; say(line(a[2])); say(`OK INV SET ${a[2]}`);
+        if (a[2] === "CHANNEL") tune(+a[3]);
+        return true;
       }
+      case "CHANNEL":
+        if (!a[2]) return say(`OK INV CHANNEL ${chan()}`), true;
+        if (live) return err("disable first");
+        say("OK INV CHANNEL FIND"); tune(0); return true;
       case "DEFAULTS": defs.forEach((d) => (prm[d[0]] = d[1])); say("OK INV DEFAULTS"); return true;
       case "SAVE": say("OK INV SAVE"); return true;
       case "SIM": g.sim = +a[2]; break;
@@ -612,6 +623,18 @@ await fill(vdc, 23.5);
 check("値を変える", await until(async () => await page.locator('.d-param.changed[data-name="VDC"]').count() === 1 && await page.locator(".d-dirty").isVisible()));
 await shot("設定_1280x800");
 if (!REAL) { await click(".d-save"); check("保存", await toast(/保存しました/) && !(await page.locator(".d-dirty").isVisible())); }
+// 無線のチャンネル
+const chOf = '.d-param[data-name="CHANNEL"] input';
+check("今のチャンネルが出る", await until(async () => /^チャンネル (1|6|11)（自動）$/.test(await text(".d-ch"))), await text(".d-ch"));
+await click(".d-find");
+check("すいているチャンネルを選び直せる", await toast(/^チャンネル (1|6|11) を選びました/, 3000) && /1 は \S+ ms、6 は \S+ ms、11 は \S+ ms/.test(await text(".d-chnote")), await text(".d-chnote"));
+await shot("wifi");
+await fill(chOf, 3);
+check("使わないチャンネルは断って、元の値に戻す", await toast(/0・1・6・11 のどれか/) && await until(async () => (await page.inputValue(chOf)) === "0"));
+await fill(chOf, 11);
+check("決めたチャンネルに移る", await until(async () => (await text(".d-ch")) === "チャンネル 11（設定の CHANNEL で決めている）") && await until(async () => /^(無線 OK|位置なし)$/.test(await text(".d-radio"))), await text(".d-radio"));
+await fill(chOf, 0);
+check("自動に戻すと、選び直す", await until(async () => /^チャンネル (1|6|11)（自動）$/.test(await text(".d-ch")), 3000) && await until(async () => /^(無線 OK|位置なし)$/.test(await text(".d-radio")), 3000), await text(".d-ch"));
 await click(".d-def");
 check("既定に戻す（直線に戻る）", await until(async () => (await page.inputValue(vdc)) === "24" && (await page.locator(".drive.line").count()) === 1));
 await click(".d-log summary");

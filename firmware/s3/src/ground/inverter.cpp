@@ -622,6 +622,7 @@ static bool allowed(const char *sub, bool wire) {
 
 static bool command(const char *line, const char *sub, const char *arg, bool wire) {
   if (!strcmp(sub, "SENS")) return radio::printSensors(), true;  // 見るだけで、運転の状態には関係しない
+  if (!strcmp(sub, "CHANNEL") && !arg[0]) return out.print("OK INV CHANNEL "), radio::printChannel(), true;
   Lock l;
   if (!allowed(sub, wire)) return true;
 
@@ -769,10 +770,22 @@ static bool command(const char *line, const char *sub, const char *arg, bool wir
       out.println("OK INV DEFAULTS");
     } else if (sscanf(line + 3, "%*s %*s %lf", &v) != 1) {
       err("usage: INV SET <name> <value>");
+    } else if (!strcmp(arg, "CHANNEL") && !radio::usable(v)) {
+      err("CHANNEL must be 0, 1, 6 or 11");
+    } else if (!strcmp(arg, "CHANNEL") && state == S_IDLE) {
+      err("disable first");
+    } else if (!strcmp(arg, "CHANNEL") && !radio::tune((int)v)) {  // すぐ移る
+      err("radio busy");
     } else if (prm::set(arg, v)) {
       prm::print(arg);
       out.printf("OK INV SET %s\n", arg);
     }
+  } else if (!strcmp(sub, "CHANNEL")) {
+    // 選んでいる間は台車とつながらないので、出力を切っているときだけ
+    if (state != S_OFF && state != S_FAULT) return err("disable first"), true;
+    if (strcmp(arg, "FIND")) return err("usage: INV CHANNEL [FIND]"), true;
+    if (radio::tune(0)) out.println("OK INV CHANNEL FIND");
+    else err("radio busy");
   } else if (!strcmp(sub, "SAVE")) {
     // フラッシュに書く間は PWM の割り込みが止まるので、SD = Low のときだけ
     if (state != S_OFF && state != S_FAULT) return err("disable first"), true;

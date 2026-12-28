@@ -20,6 +20,7 @@ static uint8_t peerMac[6];
 static volatile bool peerFound = false;  // 受信コールバックで立てる
 static bool peerAdded = false;
 static volatile uint32_t lastPongMs = 0;
+static volatile bool tuning = false;  // チャンネルを選んでいる。その間は、ほかのものを送らない
 
 // ---- 集計。受信コールバック（コア 0）が書き、loop()（コア 1）が読む。mux で守る ----
 static const int HIST_US = 50, HIST_N = 600;  // 片道の遅れ：50 µs 刻み、30 ms まで
@@ -97,6 +98,7 @@ static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
   }
   portENTER_CRITICAL(&mux);
   uint32_t lost = 0;
+  if (tuning) haveLast = false;  // チャンネルを選んでいる間は、途切れて当たり前なので数えない
   bool haveGap = haveLast;
   if (haveLast) {
     int32_t d = (int32_t)(t.seq - lastSeq);
@@ -206,14 +208,107 @@ static proto::Sender tx;
 static bool waiting = false;            // PING・コマンドが、送信の空きを待っている。その間、模擬の出力（1 ms ごと）は譲る
 static proto::TextSender commands;      // 台車へのコマンド
 static bool placeLost = false;          // 最後に教えた「置いた位置」が、台車に届かなかった
-static bool IRAM_ATTR cartAlive() { return peerAdded && millis() - lastPongMs < 1000; }
-static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
+static bool IRAM_ATTR cartAlive() { return peerAdded && !tuning && millis() - lastPongMs < 1000; }
+static volatile uint32_t sentUs = 0;    // 最後の送信が終わった時刻
+static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) {
+  sentUs = micros();
+  tx.onSent(status);
+}
 
 static bool startEspNow() {
   if (esp_now_init() != ESP_OK) return false;
   esp_now_register_recv_cb(onRecv);
   esp_now_register_send_cb(onSent);
   return addPeer(BCAST);
+}
+
+// ---- チャンネルを選ぶ ----
+// 1・6・11 で短い合図（TUNE）を送り続け、送り終わるまでの時間の平均が最も短いものにする。混んでいると、空くまで待たされて
+// 長くなる。合図は、台車への「静かに」も兼ねる（台車の 1 kHz の送信で、今のチャンネルだけが混んで見えるのを防ぐ）。
+// 妨害は出たり消えたりするので、1 つをまとめて測らず、短く区切って 3 周する
+static const int TUNE_ROUNDS = 3, TUNE_MS = 80, TUNE_TELL = 3;
+static const uint16_t QUIET_MS = 1000;       // 地上が途中で止まっても、台車はこの時間で元に戻る
+static int tuneStep = 0, tuneBest = 0, told = 0;
+static bool probing = false;
+static uint32_t tuneAt = 0, probeUs = 0, tuneSum[proto::CHANNEL_N], tuneCnt[proto::CHANNEL_N];
+
+static uint8_t channel() {
+  uint8_t ch = 0;
+  wifi_second_chan_t second;
+  esp_wifi_get_channel(&ch, &second);
+  return ch;
+}
+
+static uint32_t tuneAvg(int k) { return tuneCnt[k] ? tuneSum[k] / tuneCnt[k] : 0; }
+
+static const int MEASURE = TUNE_ROUNDS * proto::CHANNEL_N;  // ここまでは測る。その後の CHANNEL_N 回は、行き先を知らせる
+
+static void tuneEnter(int step) {
+  tuneStep = step;
+  told = 0;
+  tuneAt = millis();
+  // 知らせるときは、選んだチャンネルが最後になる順に回る
+  int k = step < MEASURE ? step % proto::CHANNEL_N : (tuneBest + 1 + step - MEASURE) % proto::CHANNEL_N;
+  esp_wifi_set_channel(proto::CHANNELS[k], WIFI_SECOND_CHAN_NONE);
+}
+
+static void tunePoll() {  // 1 回に 1 つだけ進める（loop() を止めない）
+  if (!tx.free()) return;
+  proto::Tune t{{proto::VERSION, proto::TUNE}, 0, QUIET_MS};
+  if (tuneStep < MEASURE) {
+    int k = tuneStep % proto::CHANNEL_N;
+    if (probing) tuneSum[k] += sentUs - probeUs, tuneCnt[k]++;
+    probing = false;
+    if (millis() - tuneAt < TUNE_MS) {
+      probeUs = micros();
+      probing = tx.send(BCAST, &t, sizeof(t));
+      return;
+    }
+    if (tuneStep == MEASURE - 1)
+      for (int i = tuneBest = 0; i < proto::CHANNEL_N; i++)
+        if (tuneCnt[i] && (!tuneCnt[tuneBest] || tuneAvg(i) < tuneAvg(tuneBest))) tuneBest = i;
+    return tuneEnter(tuneStep + 1);
+  }
+  t.ch = proto::CHANNELS[tuneBest];
+  t.quiet_ms = 50;  // 地上がそのチャンネルへ行くまで
+  if (told < TUNE_TELL) {
+    if (tx.send(BCAST, &t, sizeof(t)) || millis() - tuneAt > 50) told++;
+    return;
+  }
+  if (tuneStep < MEASURE + proto::CHANNEL_N - 1) return tuneEnter(tuneStep + 1);
+  portENTER_CRITICAL(&mux);
+  haveLast = false;  // 選んでいた間を、途切れとして数えない
+  portEXIT_CRITICAL(&mux);
+  tuning = false;
+  out.print("EVT INV CHANNEL ");
+  printChannel();
+}
+
+bool usable(double ch) {
+  for (uint8_t c : proto::CHANNELS)
+    if (ch == c) return true;
+  return ch == 0;
+}
+
+bool tune(int ch) {
+  if (tuning || commands.busy()) return false;
+  int first = 0;
+  if (ch) {
+    for (tuneBest = 0; tuneBest < proto::CHANNEL_N - 1 && proto::CHANNELS[tuneBest] != ch;) tuneBest++;
+    first = MEASURE;
+  }
+  memset(tuneSum, 0, sizeof(tuneSum));
+  memset(tuneCnt, 0, sizeof(tuneCnt));
+  probing = false;
+  tuning = true;
+  tuneEnter(first);
+  return true;
+}
+
+void printChannel() {
+  out.printf("ch=%d busy=%d", channel(), (int)tuning);
+  for (int k = 0; k < proto::CHANNEL_N; k++) out.printf(" t%d=%lu", proto::CHANNELS[k], (unsigned long)(tuning ? 0 : tuneAvg(k)));
+  out.println();
 }
 
 static void printStats(const char *tag, const Stats &s) {
@@ -236,6 +331,10 @@ static uint32_t percentile(const uint32_t *h, uint32_t n, double q) {  // その
 }
 
 bool handleLine(const char *line) {
+  if (!strncmp(line, "ch ", 3)) {  // 手で決めた。変えるのは handleCommonCommand()
+    tuning = false;
+    memset(tuneCnt, 0, sizeof(tuneCnt));
+  }
   if (strcmp(line, "reset") == 0) {
     portENTER_CRITICAL(&mux);
     win = total = ZERO;
@@ -267,6 +366,7 @@ void begin() {
     return;
   }
   Serial.printf("[ground] ESP-NOW ready, channel=%d. searching cart...\n", (int)WiFi.channel());
+  tune((int)prm::CHANNEL);
 }
 
 static bool isPlace(const char *s) { return !strncmp(s, "PLACE", 5); }
@@ -287,6 +387,7 @@ void poll() {
     Serial.printf("[ground] cart found: %02X:%02X:%02X:%02X:%02X:%02X\n", peerMac[0], peerMac[1],
                   peerMac[2], peerMac[3], peerMac[4], peerMac[5]);
   }
+  if (tuning && !tx.broken()) return tunePoll();
   // 台車を探している間と、返事が 1 秒ないとき（台車の再起動など）は HELLO で呼びかける
   waiting = false;
   if (!cartAlive() && nowMs - lastHello >= 500) {
@@ -302,6 +403,7 @@ void poll() {
   }
   if (peerAdded && commands.poll(tx, peerMac, onLost) == commands.WAIT) waiting = true;
   if (tx.broken()) {  // 送信だけが止まった。無線を入れ直す（途切れが長ければ、運転は FAULT RADIO で止まる）
+    tuning = false;
     peerAdded = false;
     tx.restart();
     startEspNow();

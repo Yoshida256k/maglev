@@ -8,7 +8,7 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 6;
+constexpr uint8_t VERSION = 7;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -19,7 +19,12 @@ enum Type : uint8_t {
   SIM_DRIVE = 6,  // 地上 → 台車：今の出力。台車が走行を模擬するときだけ使う（試験用）
   TEXT = 7,       // 地上 → 台車：コマンド（HALL・SIM・PLACE）。台車 → 地上：その返事
   SENSORS = 8,    // 台車 → 地上：センサーの今の値（10 回/秒）。画面に出すだけで、制御には使わない
+  TUNE = 9,       // 地上 → 台車（ブロードキャスト）：チャンネルを選んでいるので静かに。決まったら、移る先
 };
+
+// 使うチャンネル。地上はこの中から選び、台車は地上が見つからないときにこの順で探す
+constexpr uint8_t CHANNELS[] = {1, 6, 11};
+constexpr int CHANNEL_N = sizeof(CHANNELS);
 
 struct __attribute__((packed)) Header {
   uint8_t version;
@@ -82,6 +87,12 @@ struct __attribute__((packed)) SimDrive {
   uint8_t on;          // SD = High で出力中
   uint16_t sections;   // ON の区間（ビット 0 = 区間 1）
   uint16_t vdc_10mv;   // 母線電圧
+};
+
+struct __attribute__((packed)) Tune {
+  Header h;
+  uint8_t ch;         // 移る先のチャンネル。0：まだ選んでいる
+  uint16_t quiet_ms;  // 台車が何も送らないでいる時間
 };
 
 struct __attribute__((packed)) Text {  // 使った長さだけ送る（textSize）。送り直しは text.h
