@@ -1,7 +1,9 @@
-// 両方の台で使う：起動時の情報表示と、USB シリアルのエコー（通信テスト用）
+// どの台でも使う：USB シリアルの開始と命令の受け取り、起動時の情報表示
 #pragma once
 #include <Arduino.h>
 
+// USB シリアルを始める。Serial.begin() を直接呼ばず、これを使う（バッファの大きさを変えるなら、その後で呼ぶ）
+void beginUsb();
 void printBoardInfo();       // 役割・チップ・MAC・フラッシュ・PSRAM・空きメモリを表示
 // 1 行受け取るたびに onLine(行) を呼び、false が返れば "echo: <行>" を返す。loop() から呼ぶ
 void serviceSerial(bool (*onLine)(const char *line));

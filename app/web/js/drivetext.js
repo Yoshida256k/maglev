@@ -35,6 +35,8 @@ const ERRORS = [
   [/cart not ready \(RADIO\)/, "台車から無線が届いていません"],
   [/cart not ready \(POS\)/, "台車が位置を測れていません"],
   [/cart not ready \(SIM\)/, "模擬走行の設定が、地上と台車で違います（「試験」の模擬走行）"],
+  [/cart not ready \(BUSY\)/, "台車へ命令を送っている途中です。1 秒待ってから、もう一度押してください"],
+  [/cart not ready \(PLACE\)/, "置いた位置が台車に届いていません。「位置合わせ」をやり直してください"],
   [/cart not ready/, "台車の位置が使えません"],
   [/place the cart first/, "先に「位置合わせ」で、台車を置いた位置を入れてください"],
   [/rail too short/, "レールが短すぎて動かせる範囲がありません。設定の L_RAIL_MM・END_MM を確かめてください"],
@@ -56,6 +58,8 @@ export function errorText(msg) {
 }
 
 const HALL_ERRORS = [
+  [/not delivered \(PLACE/, "置いた位置が台車に届きませんでした。「位置合わせ」をやり直してください"],
+  [/not delivered/, "台車に命令が届きませんでした。もう一度やり直してください"],
   [/not calibrated/, "先にホールセンサーの校正をしてください"],
   [/signal too small n=(\d) h=(\S+)/, "$1 番のセンサーの信号が小さすぎます（振れ $2 mV）。磁石との距離と配線を確かめてください"],
   [/move more than one wave/, "動かした距離が足りません。マーカー磁石の間隔より長く動かしてください"],

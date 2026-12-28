@@ -10,6 +10,7 @@
 #include <esp_wifi.h>
 #include <protocol.h>
 #include <sender.h>
+#include <text.h>
 #include <atomic>
 #include "../common/board_info.h"
 #include "../common/status_led.h"
@@ -27,11 +28,11 @@ static proto::Sender tx;
 static std::atomic<uint32_t> teleSent{0}, teleSkip{0}, restarts{0};
 static TaskHandle_t teleTask = nullptr;
 
-// TELEMETRY 以外（PONG・返事・HELLO_ACK）の送信待ち。telemetryTask が、TELEMETRY より先に 1 つずつ送る
+// PONG・HELLO_ACK の送信待ち。telemetryTask が、TELEMETRY より先に 1 つずつ送る
 struct Out {
   uint32_t rxUs;  // PONG：PING を受けた時刻
   uint8_t len;
-  uint8_t data[sizeof(proto::Text)];
+  uint8_t data[sizeof(proto::Ping)];
 };
 static QueueHandle_t outbox = nullptr;
 
@@ -55,7 +56,8 @@ static void rememberGround(const uint8_t *mac) {
   helloSeen = true;
 }
 
-static QueueHandle_t texts = nullptr;  // 地上から無線で届いたコマンド。loop() が実行する
+static proto::TextReceiver commands;  // 地上から無線で届いたコマンド。loop() が実行する
+static proto::TextSender replies;     // その返事
 static volatile uint32_t lastHeardMs = 0;  // 地上から最後に受けた時刻
 
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
@@ -73,8 +75,7 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     p.h.type = proto::PONG;
     if (p.look) hall::look();
     post(&p, sizeof(p), now);
-  } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
-    if (texts) xQueueSend(texts, data, 0);
+  } else if (commands.onRecv(data, len)) {
   } else if (proto::valid(data, len, proto::SIM_DRIVE, sizeof(proto::SimDrive))) {
     proto::SimDrive d;
     memcpy(&d, data, sizeof(d));
@@ -85,13 +86,13 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
 static bool fromRadio = false;    // 今のコマンドが無線で届いたもの
 
 void say(const char *fmt, ...) {
-  static proto::Text t{{proto::VERSION, proto::TEXT}, {}};
+  static char s[sizeof(proto::Text::s)];
   va_list ap;
   va_start(ap, fmt);
-  vsnprintf(t.s, sizeof(t.s), fmt, ap);
+  vsnprintf(s, sizeof(s), fmt, ap);
   va_end(ap);
-  Serial.println(t.s);
-  if (fromRadio && peerAdded) post(&t, sizeof(t));
+  Serial.println(s);
+  if (fromRadio && peerAdded) replies.push(s);
 }
 
 static bool command(const char *line) {
@@ -134,6 +135,10 @@ static void IRAM_ATTR telemetryTask(void *) {
       }
       if (tx.send(groundMac, o.data, o.len)) xQueueReceive(outbox, &o, 0);
       continue;
+    }
+    if (replies.busy()) {
+      if (!waitFree()) continue;  // 空いたときには、前の結果も分かっている
+      if (replies.poll(tx, groundMac, [](const char *) {}) == replies.SENT) continue;
     }
     if (sim::muted()) continue;
     if (now - sensorsAt >= SENSORS_US) {  // この 1 回だけ、TELEMETRY の代わりに送る
@@ -180,18 +185,16 @@ static void showLed() {
 
 void setup() {
   led::begin();
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);
+  beginUsb();
   delay(1500);
   printBoardInfo();
   hall::begin();
   imu::begin();
-  texts = xQueueCreate(4, sizeof(proto::Text));
   outbox = xQueueCreate(6, sizeof(Out));
 
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);
-  if (!tx.begin(onFree) || !startEspNow()) {
+  if (!commands.begin() || !replies.begin() || !tx.begin(onFree) || !startEspNow()) {
     Serial.println("[cart] esp_now_init failed");
     return;
   }
@@ -205,8 +208,7 @@ void loop() {
   static uint32_t lastReport = 0, lastAck = 0;
   serviceSerial([](const char *line) { return command(line) || handleCommonCommand(line); });
   static proto::Text t;
-  while (texts && xQueueReceive(texts, &t, 0)) {
-    t.s[sizeof(t.s) - 1] = 0;
+  while (commands.pop(t)) {
     fromRadio = true;
     if (!command(t.s)) say("ERR unknown command %.40s", t.s);
     fromRadio = false;
@@ -256,10 +258,11 @@ void loop() {
   if (millis() - lastReport >= 1000) {
     lastReport = millis();
     printHeartbeat();
-    Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu restart=%lu\n",
+    Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu restart=%lu text_retry=%lu text_lost=%lu text_dup=%lu\n",
                   (unsigned long)teleSent.exchange(0), (unsigned long)teleSkip.exchange(0),
                   (unsigned long)tx.errors.exchange(0), (unsigned long)tx.failed.exchange(0),
-                  (unsigned long)tx.stuck.exchange(0), (unsigned long)restarts.load());
+                  (unsigned long)tx.stuck.exchange(0), (unsigned long)restarts.load(), (unsigned long)replies.retries,
+                  (unsigned long)replies.lost, (unsigned long)commands.dup);
   }
   showLed();
   delay(1);

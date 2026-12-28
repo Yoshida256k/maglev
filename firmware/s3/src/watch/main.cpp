@@ -163,8 +163,7 @@ static bool begin() {
 }
 
 void setup() {
-  Serial.begin(115200);
-  Serial.setTxTimeoutMs(0);
+  beginUsb();
   delay(1500);
   printBoardInfo();
   ready = begin();

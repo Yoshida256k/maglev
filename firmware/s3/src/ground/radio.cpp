@@ -7,6 +7,7 @@
 #include <esp_wifi.h>
 #include <protocol.h>
 #include <sender.h>
+#include <text.h>
 #include "params.h"
 #include "console.h"
 
@@ -133,7 +134,7 @@ static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
   portEXIT_CRITICAL(&mux);
 }
 
-static QueueHandle_t texts;  // 台車からの返事。loop() が表示する
+static proto::TextReceiver replies;  // 台車からの返事。loop() が表示する
 
 // ---- 台車のセンサーの値（画面に出すだけ） ----
 static proto::Sensors lastSensors;
@@ -181,8 +182,7 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     portEXIT_CRITICAL(&mux);
     sensorsMs = millis();
     haveSensors = true;
-  } else if (proto::valid(data, len, proto::TEXT, sizeof(proto::Text))) {
-    xQueueSend(texts, data, 0);
+  } else if (replies.onRecv(data, len)) {
   } else if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
     if (!peerFound) {
       memcpy(peerMac, info->src_addr, 6);
@@ -204,7 +204,8 @@ static bool addPeer(const uint8_t *mac) {
 // 相手がいないのに送り続けると、再送で送信待ちが詰まる。返事のある間だけ送る
 static proto::Sender tx;
 static bool waiting = false;            // PING・コマンドが、送信の空きを待っている。その間、模擬の出力（1 ms ごと）は譲る
-static QueueHandle_t outTexts;          // 台車へのコマンドの送信待ち
+static proto::TextSender commands;      // 台車へのコマンド
+static bool placeLost = false;          // 最後に教えた「置いた位置」が、台車に届かなかった
 static bool IRAM_ATTR cartAlive() { return peerAdded && millis() - lastPongMs < 1000; }
 static void onSent(const esp_now_send_info_t *, esp_now_send_status_t status) { tx.onSent(status); }
 
@@ -259,25 +260,27 @@ bool handleLine(const char *line) {
 }
 
 void begin() {
-  texts = xQueueCreate(4, sizeof(proto::Text));
-  outTexts = xQueueCreate(4, sizeof(proto::Text));
   WiFi.mode(WIFI_STA);
   esp_wifi_set_ps(WIFI_PS_NONE);  // 省電力を切る（受信の遅れを減らす）
-  if (!tx.begin() || !startEspNow()) {
+  if (!replies.begin() || !commands.begin() || !tx.begin() || !startEspNow()) {
     Serial.println("[ground] esp_now_init failed");
     return;
   }
   Serial.printf("[ground] ESP-NOW ready, channel=%d. searching cart...\n", (int)WiFi.channel());
 }
 
+static bool isPlace(const char *s) { return !strncmp(s, "PLACE", 5); }
+
+static void onLost(const char *s) {
+  if (isPlace(s)) placeLost = true;
+  out.printf("CART ERR not delivered (%s)\n", s);
+}
+
 void poll() {
   static uint32_t lastHello = 0, lastPing = 0, seq = 0;
   uint32_t nowMs = millis();
   static proto::Text t;
-  while (xQueueReceive(texts, &t, 0)) {
-    t.s[sizeof(t.s) - 1] = 0;
-    out.printf("CART %s\n", t.s);
-  }
+  while (replies.pop(t)) out.printf("CART %s\n", t.s);
   if (!peerAdded && peerFound) {
     peerAdded = addPeer(peerMac);
     if (peerAdded) proto::setPeerRate(peerMac);
@@ -297,10 +300,7 @@ void poll() {
     if (tx.send(peerMac, &p, sizeof(p))) seq++, lastPing = nowMs;
     else waiting = true;
   }
-  if (xQueuePeek(outTexts, &t, 0)) {
-    if (!cartAlive() || tx.send(peerMac, &t, sizeof(t))) xQueueReceive(outTexts, &t, 0);
-    else waiting = true;
-  }
+  if (peerAdded && commands.poll(tx, peerMac, onLost) == commands.WAIT) waiting = true;
   if (tx.broken()) {  // 送信だけが止まった。無線を入れ直す（途切れが長ければ、運転は FAULT RADIO で止まる）
     peerAdded = false;
     tx.restart();
@@ -316,7 +316,9 @@ void printSecond() {
   win = ZERO;
   portEXIT_CRITICAL(&mux);
   printStats("1s", s);
-  Serial.printf(" sync_rtt=%lu tx_err=%lu\n", (unsigned long)bestRtt, (unsigned long)tx.errors);
+  Serial.printf(" sync_rtt=%lu tx_err=%lu tx_fail=%lu text_retry=%lu text_lost=%lu text_dup=%lu\n", (unsigned long)bestRtt,
+                (unsigned long)tx.errors, (unsigned long)tx.failed, (unsigned long)commands.retries, (unsigned long)commands.lost,
+                (unsigned long)replies.dup);
 }
 
 Cart IRAM_ATTR cart() {
@@ -342,11 +344,12 @@ Cart IRAM_ATTR cart() {
 }
 
 bool sendText(const char *s) {
-  if (!cartAlive()) return false;
-  proto::Text t{{proto::VERSION, proto::TEXT}, {}};
-  strlcpy(t.s, s, sizeof(t.s));
-  return xQueueSend(outTexts, &t, 0);
+  bool ok = cartAlive() && commands.push(s);
+  if (isPlace(s)) placeLost = !ok;
+  return ok;
 }
+
+const char *textProblem() { return commands.busy() ? "BUSY" : placeLost ? "PLACE" : nullptr; }
 
 bool IRAM_ATTR sendSim(uint32_t theta, float fHz, float m, bool on, uint16_t sections, float vdc) {
   if (!cartAlive() || !synced || waiting) return false;

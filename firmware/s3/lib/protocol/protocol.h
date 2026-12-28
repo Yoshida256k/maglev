@@ -1,12 +1,14 @@
 // 地上（ground）と台車（cart）が ESP-NOW で交わすデータの形。両方のファームウェアがこの 1 つを使う。
 // 形を変えたら VERSION を上げる。受け手は VERSION が違うパケットを捨てる。
 #pragma once
+#include <stddef.h>
 #include <stdint.h>
+#include <string.h>
 #include <esp_now.h>
 
 namespace proto {
 
-constexpr uint8_t VERSION = 5;
+constexpr uint8_t VERSION = 6;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -82,8 +84,9 @@ struct __attribute__((packed)) SimDrive {
   uint16_t vdc_10mv;   // 母線電圧
 };
 
-struct __attribute__((packed)) Text {
+struct __attribute__((packed)) Text {  // 使った長さだけ送る（textSize）。送り直しは text.h
   Header h;
+  uint32_t id;  // 1 つごとに変わる番号。送り直しても同じ
   char s[220];  // 0 で終わる
 };
 
@@ -103,6 +106,14 @@ inline bool valid(const uint8_t *data, int len, Type type, int size) {
   if (len < (int)sizeof(Header) || len != size) return false;
   const Header *h = reinterpret_cast<const Header *>(data);
   return h->version == VERSION && h->type == type;
+}
+
+inline size_t textSize(const Text &t) { return offsetof(Text, s) + strlen(t.s) + 1; }
+
+inline bool getText(const uint8_t *data, int len, Text &t) {
+  if (len <= (int)offsetof(Text, s) || len > (int)sizeof(Text) || !valid(data, len, TEXT, len) || data[len - 1]) return false;
+  memcpy(&t, data, len);
+  return true;
 }
 
 }  // namespace proto
