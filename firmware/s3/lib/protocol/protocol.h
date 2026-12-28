@@ -85,7 +85,7 @@ struct __attribute__((packed)) SimDrive {
   int32_t step_mhz;    // 電気角の周波数 [mHz]。負は逆回り
   int16_t m_q15;       // 振幅（符号つき）
   uint8_t on;          // SD = High で出力中
-  uint16_t sections;   // ON の区間（ビット 0 = 区間 1）
+  uint16_t sections;   // 電流が通るまとまり（ビット 0 = まとまり 1）。ほかは、リレーで飛ばしている
   uint16_t vdc_10mv;   // 母線電圧
 };
 

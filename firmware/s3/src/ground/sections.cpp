@@ -9,72 +9,114 @@
 
 namespace sections {
 
-static const float HYST = 10;  // 境目に止まったとき、ON と OFF を繰り返さないための余裕 [mm]
-static uint16_t mask = 0;
-static uint32_t onAt[MAX_SEC];
+static const float HYST = 10;      // 境目に止まったとき、切り替えを繰り返さないための余裕 [mm]
+static const float EDGE = 2;       // 2 つの端に、これより近づいたら選び直す [mm]
+static const float V_AHEAD = 0.3f; // これより速ければ、進む側を早めに用意する [m/s]
+static uint16_t mask = 0;          // 飛ばすように指示しているまとまり
+static uint32_t at[MAX_SEC];       // 指示を変えた時刻
+static uint16_t moving = 0;        // 「使う」に戻してから、まだ T_RELAY_OFF_MAX たっていないかもしれないまとまり
+static uint16_t moved = 0;         // 一度でも動かしたまとまり
+static int first = -1;             // 使う 2 つのうち、手前のほう。−1 = まだ選んでいない
 
 void begin() {
   for (int p : PINS) {
     digitalWrite(p, LOW);
     pinMode(p, OUTPUT);
   }
-  mask = 0;
+  mask = moving = 0;
 }
 
-void IRAM_ATTR set(uint16_t m) {
-  m &= (1u << MAX_SEC) - 1;
+bool IRAM_ATTR set(uint16_t skip) {
+  // 実物のリレーは MAX_SEC 組しかないので、設定（N_SEC）が間違っていても、同時に飛ばす数をここで抑えれば短絡しない
+  int n = course::sectionCount();
+  if (n > MAX_SEC) n = MAX_SEC;
+  if (skip && (skip >> n || __builtin_popcount(skip) > n - USE)) return false;
+  const uint32_t now = millis();
   for (int i = 0; i < MAX_SEC; i++) {
     uint16_t b = 1u << i;
-    if ((m & b) && !(mask & b)) onAt[i] = millis();
-    digitalWrite(PINS[i], m & b ? HIGH : LOW);
+    if ((skip ^ mask) & b) at[i] = now, moved |= b;
+    digitalWrite(PINS[i], skip & b ? HIGH : LOW);
   }
-  mask = m;
+  moving = (moving | mask) & ~skip;
+  mask = skip;
+  return true;
 }
 
-uint16_t IRAM_ATTR on() { return mask; }
+uint16_t IRAM_ATTR skipped() { return mask; }
 
-uint16_t IRAM_ATTR closed() {
-  uint16_t c = 0;
-  for (int i = 0; i < MAX_SEC; i++)
-    if ((mask & (1u << i)) && millis() - onAt[i] >= prm::T_RELAY_ON_MAX) c |= 1u << i;
-  return c;
-}
-
-// [from, to] mm に少しでもかかる区間
-static uint16_t IRAM_ATTR cover(float from, float to) {
-  int n = (int)lroundf(prm::N_SEC);
-  float len = course::sectionLen();
-  int a = (int)floorf(from / len), b = (int)floorf(to / len);
-  uint16_t m = 0;
-  if (course::straight()) {  // 端でつながっていないので、レールの外は数えない
-    int last = (int)fminf((float)MAX_SEC, (float)course::sectionCount()) - 1;
-    for (int i = a < 0 ? 0 : a; i <= b && i <= last; i++) m |= 1u << i;
-    return m;
+uint16_t IRAM_ATTR sure() {
+  uint16_t m = moving;  // 表示の側（別のコア）からも呼ばれるので、ここでは書き換えない
+  if (m) {
+    const uint32_t now = millis();
+    for (int i = 0; i < MAX_SEC; i++)
+      if ((m >> i & 1) && now - at[i] > prm::T_RELAY_OFF_MAX) m &= ~(1u << i);  // 時計は 1 ms 刻みなので、> にして、まるまる待つ
   }
-  for (int i = a; i <= b && i < a + n; i++) m |= 1u << (((i % n) + n) % n);
-  return m;
+  return ~(mask | m);
 }
+
+int IRAM_ATTR used() {
+  return course::sectionCount() - __builtin_popcount((uint16_t)~sure());  // set() は、ないまとまりを受けない
+}
+
+uint16_t IRAM_ATTR guess() {
+  uint16_t g = 0xFFFF;
+  const uint32_t now = millis();
+  for (int i = 0; moved && i < MAX_SEC; i++) {
+    if (!(moved >> i & 1)) continue;
+    bool skip = mask >> i & 1;
+    if ((now - at[i] >= (skip ? prm::T_RELAY_ON_MAX : prm::T_RELAY_OFF_MAX) / 2) == skip) g &= ~(1u << i);
+  }
+  return g;
+}
+
+void IRAM_ATTR forget() { first = -1; }
+
+// 台車の中心にいちばん近い境目をはさむ 2 つ
+static int IRAM_ATTR nearest(float x) { return (int)floorf((x - prm::L_CART_MM / 2) / course::sectionLen() - 0.5f); }
 
 uint16_t IRAM_ATTR wanted(float x, float v) {
-  float ahead = fabsf(v) * (prm::T_RELAY_ON_MAX + prm::T_MARGIN), behind = fabsf(v) * prm::T_RELAY_OFF_MAX;
-  float from = x - prm::L_CART_MM - (v >= 0 ? behind : ahead), to = x + (v >= 0 ? ahead : behind);
-  return cover(from, to) | (cover(from - HYST, to + HYST) & mask);
+  const int n = course::sectionCount();
+  const float len = course::sectionLen(), all = n * len, ahead = fabsf(v) * (prm::T_RELAY_OFF_MAX + prm::T_MARGIN);
+  const bool line = course::straight();
+  if (first >= 0) {
+    float tail = x - prm::L_CART_MM - first * len;                       // 手前のまとまりの始まりから、台車の後ろの端まで
+    if (!line) tail -= all * roundf((tail - len / 2) / all);             // 円：いちばん近い 1 周に直す
+    float head = tail + prm::L_CART_MM;
+    if (v > V_AHEAD && tail >= len + HYST) first++;                      // 前へ進んで、手前のほうを抜けた
+    else if (v < -V_AHEAD && head <= len - HYST) first--;                // 後へ進んで、先のほうを抜けた
+    else if (tail < EDGE + (v < 0 ? ahead : 0) || head > 2 * len - EDGE - (v > 0 ? ahead : 0)) first = nearest(x);  // 2 つからはみ出しそう
+  } else {
+    first = nearest(x);
+  }
+  if (line) first = first < 0 ? 0 : first > n - USE ? n - USE : first;   // 端でつながっていない
+  else first = ((first % n) + n) % n;
+  uint16_t use = (1u << first) | (1u << ((first + 1) % n));
+  return ((1u << n) - 1) & ~use;
 }
 
-bool IRAM_ATTR late(float x) { return cover(x - prm::L_CART_MM, x) & ~closed(); }
+void IRAM_ATTR toward(uint16_t want) {
+  moving &= ~sure();                                 // 時間がたったものは、もう見なくてよい
+  if (mask & ~want) set(mask & want);                // 使うものを、先に戻す
+  else if (!(uint16_t)(~want & ~sure())) set(want);  // 使うものが全部、確実になってから飛ばす
+}
 
-int IRAM_ATTR maxOn() {
-  int all = course::sectionCount(), n = (int)ceilf(prm::N_ON_MAX);
-  if (!prm::RELAY) return all;
-  int now = __builtin_popcount(mask);  // INV RELAY で、N_ON_MAX より多く選んでいることがある
-  return now > n ? now : n < all ? n : all;
+bool IRAM_ATTR late(float x) {
+  const int n = course::sectionCount();
+  const float len = course::sectionLen();
+  const uint16_t s = sure();
+  for (int i = (int)floorf((x - prm::L_CART_MM) / len), b = (int)floorf(x / len); i <= b; i++) {
+    int k = course::straight() ? i : ((i % n) + n) % n;
+    if (k >= 0 && k < n && !(s & (1u << k))) return true;
+  }
+  return false;
 }
 
 float IRAM_ATTR vMax() {
-  // 長さ s の範囲がかかる区間は、最も多いとき floorf(s / 区間の長さ) + 2 個
-  float room = (prm::N_ON_MAX - 1) * course::sectionLen() - prm::L_CART_MM - 2 * HYST;
-  float t = prm::T_RELAY_ON_MAX + prm::T_MARGIN + prm::T_RELAY_OFF_MAX;
-  return room > 0 ? room / t : 0;
+  int n = course::sectionCount();
+  if (n <= USE || n > MAX_SEC) return 0;
+  // 台車が手前のまとまりを抜けてから、次に使うまとまりに入るまでの距離の間に、「使う」に戻し終える
+  float room = course::sectionLen() - prm::L_CART_MM - 4 * HYST, t = prm::T_RELAY_OFF_MAX + prm::T_MARGIN;
+  return room <= 0 ? 0 : t > 0 ? room / t : 1e3f;
 }
 
 }  // namespace sections

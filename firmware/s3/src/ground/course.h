@@ -7,9 +7,16 @@
 namespace course {
 
 inline bool straight() { return prm::COURSE == 1; }
-inline float sectionLen() { return prm::L_TRACK_MM / lroundf(prm::N_SEC); }  // 区間の長さは、どちらの形でも同じ
-// コースにある区間の数（最後の、短い区間も数える）
-inline int sectionCount() { return straight() ? (int)ceilf(prm::L_RAIL_MM / sectionLen()) : (int)lroundf(prm::N_SEC); }
+// まとまり（全部直列につないだコイルを、リレーで飛ばせる単位に分けたもの）。長さは、どちらの形でも同じ。1 ms に何度も呼ぶので、軽い計算にする
+inline int sectionN() { return (int)(prm::N_SEC + 0.5f); }
+inline float sectionLen() { return prm::L_TRACK_MM / sectionN(); }
+// コースにあるまとまりの数（最後の、短いものも数える）
+inline int sectionCount() {
+  if (!straight()) return sectionN();
+  float q = prm::L_RAIL_MM / sectionLen();
+  int k = (int)q;
+  return k < q ? k + 1 : k;
+}
 // 先頭が動いてよい範囲（直線）。センサーなしでは、引き寄せる先が最大 TAU_MM ずれるので、その分せまくする
 inline float lo(bool open = false) { return prm::L_CART_MM + prm::END_MM + (open ? prm::TAU_MM : 0); }
 inline float hi(bool open = false) { return prm::L_RAIL_MM - prm::END_MM - (open ? prm::TAU_MM : 0); }

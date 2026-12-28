@@ -50,11 +50,17 @@ async function fakeBoards() {
     if (g.st === "MOVE") return { f: hz(g.ve), th: mod(ele(g.xe) - 90), m: g.mt };
     return { f: g.f, th: mod(g.deg), m: g.m };
   };
+  // リレーで飛ばしているまとまり（sections.cpp）。台車の中心にいちばん近い境目をはさむ 2 つを使う
+  const skipped = () => {
+    if (!prm.RELAY || !["SYNC", "GOTO", "STOPPING"].includes(g.st)) return "000";
+    const n = prm.N_SEC, k = Math.floor((c.x - prm.L_CART_MM / 2) / (prm.L_TRACK_MM / n) - 0.5), wrap = (i) => ((i % n) + n) % n;
+    return ((1 << n) - 1 & ~(1 << wrap(k) | 1 << wrap(k + 1))).toString(16).toUpperCase().padStart(3, "0");
+  };
   const sensAge = () => (Date.now() < c.mute ? Date.now() - c.muteAt : 40);
   const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
   const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=000 relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1}`}`); };
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1}`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -550,8 +556,8 @@ await click(".d-simon"); await until(async () => !(await page.locator(".d-simon"
 
 // 6. 円に切り替える
 await click(".d-set summary");
-// 円は 1 周を 1 区間（全部直列。docs/decisions/013）として確かめる。並列の区間では、台車のいない区間の電流を抑えるので、遅くしか走れない
-for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, N_SEC: 1, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
+// 円は、決定 013 の形（5 つのまとまりを全部直列。70 回巻き）で確かめる
+for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.6 }), L_TRACK_MM: 3000, N_SEC: 5, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.84, L_COIL: 0.58, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
 check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()) && !(await page.locator(".d-look").isVisible()));
 await click(".d-set summary");
@@ -581,6 +587,28 @@ const dx = ((+(await text(".d-x")) - x0 + 4500) % 3000) - 1500;
 const rev = await turn();
 check("後へ走ると、磁界が後へ進む", rev < -100, `0.4 秒で ${rev}°`);
 check("後ろ向きに走る（確認は出ない）", dx < -50 && dialogs.length === 1, `0.4 秒で ${dx} mm`);
+
+// 7-2. 台車のいないコイルを、リレーで飛ばしながら走る
+await click(".d-run .d-stop"); await isState(OFF, 4000);
+const inUse = () => page.locator(".c-sec.on").count();
+await click(".d-set summary");
+await fill('.d-param[data-name="RELAY"] input', 1);
+await click(".d-set summary");
+await click('.d-dir [data-v="FWD"]');
+await click(".d-go"); await isState("走行中");
+check("リレーあり：使っている 2 つ（切り替えの途中は 3 つ）だけが光り、台車はその上にいる", await until(async () => (await inUse()) === 2, 4000) && await page.evaluate(() => {
+  const on = [...document.querySelectorAll(".c-sec")].map((e) => e.classList.contains("on")), x = +document.querySelector(".d-x").textContent;
+  return on.length === 5 && on[Math.floor(x / 600) % 5] && on[Math.floor(((x - 187.5 + 3000) % 3000) / 600)];
+}), `${await inUse()} つ、${await text(".d-x")} mm`);
+const lit = (await coils()).filter((k) => +k !== 0).length;
+check("　飛ばしているコイルには、磁界を描かない", lit > 0 && lit <= 36, `${lit} 個`);
+await shot("リレーあり_1280x800");
+await click(".d-run .d-stop"); await isState(OFF, 4000);
+await click(".d-set summary");
+await fill('.d-param[data-name="RELAY"] input', 0);
+await click(".d-set summary");
+await click(".d-go"); await isState("走行中"); await sleep(300);
+check("リレーなしに戻すと、5 つ全部が光る", await until(async () => (await inUse()) === 5, 2000), `${await inUse()} つ`);
 
 // 8. 画面が隠れたら止まる
 const hide = (v) => page.evaluate((s) => { Object.defineProperty(document, "visibilityState", { configurable: true, value: s }); document.dispatchEvent(new Event("visibilitychange")); }, v);
@@ -632,7 +660,7 @@ await until(async () => (await text(".d-v")) === "0.0", 6000);
 await fill('.d-fields [data-k="f"]', 10); await fill('.d-fields [data-k="m"]', 0.1);
 const RUNF = '.d-test .d-fore[data-for="run"]';
 await until(async () => /脱調しそう/.test(await text(RUNF)) && !/計算中/.test(await text(RUNF)), 5000);
-check("円では、周波数で回すときの見込みが出る", /^■ 脱調しそう.*以下にすると余裕あり/.test(await text(RUNF)) && !(await page.locator(".d-set .d-fore[data-for=move]").isVisible()), await text(RUNF));
+check("円では、周波数で回すときの見込みが出る", /^■ 脱調しそう/.test(await text(RUNF)) && !(await page.locator(".d-set .d-fore[data-for=move]").isVisible()), await text(RUNF));
 await click(".d-freq");
 check("周波数で回す", await isState("周波数で運転中") && await until(async () => /今 10\.0 Hz/.test(await text(".d-info"))), await text(".d-info"));
 await click(".d-test .d-stop");

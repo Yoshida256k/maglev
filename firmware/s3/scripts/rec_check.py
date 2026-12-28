@@ -115,7 +115,8 @@ def main():
     r2 = listing(g)[0][-1]
     F, bad = read(g, int(r2["id"]))
     k = next((i for i, r in enumerate(F) if r["state"] == FAULT), 0)
-    check("異常の理由と、直前が残る", d["fault"] == "RADIO" and r2["why"] == "RADIO" and k > 500 and F[k - 1]["state"] == GOTO and F[k - 1]["age"] > 1900 and abs(F[k - 1]["v"]) > 50 and not bad,
+    # 20 ms を超えたら止まる。制御の間隔は最大 1.6 ms なので、直前の値は 18.4 ms より大きい
+    check("異常の理由と、直前が残る", d["fault"] == "RADIO" and r2["why"] == "RADIO" and k > 500 and F[k - 1]["state"] == GOTO and F[k - 1]["age"] > 1800 and abs(F[k - 1]["v"]) > 50 and not bad,
           f"{r2['why']}、止まる直前 {F[k - 1]['v']} mm/s、無線の古さ {F[k - 1]['age'] / 100:.1f} ms")
     st("RESET")
 

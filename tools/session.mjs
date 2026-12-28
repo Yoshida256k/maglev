@@ -32,6 +32,11 @@ export async function connect() {
     reload: async () => { await talk.ask("INV GET", "OK INV GET", 5000); return params; },
     close: async () => { clearInterval(beat); b.write("INV BEAT 0\n"); await sleep(100); await Promise.race([b.close(), sleep(1500)]); } };
   await io.reload();
+  // 地上か台車が起動したばかりだと、無線がつながるまで数秒かかる。つながらなくても先へ進む（台車がいなくても使える命令がある）
+  for (const end = performance.now() + 12000; performance.now() < end; await sleep(300)) {
+    const m = (await talk.ask("INV STATUS", /^OK INV state=/).catch(() => "")).match(/ age_ms=([\d.]+)/);
+    if (m && +m[1] < 20) break;
+  }
   return io;
 }
 

@@ -5,8 +5,8 @@
 // 最初の試験用レールの台車：逆起電力 [V/(m/s)]、重さ [kg]、摩擦 [N]、引っかかりの倍率、IGBT とダイオードで減る電圧 [V]（仮）
 // 丸磁石だけのテスト用の台車（推進用は 2 枚重ね。decisions/011）の値。角形の磁石の台車にしたら ke 0.41・kg 0.32・fric 0.14 と、その COG に替える
 export const RAIL_CART = { ke: 0.3, kg: 0.3, fric: 0.16, cog: 1, drop: 1.3 };
-// 円のコース：模擬の台車の値（sim.cpp の CIRCLE と、最初の値）
-export const RING_CART = { ke: 0.9, kg: 0.5, fric: 0.15, cog: 0, drop: 0, tau: 37.5, r: 0.48, l: 0.38 };
+// 円のコース：模擬の台車の値（sim.cpp の CIRCLE と、最初の値）。r・l はまとまり 1 つ分（全部直列なので、使う数を掛ける）
+export const RING_CART = { ke: 0.6, kg: 0.5, fric: 0.15, cog: 0, drop: 0, tau: 37.5, r: 0.84, l: 0.58 };
 
 // 床の磁石に、前後に引っかかる力 [mN]（cad/test_rail/forces.py --disc 2 --cog の出力。sim.cpp と同じ表）。i 番目は、台車の中心がレールの始まりから 229 × i ÷ 76 mm のとき
 export const COG = [

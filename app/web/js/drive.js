@@ -100,7 +100,7 @@ export function createDrive(root, api) {
         <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
         <p class="d-power"></p>
         <div class="d-row only-line"><span class="d-name">磁界</span><div class="seg two d-look"><button data-v="color">カラー</button><button data-v="lines">磁力線</button></div></div>
-        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>ON の区間</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
+        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>電流が通る所</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
       </section>
       <details class="card d-sens"></details>
       <div class="d-more">
@@ -152,7 +152,7 @@ export function createDrive(root, api) {
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
           <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
           <label class="d-check only-line"><input type="checkbox" class="d-simhall"> 模擬のホールセンサーで読む（校正から試せる）</label>
-          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.9 にする。円は N_SEC も 1（全部直列）にする（保存はしない）。</p>
+          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.6 にする。円は N_SEC を 5、R_COIL を 0.84、L_COIL を 0.58 にする（保存はしない）。</p>
         </details>
         <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
           <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>
@@ -318,7 +318,7 @@ export function createDrive(root, api) {
     api.send(`INV SIM ${x ? 1 : 0}`);
     simReal = x && line() ? { tau: val("TAU_MM", 57), r: val("R_COIL", 1.07), l: val("L_COIL", 1.2) } : null;
     if (x) toCart(simReal ? `SIM RAIL ${val("L_RAIL_MM", 687)} ${simReal.tau} ${val("L_CART_MM", 228)} ${simReal.r} ${simReal.l}` : "SIM RAIL 0");
-    if (x && !simReal) toCart(`SIM RING ${Math.round(val("N_SEC", 10))} ${val("R_COIL", 0.48)} ${val("L_COIL", 0.38)}`);
+    if (x && !simReal) toCart(`SIM RING ${Math.round(val("N_SEC", 1))} ${val("R_COIL", 0.84)} ${val("L_COIL", 0.58)}`);
     if (simReal) { const c = RAIL_CART; toCart(`SIM CART ${c.ke} ${c.kg} ${c.fric} ${c.drop} ${c.cog}`); }   // 重さや推力を、試験用レールの計算値に合わせる
     toCart(`SIM ${x ? 1 : 0}`);
     if (x && line()) api.send(`INV PLACE ${S.place}`);
@@ -502,7 +502,7 @@ export function createDrive(root, api) {
     showParam(m[1]);
   }
   function paramsChanged() {
-    const sec = val("L_TRACK_MM", 3000) / Math.max(1, Math.round(val("N_SEC", 10)));
+    const sec = val("L_TRACK_MM", 687) / Math.max(1, Math.round(val("N_SEC", 1)));
     const len = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000), coils = coilCount(len, val("TAU_MM", 57));
     course.layout(line() ? { line: true, len, sec, coils, lo: lo(), hi: hi() } : { line: false, len, sec, coils });
     root.classList.toggle("line", line());
@@ -657,13 +657,13 @@ export function createDrive(root, api) {
   // ---------------- 脱調の見込み（位置を見ない運転だけ） ----------------
   // 条件が変わったら計算し直す。出力が入っている間は計算しない（アプリの合図を遅らせないため）
   function foreInput() {
-    const all = line() ? Math.ceil(val("L_RAIL_MM", 687) / (val("L_TRACK_MM", 6870) / Math.round(val("N_SEC", 10))) - 1e-6) : Math.round(val("N_SEC", 10));
-    const on = val("RELAY", 0) ? Math.min(Math.ceil(val("N_ON_MAX", 3)), all) : all;    // 区間は並列なので、数の分がインバーターの電流になる
+    const all = line() ? Math.ceil(val("L_RAIL_MM", 687) / (val("L_TRACK_MM", 687) / Math.round(val("N_SEC", 1))) - 1e-6) : Math.round(val("N_SEC", 1));
+    const on = val("RELAY", 0) && line() ? Math.min(2, all) : all;    // まとまりは直列なので、抵抗とインダクタンスは使う数の分。周波数で回すときは、リレーがあっても全部使う
     const c = {
-      rampM: val("RAMP_M_PER_S", 0.5), tau: val("TAU_MM", 57), vdc: val("VDC", 24), r: val("R_COIL", 1.07), l: val("L_COIL", 1.2), vDrop: val("V_DROP", 0),
-      iMax: Math.min(val("I_COIL_MAX", 2.5), val("I_INV_MAX", 10) / on), mAbs: val("M_ABS", 0.3), cart: val("L_CART_MM", 228),
+      rampM: val("RAMP_M_PER_S", 0.5), tau: val("TAU_MM", 57), vdc: val("VDC", 24), r: val("R_COIL", 1.07) * on, l: val("L_COIL", 1.2) * on, vDrop: val("V_DROP", 0),
+      iMax: Math.min(val("I_COIL_MAX", 2.5), val("I_INV_MAX", 10)), mAbs: val("M_ABS", 0.3), cart: val("L_CART_MM", 228),
     };
-    if (!line()) return { ...c, f: S.f, ramp: S.accel, m: S.m, real: RING_CART };
+    if (!line()) return { ...c, f: S.f, ramp: S.accel, m: S.m, real: { ...RING_CART, r: RING_CART.r * on, l: RING_CART.l * on } };
     if (S.mode !== "open") return null;
     // 目標に着いた後は動く距離がなくなるので、置いた位置（それも近ければ、遠いほうの端）から動かすとして計算する
     const to = S.mTarget, from = [dev.est === "1" ? Math.round(+dev.xest) : S.place, S.place, to - lo() > hi() - to ? lo() : hi()].find((x) => Math.abs(x - to) >= 20);
@@ -702,16 +702,17 @@ export function createDrive(root, api) {
     text(".d-v", ok ? Math.abs(v * 3.6).toFixed(1) : "–");
     text(".d-x", ok ? x.toFixed(0) : est ? `約 ${(+dev.xest).toFixed(0)}` : "–");
     const going = st() === "GOTO";
+    const through = val("RELAY", 0) ? ~parseInt(dev.relay || "0", 16) & 0xffff : 0xffff;   // 電流が通るまとまり（relay は、リレーで飛ばしているほう）
     course.draw({
       x, len: val("L_CART_MM", 228), ok,
-      on: val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : dev.sd === "1" ? 0xffff : 0,
+      on: dev.sd === "1" ? through : 0,
       target: going ? mod(+dev.xtgt) : open ? S.mTarget : S.target,
       est: est ? +dev.xest + ve * dt : null,
       mid: ok ? `${+dev.lap < 0 ? "−" : ""}${Math.abs(+dev.lap)} 周` : "位置なし",
       sub: moving ? (v > 0 ? "前へ" : "後へ") : `1 周 ${track} mm`,
     });
-    const relay = val("RELAY", 0) ? parseInt(dev.relay || "0", 16) : -1, i = Math.abs(cur.amp), live = now - devAt < STALE_MS;
-    course.drawCoils({ amp: live ? cur.amp / val("I_COIL_MAX", 2.5) : 0, deg: spin.at(now), on: relay, lines: look === "lines" });
+    const i = Math.abs(cur.amp), live = now - devAt < STALE_MS;
+    course.drawCoils({ amp: live ? cur.amp / val("I_COIL_MAX", 2.5) : 0, deg: spin.at(now), on: through, lines: look === "lines" });
     text(".d-power", !live || !i ? "コイルに電流は流れていない" : `コイルの電流 ${i.toFixed(1)} A${cur.over ? " 以下" : ""}` +
       `${line() ? `・真上で約 ${(i * MT_PER_A).toFixed(1)} mT` : ""}（計算値）${spin.rate < 1 ? `　図は ${(1 / spin.rate).toFixed(0)} 分の 1 の速さ` : ""}`);
     cancelAnimationFrame(raf);

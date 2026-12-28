@@ -9,7 +9,7 @@
 // INV CART <コマンド>    台車へ無線で送る（HALL ...・SIM ...）。返事は "CART ..." で届く。1 秒送り直しても届かなければ "CART ERR not delivered (...)"
 // INV CAL               直流励磁で引き寄せた状態で実行し、THETA_OFFSET を決める
 // INV SIM <0|1>         台車の模擬走行の値を受け付ける（試験用。1 のときは、インバーターをつながない）
-// INV RELAY <NONE|ALL|番号>...  区間リレーを手で選ぶ（SD = Low のとき。SPEED・GOTO では自動）
+// INV RELAY <NONE|番号>...  リレーで飛ばすまとまりを手で選ぶ（SD = Low のとき。SPEED・GOTO では自動）。2 つは必ず残す
 // INV DIR <FWD|REV>     走る向き・回る向き（止めてから）
 // INV STOP              m を 0 まで下げて待機（全脚 50 %）
 // INV DISABLE           m を 0 まで下げてから SD = Low
@@ -88,14 +88,14 @@ static bool rev = false;
 static bool manual = false;   // リレーを手で選んだ
 static bool simOn = false;    // 模擬走行の値を受け付ける
 static uint32_t offAt = 0;    // SD = Low にした時刻
-enum Switch : uint8_t { SW_READY, SW_DECAY, SW_MOVE, SW_CHARGE };  // 区間を切り替える手順
+enum Switch : uint8_t { SW_READY, SW_DECAY, SW_MOVE, SW_CHARGE };  // 電流を切ってリレーを切り替える手順
 static Switch sw = SW_READY;
 static uint32_t swAt = 0, swWait = 0;
 static uint32_t loopMax = 0;  // 制御の計算の間隔の最大 [µs]（STATUS で 0 に戻る）
 static uint32_t ctrlSum = 0, ctrlN = 0, ctrlMax = 0;  // 制御の計算にかかった時間 [CPU サイクル]（STATUS で 0 に戻る）
 static uint32_t ctrlLast = 0; // 前の回の計算時間 [µs]。記録に入れる
 static uint32_t estopAt = 0;  // 非常停止スイッチが、最後に押されて戻された時刻。0 = 起動してからまだ
-static uint32_t lateN = 0;    // 台車の下の区間が、まだ閉じていなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
+static uint32_t lateN = 0;    // 台車の下のまとまりを、まだ飛ばしているかもしれなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
 static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ回数
 static bool ready = false;
 static bool beatOn = false, beatLost = false;  // 合図を見張っているか、途切れて止めたか（次の合図で戻る）
@@ -136,7 +136,7 @@ static void printReport() {
   double xt = state == S_GOTO ? motion::target() : 0;
   uint32_t th = pwm3::theta(), late = lateN, lm = loopMax;
   bool rv = rev, so = simOn, sd = pwm3::sdHigh();
-  uint16_t rel = sections::on();
+  uint16_t rel = sections::skipped();
   int link = !beatOn ? 0 : beatStale() ? 2 : 1;
   bool est = openloop::known(), line = course::straight();
   double xe = openloop::x();
@@ -208,9 +208,9 @@ static bool IRAM_ATTR sectionsReady(const radio::Cart &c) {
   uint16_t want = sections::wanted(c.x, c.v);
   if (sw == SW_READY) {
     if (sections::late(c.x)) lateN++;
-    if (want == sections::on()) return true;
-    if (fabsf(c.v) >= prm::V_HOTSWITCH) {  // 先読みしているので、台車が来る前に電流 0 から立ち上がる
-      sections::set(want);
+    if (want == sections::skipped()) return true;
+    if (fabsf(c.v) >= prm::V_HOTSWITCH) {  // 流したまま切り替える。いつも 2 つ以上を使っているので、電流は途切れない
+      sections::toward(want);
       return true;
     }
     pwm3::hardStop();  // 遅いときは、電流を切ってから切り替える
@@ -219,7 +219,7 @@ static bool IRAM_ATTR sectionsReady(const radio::Cart &c) {
   } else {
     if (millis() - swAt <= swWait) return false;
     if (sw == SW_DECAY) {
-      swWait = (uint32_t)ceil(want & ~sections::on() ? prm::T_RELAY_ON_MAX : prm::T_RELAY_OFF_MAX);
+      swWait = (uint32_t)ceilf(fmaxf(prm::T_RELAY_ON_MAX, prm::T_RELAY_OFF_MAX)) + 1;
       sections::set(want);
       sw = SW_MOVE;
     } else if (sw == SW_MOVE) {
@@ -241,6 +241,7 @@ static bool usedNow = false;
 
 // 位置に合わせた運転の 1 回分
 static void IRAM_ATTR syncStep(float dt) {
+  const uint32_t t0 = micros();
   radio::Cart c = used = radio::cart();
   usedNow = true;
   if (const char *why = cartProblem(c)) return trip(why);
@@ -259,7 +260,8 @@ static void IRAM_ATTR syncStep(float dt) {
   }
   mCur = m;
   fCur = motion::freq(c.v);
-  pwm3::setVector(phase(motion::electricalDeg(c.x, c.v)), stepOf(fCur), q15(m));
+  // ここまでの計算の間にも台車は進む（30 km/h・0.1 ms で電気角 4°）ので、その分を足す
+  pwm3::setVector(phase(motion::electricalDeg(c.x + c.v * (micros() - t0) * 1e-3f, c.v)), stepOf(fCur), q15(m));
   if (res == motion::ARRIVED && backLegs > 0) {  // 往復：次の端へ
     double here = motion::target();
     backLegs--;
@@ -314,7 +316,7 @@ static void IRAM_ATTR moveStep(float dt) {
 static void IRAM_ATTR feedSim() {
   static uint32_t last = 0;
   static uint16_t lastSec = 0;
-  uint16_t sec = prm::RELAY ? sections::closed() : 0xFFFF;
+  uint16_t sec = sections::guess();
   if (!simOn || (millis() - last < 5 && sec == lastSec)) return;
   bool on = pwm3::sdHigh();
   if (!radio::sendSim(pwm3::theta(), synced() || state == S_MOVE || !rev ? fCur : -fCur, on ? mCur : 0, on, sec, prm::VDC)) return;  // 送れなかったら、次の回にすぐ送り直す
@@ -368,7 +370,7 @@ static void IRAM_ATTR record() {
   f.theta = pwm3::theta() >> 16;
   f.age = c.ageUs < 655350 ? c.ageUs / 10 : 65535;
   f.ctrl = ctrlLast < 65535 ? ctrlLast : 65535;
-  f.relay = sections::on();
+  f.relay = sections::skipped();
   f.state = state;
   f.flags = (c.valid ? rec::VALID : 0) | (c.sim ? rec::SIM : 0) | (pwm3::sdHigh() ? rec::SD : 0) | (rev ? rec::REV : 0) | (sy ? rec::SYNCED : 0);
   rec::add(f);
@@ -466,7 +468,7 @@ static void IRAM_ATTR control() {
     return trip(t == pwm3::TRIP_LOOP ? "LOOP" : t == pwm3::TRIP_OC || (t == pwm3::TRIP_NONE && pwm3::ocActive()) ? "OC" : "ESTOP");
   }
   if (on && pwm3::sdHeldLow()) return trip("SDLOW");  // 外の保護回路が SD を引いている
-  if (!on && !manual && sections::on() && millis() - offAt > prm::T_DECAY + 1) sections::set(0);
+  if (!on && !manual && sections::skipped() && millis() - offAt > prm::T_DECAY + 1) sections::set(0);
   // USB が抜けた・COM ポートが閉じられた（アプリの終了など）
   // 通信用の S3 を通して操作しているときは、USB は関係ない（合図の途切れで止める）
   if (Serial.isConnected() || (beatOn && beatWire)) usbOkMs = millis();
@@ -587,7 +589,7 @@ static bool canSync() {
     if (course::hi() - course::lo() < 10) return err("rail too short (L_RAIL_MM)"), false;
   } else if (fabs(poles - round(poles)) > 1e-3) return err("L_TRACK_MM must be a multiple of 2*TAU_MM"), false;
   if (!synced()) jumps0 = radio::cart().jumps;
-  if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track"), false;
+  if (prm::RELAY && sections::vMax() < 0.1) return err("RELAY needs N_SEC 3-5, each longer than the cart"), false;
   const char *why = cartProblem(radio::cart());
   if (!why && !synced()) why = radio::textProblem();  // 台車が古い「置いた位置」のまま走り出さないように
   if (why) {
@@ -598,7 +600,11 @@ static bool canSync() {
 }
 
 static void startSync(State s) {
-  if (!synced()) motion::start(radio::cart().v);
+  if (!synced()) {
+    motion::start(radio::cart().v);
+    sections::forget();
+    if (!prm::RELAY) sections::set(0);
+  }
   manual = false;
   openloop::forget();
   backLegs = 0;
@@ -642,8 +648,10 @@ static void move(const char *args) {
   if (!(m > 0 && m <= prm::M_ABS + 1e-6)) return errRange("m", 0, prm::M_ABS);
   if (!(n >= 0 && n <= 100)) return errRange("n", 0, 100);
   if (state != S_IDLE) return err("not ready (enable / stop first)");
-  if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track");
+  if (prm::RELAY && sections::vMax() < 0.1) return err("RELAY needs N_SEC 3-5, each longer than the cart");
   manual = false;
+  sections::forget();
+  if (!prm::RELAY) sections::set(0);
   afterRamp = S_OFF;
   moveHold = true;
   holdMs = fCur = mCur = 0;
@@ -728,6 +736,7 @@ static bool command(const char *line, const char *sub, const char *arg, bool wir
     if (!(a >= 0.1 && a <= 100000)) return err("hz_per_s out of range 0.1-100000"), true;
     if (state != S_IDLE && state != S_RUN && state != S_DC) return err("not ready (enable first)"), true;
     if (state == S_DC) fCur = 0;  // 引き寄せた角度から回し始める
+    if (!manual) sections::set(0);  // 台車の位置が分からないので、全部使う
     fTgt = f;
     mTgt = m;
     fRamp = a;
@@ -742,6 +751,7 @@ static bool command(const char *line, const char *sub, const char *arg, bool wir
     if (!(m >= 0 && m <= hi + 1e-6)) return errRange("m", 0, hi), true;
     if (!(sec >= 1 && sec <= DC_SEC_MAX)) return errRange("sec", 1, DC_SEC_MAX), true;
     if (state != S_IDLE && state != S_DC) return err("not ready (enable / stop first)"), true;
+    if (!manual) sections::set(0);
     dcTgt = deg;
     if (state == S_IDLE) dcDeg = deg;  // 最初は m = 0 なので、すぐその角度にしてよい
     dcUntil = millis() + (uint32_t)(sec * 1000);
@@ -787,13 +797,12 @@ static bool command(const char *line, const char *sub, const char *arg, bool wir
     int n = 0;
     for (char *t = strtok(buf, " "); t; t = strtok(nullptr, " "), n++) {
       int k = atoi(t);
-      if (!strcmp(t, "ALL")) m = 0xFFFF;
-      else if (k >= 1 && k <= sections::MAX_SEC) m |= 1u << (k - 1);
-      else if (strcmp(t, "NONE")) return err("usage: INV RELAY <NONE|ALL|1-10 ...>"), true;
+      if (k >= 1 && k <= sections::MAX_SEC) m |= 1u << (k - 1);
+      else if (strcmp(t, "NONE")) return err("usage: INV RELAY <NONE|1-5 ...>"), true;
     }
     if (n) {
+      if (!sections::set(m)) return err("at least 2 sections must stay in use (N_SEC)"), true;  // 全部飛ばすと短絡する
       manual = m != 0;
-      sections::set(m);
     }
     report();
   } else if (!strcmp(sub, "SIM")) {

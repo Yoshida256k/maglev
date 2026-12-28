@@ -115,7 +115,7 @@ def simulated(g, c):
         time.sleep(0.2)
     if not check("無線で台車の値が届いている", float(st()["age_ms"]) < 20):
         return
-    for x in ("0", "KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", "RAIL 600", "1", "HALL 1"):
+    for x in ("0", "KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", "RAIL 600 37.5 187.5 0.48 0.38", "1", "HALL 1"):
         sim(x)
     setp(L_RAIL_MM=600, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, R_COIL=0.48, L_COIL=0.38, KP_V=0.3, KI_V=1.5, ACC_MAX=3)   # 円のコースの寸法
     st("SIM 1"), hall("WAVE 75")

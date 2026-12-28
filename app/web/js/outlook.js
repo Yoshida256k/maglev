@@ -22,22 +22,13 @@ export function ringForce(v, k, roll) {
 // 1 周を相ごとに全部直列にしたとき。k は巻数 80 回・1 区間の値。R・L はまとまり 1 つ分（同じ太さの線なので、R は巻数に、L は巻数の 2 乗に比例）
 export function seriesCoil(k, { turns, groups, VDC } = SERIES) {
   const n = turns / k.turns, per = k.sections / groups;
-  return { ...k, KE: k.KE * n, R: k.R * per * n, L: k.L * per * n * n, groups, length: k.section * per, VDC };
+  return { ...k, KE: k.KE * n, R: k.R * per * n, L: k.L * per * n * n, groups, VDC };
 }
-// 同時に使うまとまりの数（最大・平均）。relay = false なら、いつも全部
-export function used(v, c, relay = true) {
-  if (!relay) return { max: c.groups, mean: c.groups };
-  let max = 0, sum = 0;
-  for (let i = 0; i < 300; i++) {
-    const x = c.length * i / 300, n = Math.floor((x + v * RELAY[0]) / c.length) - Math.floor((x - c.cart - v * RELAY[1]) / c.length) + 1;
-    max = Math.max(max, n), sum += n / 300;
-  }
-  return { max: Math.min(max, c.groups), mean: Math.min(sum, c.groups) };
-}
+const USE = 2;                      // リレーで飛ばすとき、いつも使うまとまりの数（firmware/s3/src/ground/sections.h）
 export function seriesNeed(v, c, roll, relay = true) {
-  const { press, force } = ringForce(v, c, roll), i = force / (1.5 * c.KE), w = Math.PI * v / c.tau, n = used(v, c, relay);
-  const volt = Math.hypot(c.KE * v + c.R * n.max * i + c.drop, w * c.L * n.max * i);
-  return { press, force, i, volt, m: volt / (c.VDC / 2), heat: 1.5 * c.R * n.mean * i * i };
+  const { press, force } = ringForce(v, c, roll), i = force / (1.5 * c.KE), w = Math.PI * v / c.tau, n = relay ? USE : c.groups;
+  const volt = Math.hypot(c.KE * v + c.R * n * i + c.drop, w * c.L * n * i);
+  return { press, force, i, volt, m: volt / (c.VDC / 2), heat: 1.5 * c.R * n * i * i };
 }
 
 // 区間を並列につなぎ、リレーで切り替えるとき（要求仕様の形）。どの区間にも同じ電圧がかかり、逆起電力は台車が乗っている分だけなので、
