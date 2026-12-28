@@ -1,14 +1,17 @@
 // 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
-// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、脱調の見込みは slip.js
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、脱調の見込みは slip.js、自動校正は autocal.js（計算は identify.js、記録は record.js）
 import { $, $$, kv } from "./util.js";
 import { createCourse } from "./course.js";
 import { forecast, RAIL_CART, RING_CART } from "./slip.js";
 import { coilCount, coilCurrent, createSpin, MT_PER_A } from "./field.js";
 import { createSensors } from "./sensors.js";
+import { Talk, listRuns, fetchRun, thin, toCsv, isSim, SLOW_COLS } from "./record.js";
+import { autocal, undo, summarize, STAGES, RESULT, ESTOP_S } from "./autocal.js";
+import { outlook } from "./outlook.js";
 import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText, forecastText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
-const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true };
+const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true, mass: 300 };
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
 const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
 const SENS_MS = 300;             // センサーの値を聞く間隔（台車は 0.1 秒ごとに送ってくる）
@@ -101,6 +104,25 @@ export function createDrive(root, api) {
       </section>
       <details class="card d-sens"></details>
       <div class="d-more">
+        <details class="card d-auto only-line"><summary>自動校正 <span class="tag">約 2 分</span></summary>
+          <p class="note">台車を自動で往復させて、ホールセンサー・電気角・推力・摩擦を測り、設定を決める。電流と振幅の上限は変えない。終わるまで、コースのそばで見ていること。</p>
+          <div class="d-fields">
+            <label><span>台車の重さ（電池も載せて）</span><input type="number" data-k="mass" min="50" max="2000" step="1"><span class="unit">g</span></label>
+            <label><span>置いた位置（先頭）</span><input type="number" data-k="place" min="0" step="1"><span class="unit">mm</span></label>
+          </div>
+          <p class="d-aready"></p>
+          <div class="d-btns"><button class="btn d-acal">始める</button><button class="btn d-stop">止める</button></div>
+          <ol class="d-steps" hidden></ol>
+          <p class="d-amsg" role="status"></p>
+          <div class="d-ares" hidden>
+            <h3>結果</h3>
+            <table class="d-atable"><thead><tr><th>設定</th><th>前</th><th>新しい値</th></tr></thead><tbody></tbody></table>
+            <p class="d-ameas"></p>
+            <ul class="d-anotes"></ul>
+            <p class="note">新しい値は、もう効いている。「保存」しないと、ボードの電源を切ったときに前の値へ戻る。</p>
+            <div class="d-btns"><button class="btn d-akeep">保存</button><button class="btn d-aundo">元に戻す</button><button class="btn d-afile">記録をファイルに</button></div>
+          </div>
+        </details>
         <details class="card d-test"><summary>試験</summary>
           <p class="note">ここでの運転は、台車の位置を見ません（校正を除く）。</p>
           <h3>周波数を決めて回す</h3>
@@ -145,7 +167,7 @@ export function createDrive(root, api) {
           </div>
           <div class="d-params"></div>
         </details>
-        <details class="card d-log"><summary>通信ログ</summary></details>
+        <details class="card d-log"><summary>通信ログ</summary><div class="d-btns"><button class="btn d-lastrun">直前の運転の記録をファイルに</button></div></details>
       </div>
     </div>`;
 
@@ -311,6 +333,86 @@ export function createDrive(root, api) {
     if (confirm("全部のパラメータを既定の値に戻しますか？\n（保存するまで、ボードに残っている値は変わりません）")) api.send("INV DEFAULTS");
   });
 
+  // ---------------- 自動校正（手順は autocal.js） ----------------
+  const talk = new Talk((c) => { note(`> ${c}`); api.send(c); });
+  let trace = [], auto = null, stages = STAGES.map(() => "");              // やり取りの控え、終わった結果、段階ごとの印
+  const note = (l) => { if (!/^> INV (STATUS|REC|SENS)|^< (OK INV state|OK INV SENS|OK INV REC|REC |PRM |\[)/.test(l)) trace.push(`${(performance.now() / 1000).toFixed(3)} ${l}`); if (trace.length > 2000) trace.splice(0, 500); };
+  const values = () => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, p.v]));
+  // 実機では、非常停止スイッチが効くことと、人がそばにいることを、毎回押して確かめる
+  const pressed = () => dev.sim === "1" || (+dev.estop_s >= 0 && +dev.estop_s <= ESTOP_S);
+  function paintAuto() {
+    const old = dev.estop_s === undefined, sim = dev.sim === "1", ago = +dev.estop_s;
+    text(".d-aready", !st() || wrong ? "" : old ? "地上のプログラムが古いため使えません。書き込み直してください" : sim ? "模擬走行なので、非常停止の確認はいらない"
+      : pressed() ? `● 非常停止を確認しました（${ago.toFixed(0)} 秒前。${ESTOP_S / 60} 分以内に始める）` : "■ 先に、非常停止スイッチを 1 回押して戻す");
+    q(".d-aready").classList.toggle("ok", !old && pressed());
+    q(".d-acal").disabled = old || !!run || wrong || !["OFF"].includes(st()) || !pressed();
+    const done = !!auto && !run;
+    q(".d-ares").hidden = !done;
+    for (const s of [".d-akeep", ".d-aundo"]) q(s).disabled = !["OFF", "FAULT"].includes(st());
+    q(".d-steps").hidden = !stages.some(Boolean);
+  }
+  const mark = () => q(".d-steps").replaceChildren(...STAGES.map(([, name], i) => { const e = document.createElement("li"); e.className = stages[i]; e.textContent = `${{ done: "✔", now: "▶", ng: "✖" }[stages[i]] || "・"} ${name}`; return e; }));
+  on(".d-acal", async () => {
+    if (run) return;
+    const sim = dev.sim === "1";
+    if (!confirm(sim ? "模擬走行で、自動校正を始めます。出力の信号も本当に出ます。\nゲートドライバー・インバーターを外してありますか？"
+      : "自動校正を始めます。台車が自動で何度も往復します。\n両端のストッパー、配線、台車の位置を確かめましたか？")) return;
+    armed = true;
+    const me = (run = { err: "", cancel: false, auto: true });
+    auto = null; trace = []; stages = STAGES.map(() => ""); mark();
+    beat(); schedule(); paint();
+    try {
+      auto = await autocal({ talk, params: values, mass: S.mass / 1000, place: S.place, sim, wire: api.wireless(), cancelled: () => me.cancel || !active,
+        onStage: (i, f, t) => { stages = STAGES.map((_, k) => (k < i ? "done" : k === i ? "now" : "")); mark(); text(".d-amsg", t); } });
+      stages.fill("done");
+      unsaved = true;
+      text(".d-amsg", `${auto.seconds.toFixed(0)} 秒で終わりました`);
+      showAuto();
+    } catch (e) {
+      stages = stages.map((s) => (s === "now" ? "ng" : s));
+      const t = `${e.message}${e.stage ? `（${e.stage}で中止。設定は元に戻しました）` : ""}`;
+      text(".d-amsg", t);
+      if (active) api.toast(t, true);
+    }
+    mark();
+    run = null;
+    if (active) { api.send("INV GET"); toCart("HALL GET"); paint(); }
+  });
+  function showAuto() {
+    const s = summarize(auto), m = s.measured, o = outlook({ ...s, sim: dev.sim === "1" }), rows = Object.entries(s.changed);
+    q(".d-atable tbody").replaceChildren(...rows.map(([k, [a, b]]) => { const tr = document.createElement("tr"); for (const v of [k, a, b]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); } return tr; }));
+    text(".d-ameas", `測った値：逆起電力 ${m.KE} V/(m/s)、素子で減る電圧 ${m.V_DROP} V、摩擦 ${m.friction_N} N、引っかかり 最大 ${m.cogging_max_N} N。止まる位置のずれ ${s.verify.err_mm} mm、行きすぎ ${s.verify.over_mm} mm。`
+      + `今の上限で出せる力は ${s.limits.force_N} N で、このレールの最高は約 ${(o.rail.top * 3.6).toFixed(1)} km/h の見込み（KE と V_DROP は、安全のため測った値の 8 割にする）`);
+    q(".d-anotes").replaceChildren(...s.notes.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
+  }
+  on(".d-akeep", () => api.send("INV SAVE"));
+  on(".d-aundo", async () => {
+    try { await undo(talk, auto); auto = null; stages.fill(""); mark(); text(".d-amsg", "校正の前の設定に戻しました"); api.send("INV GET"); } catch (e) { api.toast(e.message, true); }
+    paint();
+  });
+  // 記録を 1 つのファイルにする。PC では node tools/bench.mjs import <ファイル> で runs/ に入る
+  function saveFile(summary, records) {
+    const d = new Date(), p = (n) => String(n).padStart(2, "0"), name = `maglev_${summary.kind}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;
+    const body = { summary: { ...summary, date: d.toISOString().slice(0, 19) + "Z", sim: isSim(records), from: "app" }, records: records.map((r) => ({ name: r.name, why: r.why, lost: r.lost, fast: toCsv(r.step === 1 ? thin(r.fast, 5) : r.fast), slow: toCsv(r.slow, SLOW_COLS) })), log: trace };
+    const a = document.createElement("a");
+    a.href = URL.createObjectURL(new Blob([JSON.stringify(body)], { type: "application/json" }));
+    a.download = name;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
+  }
+  on(".d-afile", () => saveFile(summarize(auto), auto.records));
+  on(".d-lastrun", async () => {
+    if (run || !["OFF", "FAULT"].includes(st())) return api.toast("止めてから押してください", true);
+    try {
+      const l = await listRuns(talk), last = l.runs.at(-1);
+      if (!last) return api.toast("記録が残っていません（ボードの電源を入れ直すと消えます）", true);
+      api.toast("記録を読んでいます…");
+      const r = await fetchRun(talk, last, { step: 5, chunk: api.wireless() ? 140 : 400 });
+      r.name = "run";
+      saveFile({ kind: "fetch", ver: l.ver, params: values() }, [r]);
+    } catch (e) { api.toast(e.message, true); }
+  });
+
   // ---------------- 無線のチャンネル ----------------
   let finding = 0;                                           // 「選び直す」を押した時刻
   on(".d-find", () => { finding = performance.now(); api.send("INV CHANNEL FIND"); });
@@ -414,6 +516,10 @@ export function createDrive(root, api) {
 
   // ---------------- 受信 ----------------
   function handleLine(msg) {
+    talk.feed(msg);
+    note(`< ${msg}`);
+    if (msg.startsWith("REC ") || msg.startsWith("OK INV REC")) return;
+    if (run?.auto && /^(EVT INV (ARRIVED|MOVED|HOLD|END)|CART |ERR INV)/.test(msg)) return;      // 自動校正の途中の返事は、手順のほうが見る
     if (msg.startsWith("OK INV state=")) {
       const prev = st();
       dev = kv(msg);
@@ -537,6 +643,7 @@ export function createDrive(root, api) {
     text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
+    paintAuto();
     paintSensors();
     paintForecast();
     drawCourse();
