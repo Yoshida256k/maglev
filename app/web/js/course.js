@@ -100,7 +100,7 @@ export function createCourse(svg, canvas, onPick) {
   }
   const bit = (k) => 1 << Math.min(nSec - 1, Math.floor(k.mm / secLen));
 
-  // コイルの電流。p: { amp（電流のピーク ÷ 上限）, deg（電気角）, on（ON の区間のビット）, lines（磁力線で描く） }。符号は、＋ が上（台車の側）が N
+  // コイルの電流。p: { amp（電流のピーク ÷ 上限）, deg（電気角）, on（電流が通る区間のビット）, lines（磁力線で描く） }。符号は、＋ が上（台車の側）が N
   function drawCoils(p) {
     const wave = [0, 1, 2].map((i) => p.amp * coilWave(i, p.deg));
     let on = 0;
@@ -121,7 +121,7 @@ export function createCourse(svg, canvas, onPick) {
     field.draw(on ? wave : [0, 0, 0], p.lines);
   }
 
-  // s: { x, len（台車の長さ）, ok（位置が使えるか）, on（ON の区間のビット）, target（null = なし）, est（センサーなしの推定の位置。null = なし）, mid, sub }
+  // s: { x, len（台車の長さ）, ok（位置が使えるか）, on（電流が通る区間のビット）, target（null = なし）, est（センサーなしの推定の位置。null = なし）, mid, sub }
   function draw(s) {
     secs.forEach((p, i) => p.classList.toggle("on", !!(s.on & (1 << i))));
     for (const e of [cart, head]) e.classList.toggle("lost", !s.ok);

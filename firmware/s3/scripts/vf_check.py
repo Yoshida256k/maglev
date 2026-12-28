@@ -11,15 +11,15 @@ import time
 from inv_check import NG, ask, check, kv, state
 from serial_check import INI, Board
 
-SET = dict(VDC=24, R_COIL=1.07, L_COIL=1.2, V_DROP=0, I_COIL_MAX=2.5, I_INV_MAX=10, N_ON_MAX=3, M_ABS=0.3)
+SET = dict(VDC=24, R_COIL=1.07, L_COIL=1.2, V_DROP=0, I_COIL_MAX=2.5, I_INV_MAX=10, N_SEC=1, RELAY=0, M_ABS=0.3)
 
 
 def limit(f, p=SET, sections=1):
     """要求仕様 3.3 の式に、素子で減る電圧 V_DROP を足したもの。ファームウェアとは別に計算して比べる。
-    sections：同時に電流が流れうる区間の数（既定の試験用レールは、全体で 1）"""
-    x = 2 * math.pi * abs(f) * p["L_COIL"] * 1e-3
-    i = min(p["I_COIL_MAX"], p["I_INV_MAX"] / sections)
-    return min(p["M_ABS"], math.hypot(i * p["R_COIL"] + p["V_DROP"], i * x) / (p["VDC"] / 2))
+    sections：直列につないで使っているまとまりの数（既定の試験用レールは、全体で 1）"""
+    x = 2 * math.pi * abs(f) * p["L_COIL"] * 1e-3 * sections
+    i = min(p["I_COIL_MAX"], p["I_INV_MAX"])
+    return min(p["M_ABS"], math.hypot(i * p["R_COIL"] * sections + p["V_DROP"], i * x) / (p["VDC"] / 2))
 
 
 def main():
@@ -71,21 +71,28 @@ def main():
     ask(g, "INV SET VDC 24", "OK INV SET")
 
     # --- 素子で減る電圧と、リレーの有無での電流の上限（出力は切ったまま、0 Hz の上限を見る） ---
+    now = {}
+
     def lim0(name, sections=1, **kw):
         for k, v in kw.items():
             ask(g, f"INV SET {k} {v}", "OK INV SET")
-        want = limit(0, {**SET, "V_DROP": kw.get("V_DROP", 0)}, sections)
+        want = limit(0, {**SET, **now, **kw}, sections)
+        now.update(kw)
         got = float(st()["mlim"])
         check(name, abs(got - want) < 2e-4, f"mlim {got:.4f}（計算 {want:.4f}）")
 
     refuse("V_DROP = 1.6", "INV SET V_DROP 1.6")
     lim0("V_DROP = 1.0 の分だけ上限が上がる", V_DROP=1.0)
-    lim0("リレーなしの円：全 10 区間でインバーターの上限（10 A）を分ける", 10, V_DROP=0, COURSE=0, RELAY=0)
-    lim0("リレーありの円：同時に ON の 3 区間で分ける", 3, RELAY=1)
-    st("INV RELAY 1 2 3 4 5 6")
-    lim0("手で 6 区間を選ぶと、6 区間で分ける", 6)
+    lim0("円：使っている 5 つ分の抵抗で決まる", 5, V_DROP=0, COURSE=0, N_SEC=5, R_COIL=0.2)
+    st("INV RELAY 1 4 5")
+    lim0("手で 3 つ飛ばすと、すぐに 2 つ分の上限に下がる", 2)
+    ask(g, "INV SET T_RELAY_OFF_MAX 200", "OK INV SET")   # 途中の値を見られるように、長くする
     st("INV RELAY NONE")
+    lim0("使うほうへ戻した直後は、まだ 2 つ分のまま（確実になるまで上げない）", 2)
+    time.sleep(0.3)
+    lim0("時間がたつと 5 つ分に戻る", 5)
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
+    now.clear()
     lim0("既定（直線・リレーなし・V_DROP = 0）に戻る")
 
     # --- V/f 制限とランプの順序 ---

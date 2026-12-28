@@ -18,7 +18,7 @@ struct __attribute__((packed)) Fast {  // 1 ms ごと
   uint16_t theta;     // 出力の電気角。65536 = 360°
   uint16_t age;       // 台車の値の古さ [10 µs]
   uint16_t ctrl;      // 1 つ前の回の、制御の計算時間 [µs]
-  uint16_t relay;     // ON の区間（ビット 0 = 区間 1）
+  uint16_t relay;     // リレーで飛ばしているまとまり（ビット 0 = まとまり 1）
   uint8_t state;      // 状態の番号（INV REC の states の順）
   uint8_t flags;      // Flags
 };

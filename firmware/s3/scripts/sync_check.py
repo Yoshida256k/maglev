@@ -71,7 +71,7 @@ def main():
     for b in (g, c):
         b.send("ch 6")
     check("台車が模擬走行に応える", sim("0")["on"] == "0")
-    ring = "RING 1 0.48 0.38"   # 1 周を 1 区間（全部直列）とする。並列の区間は、後の「区間リレー」で確かめる
+    ring = "RING 1 0.48 0.38"   # 1 周を 1 つのまとまりとする。リレーで飛ばす形は、後で確かめる
     for x in ("KE 0.9", "MASS 0.5", "FRICTION 0.15", "OFFSET 0", "LOCK 0", ring):
         sim(x)
     g.send("INV BEAT 0")   # 前に使っていたアプリの見張りが残っていれば、やめさせる
@@ -224,7 +224,7 @@ def main():
     sim("PUSH 0.25")      # 1.39 → 1.64 m/s
     time.sleep(0.1)
     d = st()
-    check("押されて少し速くなっても（V_MAX の 1.2 倍以内）、止まらない", d["state"] == "SYNC", d["fault"])
+    check("押されて少し速くなっても（V_MAX の 1.2 倍以内）、止まらない", d["state"] == "SYNC", f"{d['fault']} {d['v']} m/s、台車 {sim()['v']} m/s")
     time.sleep(0.5)
     fault("押されて速すぎる", "OVERSPEED", lambda: sim("PUSH 0.6"))
     st("INV RESET")
@@ -234,72 +234,85 @@ def main():
     st("INV RESET")
     st("INV DIR FWD")
 
-    # --- 区間リレー ---
-    # 10 区間を並列につなぐ。台車のいない区間には逆起電力がないので、そこに一番大きい電流が流れる
-    setp_off(RELAY=0, N_SEC=10, KE=0.25, V_MAX=8.34)
-    for x in ("RING 10 0.48 0.38", "KE 0.25", "MASS 0.2", "FRICTION 0.05", "POS 100"):
+    # --- 台車のいないコイルを飛ばすリレー（docs/decisions/013）：1 周を 5 つに分け、全部直列。70 回巻きの計算値で走らせる ---
+    setp_off(N_SEC=5, R_COIL=0.84, L_COIL=0.58, KE=0.6, VDC=30, V_MAX=8.34)
+    for x in ("RING 5 0.84 0.58", "KE 0.6", "MASS 0.5", "FRICTION 0.15"):
         sim(x)
-    time.sleep(0.05)
-    ready()
-    sim()
-    st("INV SPEED 3")
-    time.sleep(2.5)
-    v, s = speeds(0.5), sim()
-    check("リレーなしの円：1 区間 1 A・インバーター 10 A に抑えて、3 km/h で走る",
-          all(abs(x - 3) < 0.25 for x in v) and float(s["i_peak"]) < 1.1 and float(s["i_inv"]) < 11,
-          f"{min(v):.2f}〜{max(v):.2f} km/h、1 区間の最大 {s['i_peak']} A、インバーター {s['i_inv']} A")
-    setp_off(RELAY=1, KE=0.69)
-    sim("KE 0.69"), sim("MASS 0.5"), sim("POS 100")
-    time.sleep(0.05)
-    ready()
-    sim()
-    st("INV SPEED 15")
-    time.sleep(2.5)
-    v, s = speeds(0.5), sim()
-    check("並列の区間：速く走らせようとしても、台車のいない区間の電流が上限（2.5 A）を超えない（約 7 km/h で頭打ち）",
-          float(s["i_peak"]) < 2.75 and 5 < max(v) < 9, f"最高 {max(v):.1f} km/h、1 区間の最大 {s['i_peak']} A")
-    setp_off(KE=0.25)
-    sim("KE 0.25"), sim("MASS 0.2")
 
     def relays():
         return int(st()["relay"], 16)
 
-    t = ask(g, "INV RELAY 2 10", "INV")
-    check("RELAY：手で選べる", relays() == 0b1000000010, f"{relays():010b} {t[:60]}")
-    st("INV RELAY NONE")
-    check("RELAY NONE", relays() == 0)
-    for kmh, name in ((3, "遅いとき（電流を切ってから切り替える）"), (9, "速いとき（通電したまま切り替える）")):
-        sim("POS 100")
-        time.sleep(0.05)
-        ready()
+    def cruise(kmh, wait, secs=2.0):
+        """走らせて、（速さの一覧, 飛ばしたまとまりの並び, 間に合わなかった回数, 模擬の値, 最後の状態, 振幅の平均）を返す"""
         st(f"INV SPEED {kmh}")
-        time.sleep(1.0)
-        sim()  # 発進のときの記録を消す
-        st()
-        seen, most, late, end = set(), 0, 0, time.time() + 2.0
+        time.sleep(wait)
+        sim(), st()   # 発進のときの記録を消す
+        v, seen, late, m, end = [], [], 0, [], time.time() + secs
         while time.time() < end:
             d = st()
-            r = int(d["relay"], 16)
+            v.append(float(d["v"]) * 3.6), m.append(abs(float(d["m"])))
             late += int(d["relay_late"])
-            seen.add(r)
-            most = max(most, bin(r).count("1"))
-        s = sim()
-        check(f"リレー：{name}", st()["state"] == "SYNC" and float(s["v"]) * 3.6 > 0.8 * kmh and len(seen) >= 4
-              and most <= 3 and late == 0 and float(s["cov_min"]) > 0.8,
-              f"{float(s['v']) * 3.6:.2f} km/h、同時に最大 {most} 区間、間に合わなかった回数 {late}、"
-              f"模擬側で見た、磁石が通電区間に乗る割合の最小 {s['cov_min']}（無線の遅れを含む）、{d['fault']}")
-        check("　電流が上限（2.5 A）以内", float(s["i_peak"]) < 2.75, f"最大 {s['i_peak']} A")
+            r = int(d["relay"], 16)
+            if not seen or seen[-1] != r:
+                seen.append(r)
+        return v, seen, late, sim(), d, sum(m) / len(m)
+
+    def start(pos=100):
+        sim(f"POS {pos}")
+        time.sleep(0.05)
+        ready()
+
+    start()
+    v, seen, late, s, d, m_all = cruise(8, 2)
+    check("リレーなし（5 つ全部を使う）：8 km/h で走る", all(abs(x - 8) < 0.25 for x in v) and set(seen) == {0} and float(s["i_peak"]) < 2.75,
+          f"{min(v):.2f}〜{max(v):.2f} km/h、振幅 {m_all:.3f}、電流の最大 {s['i_peak']} A")
+    setp_off(RELAY=1)
+    for bad, name in (("INV RELAY 1 2 3 4", "4 つ"), ("INV RELAY 1 2 3 4 5", "5 つ全部"), ("INV RELAY ALL", "ALL")):
+        t = ask(g, bad, "INV")
+        check(f"RELAY：{name}を飛ばす指示は断る（短絡する）", "ERR INV" in t and relays() == 0, t[:70])
+    st("INV RELAY 1 3 5")
+    check("RELAY：3 つまでは手で飛ばせる", relays() == 0b10101, f"{relays():05b}")
+    st("INV RELAY NONE")
+    check("RELAY NONE", relays() == 0)
+    for n in (2, 6):
+        setp(N_SEC=n)
+        start()
+        t = ask(g, "INV SPEED 3", "INV")
+        check(f"まとまりが {n} つの設定では、リレーを使う運転を断る", "ERR INV RELAY needs" in t, t[:70])
+        setp_off(N_SEC=5)
+    pairs = {0b11100, 0b11001, 0b10011, 0b00111, 0b01110}   # 隣り合う 2 つを使い、残りの 3 つを飛ばす
+    for kmh, way, name in ((3, "FWD", "遅いとき（電流を切ってから切り替える）"), (12, "FWD", "速いとき（通電したまま切り替える）"), (8, "REV", "後へ")):
+        st(f"INV DIR {way}")
+        start()
+        v, seen, late, s, d, m = cruise(kmh, 2, 4.2 if kmh < 5 else 2.0)
+        full = [r for r in seen if bin(r).count("1") == 3]
+        check(f"リレー：{name}", d["state"] == "SYNC" and all(abs(abs(x) - kmh) < 0.05 * kmh + 0.15 for x in v) and set(full) <= pairs and len(set(full)) >= 4
+              and late == 0 and float(s["cov_min"]) > 0.95 and float(s["i_short"]) < 0.3,
+              f"{min(map(abs, v)):.2f}〜{max(map(abs, v)):.2f} km/h、使った組み合わせ {len(set(full))} 通り、間に合わなかった回数 {late}、"
+              f"磁石が使っているコイルに乗る割合の最小 {s['cov_min']}、飛ばしたコイルの電流 {s['i_short']} A、{d['fault']}")
+        check("　いつも 2 つ以上を使い、電流が上限（2.5 A）以内", all(bin(r).count("1") <= 3 for r in seen) and float(s["i_peak"]) < 2.75, f"最大 {s['i_peak']} A")
+        if kmh == 8:
+            check("　リレーなしより、低い電圧で同じ速さが出る", m < 0.8 * m_all, f"振幅 {m_all:.3f} → {m:.3f}")
+    st("INV DIR FWD")
+    start()
+    st("INV SPEED 8")
+    time.sleep(1.5)
     fault("リレー運転中の ESTOP", "CMD", lambda: g.send("INV ESTOP"))
     time.sleep(0.1)
-    check("FAULT の後、リレーは全部 OFF", relays() == 0)
-    sim("POS 250")
-    time.sleep(0.05)
+    check("FAULT の後、リレーは全部 OFF（全部使う）", relays() == 0)
+    for start_at, to in ((400, 650), (650, 560)):   # 600 mm がまとまり 1 と 2 の境目
+        start(start_at)
+        st(f"INV GOTO {to} {'FWD' if to > start_at else 'REV'}")
+        d = state(g, "OFF", 6)
+        x = float(sim()["x_mm"])
+        check(f"境目への GOTO（{start_at} → {to} mm）", d["state"] == "OFF" and d["fault"] == "NONE" and abs(x - to) <= 5, f"{x} mm {d['fault']}")
+    st("INV RELAY 3 4 5")
     ready()
-    st("INV GOTO 310")
-    d = state(g, "OFF", 6)
-    check("区間の境目への GOTO", d["state"] == "OFF" and d["fault"] == "NONE" and abs(float(sim()["x_mm"]) - 310) <= 5,
-          f"{sim()['x_mm']} mm")
-    setp_off(RELAY=0, N_SEC=1, KE=0.9)
+    st("INV RUN 2 0.05")
+    time.sleep(0.3)
+    check("手で選んだまま、周波数で回せる", relays() == 0b11100 and st()["state"] == "RUN")
+    st("INV DISABLE"), state(g, "OFF", 5), st("INV RELAY NONE")
+    setp_off(RELAY=0, N_SEC=1, KE=0.9, R_COIL=0.48, L_COIL=0.38, VDC=24)
     sim(ring), sim("KE 0.9"), sim("MASS 0.5")
     run()
     g.stop = True

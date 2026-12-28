@@ -52,21 +52,24 @@ float IRAM_ATTR electricalDeg(double x, float v) {
 }
 
 float IRAM_ATTR zLimit(float f) {
-  float x = 2 * (float)M_PI * f * prm::L_COIL * 1e-3f;
-  float i = fminf(prm::I_COIL_MAX, prm::I_INV_MAX / sections::maxOn());  // 区間は並列なので、数の分がインバーターの電流になる
-  float r = i * prm::R_COIL + prm::V_DROP;  // 素子で減る電圧は電流と同じ向きなので、抵抗の分とだけ足す
+  const int n = sections::used();  // コイルは直列なので、使っているまとまりの数だけ、抵抗とインダクタンスが増える
+  if (n < 1) return 0;
+  float x = 2 * (float)M_PI * f * prm::L_COIL * 1e-3f * n;
+  float i = fminf(prm::I_COIL_MAX, prm::I_INV_MAX);
+  float r = i * prm::R_COIL * n + prm::V_DROP;  // 素子で減る電圧は電流と同じ向きなので、抵抗の分とだけ足す
   return sqrtf(r * r + i * x * i * x) / (prm::VDC / 2);
 }
 
 void IRAM_ATTR limits(float v, float &lo, float &hi) {
   float z = zLimit(freq(v)), e = prm::KE * v / (prm::VDC / 2);
+  if (prm::THETA_LEAD != 0) {
+    // 進角の分だけ、電圧と逆起電力の向きがずれる。その差（ベクトル）でも電流が上限を超えないように、使える幅をせまくする
+    float a = prm::THETA_LEAD * v / prm::V_MAX * ((float)M_PI / 180), side = e * sinf(a);
+    e *= cosf(a);
+    z = z > fabsf(side) ? sqrtf(z * z - side * side) : 0;
+  }
   lo = e - z;
   hi = e + z;
-  // 区間が並列のとき：台車のいない区間には逆起電力がないので、そこでも電流が上限を超えない電圧までにする（要求仕様 3.3 の式と同じ）
-  if (course::sectionCount() > 1) {
-    lo = fmaxf(lo, -z);
-    hi = fminf(hi, z);
-  }
   // KE を測っていない間は、走っている向きと逆の電圧を出さない（逆起電力と足し合わさって、電流が上限を超えるため）
   if (prm::KE == 0 && v > 0.2f) lo = 0;
   if (prm::KE == 0 && v < -0.2f) hi = 0;
@@ -101,7 +104,8 @@ Result IRAM_ATTR step(float dt, double x, float v, float &m) {
 
   float lo, hi, err = vref - v;
   limits(v, lo, hi);
-  float u = prm::KE * vref / (prm::VDC / 2) + prm::KP_V * err + integ;
+  // ゲインは、まとまり 1 つ分の電圧で決めてある。使う数が変わっても、流れる電流（推力）が変わらないように、数を掛ける
+  float u = prm::KE * vref / (prm::VDC / 2) + sections::used() * (prm::KP_V * err + integ);
   // 素子で減る分を、流したい電流の向きに足す（足さないと、目標の近くで電流が流れず、止まってしまう）。上限は下の clamp
   // 向きが変わる所で急に跳ばないように、0.01 の幅でなめらかにつなぐ
   // 止めるときは、遅くなるほど弱める（V_DROP が大きすぎて震えても、必ず止まって SD = Low にできるように）

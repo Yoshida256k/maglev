@@ -68,6 +68,13 @@ static bool IRAM_ATTR quiet() {
   return quietMs && millis() - at < quietMs;
 }
 
+// 地上の声が 2 秒聞こえない（地上の再起動など）。チャンネルを替えて探す間は、何も送らずに聞く。
+// 相手がいないのに送り続けると、送り直しで手一杯になり、地上の呼びかけを聞き逃す（2026-12-28 に実測：40 秒以上つながらなかった）
+static bool IRAM_ATTR lost() {
+  uint32_t heard = lastHeardMs;  // 先に読む（受信は別のコアで進むので、後から読むと millis() を追い越すことがある）
+  return millis() - heard > 2000;
+}
+
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {
   uint32_t now = micros();
   if (len >= (int)sizeof(proto::Header) && data[0] == proto::VERSION) lastHeardMs = millis();
@@ -141,7 +148,7 @@ static void IRAM_ATTR telemetryTask(void *) {
     hall::step();
     sim::checkHall();
     uint32_t now = micros();
-    if (!peerAdded || quiet()) continue;
+    if (!peerAdded || quiet() || lost()) continue;
     if (xQueuePeek(outbox, &o, 0)) {
       if (!waitFree()) continue;
       if (o.data[1] == proto::PONG) {  // 送るまで待った分は、受けた時刻と送る時刻の真ん中にすれば、時計合わせがずれない
@@ -252,8 +259,7 @@ void loop() {
   }
   // 地上の声が 2 秒聞こえなければ、チャンネルを替えて探す（台車は再起動すると 1 に戻るため）。HELLO は 0.5 秒ごと
   static uint32_t lastHop = 0;
-  uint32_t heard = lastHeardMs;  // 先に読む（受信は別のコアで進むので、後から読むと millis() を追い越すことがある）
-  if (millis() - heard > 2000 && millis() - lastHop > 700) {
+  if (lost() && millis() - lastHop > 700) {
     static int k = 0;
     lastHop = millis();
     k = (k + 1) % proto::CHANNEL_N;

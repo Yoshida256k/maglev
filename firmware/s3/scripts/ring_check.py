@@ -1,6 +1,7 @@
 """円のコースを 30 km/h で走らせ、位置の検出・無線・制御が追いつくかを、S3 2 台だけで確かめる。約 1 分。
 
-コイルは 1 周を全部直列（1 区間。docs/decisions/013）とする。台車のボードが走行を模擬し、ホールセンサー 6 個と IMU の値も作る。
+コイルは全部直列で、1 周を 5 つに分け、台車のいない所をリレーで飛ばす（docs/decisions/013）。リレーなしでも走らせる。
+台車のボードが走行を模擬し、ホールセンサー 6 個と IMU の値も作る。
 振幅 0.3・電流 2.5 A の上限を変えずに 30 km/h に届くよう、模擬のコイルは仮の値にしてある（電圧の内訳の割合は、本番の案に近い）。
 本物の推力・ローラーの抵抗・磁石のばらつきは、ここでは分からない。
 
@@ -14,8 +15,8 @@ import time
 from inv_check import NG, ask, check, kv, state
 from serial_check import INI, Board
 
-R, L, KE, MASS = 0.4, 0.3, 0.4, 0.3   # 模擬のコイル [ohm, mH]・逆起電力・台車の重さ
-LEAD = 10   # 30 km/h のときの進角 [°]。L で電流が遅れる分（約 7°）と、位置が伝わる遅れの分（約 3°）。0 だと推力が足りず、28 km/h で頭打ちになった
+R, L, KE, MASS = 0.2, 0.1, 0.42, 0.3   # 模擬のコイル（まとまり 1 つ・1 相 [ohm, mH]）・逆起電力・台車の重さ
+LEAD = 6   # 30 km/h のときの進角 [°]。L で電流が遅れる分（約 3°）と、位置が伝わる遅れの分（約 3°）
 
 
 def main():
@@ -66,9 +67,9 @@ def main():
     g.send("INV BEAT 0")
     st("RESET"), st("DISABLE"), state(g, "OFF")
     ask(g, "INV DEFAULTS", "OK INV DEFAULTS")
-    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, N_SEC=1, R_COIL=R, L_COIL=L, KE=KE, VDC=30, ACC_MAX=3, KP_V=0.3, KI_V=1.5, THETA_LEAD=LEAD)
+    setp(COURSE=0, TAU_MM=37.5, L_CART_MM=187.5, L_TRACK_MM=3000, N_SEC=5, RELAY=1, R_COIL=R, L_COIL=L, KE=KE, VDC=30, ACC_MAX=3, KP_V=0.15, KI_V=0.75, THETA_LEAD=LEAD)
     sim("0")
-    for x in (f"RING 1 {R} {L}", f"KE {KE}", f"MASS {MASS}", "FRICTION 0", "1", "IMU 1"):
+    for x in (f"RING 5 {R} {L}", f"KE {KE}", f"MASS {MASS}", "FRICTION 0", "DRAG 0.015", "1", "IMU 1"):
         sim(x)
     end = time.time() + 25
     while time.time() < end and not float(st()["age_ms"]) < 20:
@@ -104,16 +105,20 @@ def main():
         check(f"{name}：30 km/h まで加速する", v >= 29.5 and d["state"] == "SYNC", f"{time.time() - t0:.1f} 秒、{d['state']} {d['fault']}")
         time.sleep(1)
         sim(), ask(c, "SIM ERR", "OK SIM ERR")
-        vs, ms, t0 = [], [], time.time()
+        vs, ms, late, most, t0 = [], [], 0, 0, time.time()
         while time.time() - t0 < 4:
             d = st()
             vs.append(abs(float(d["v"])) * 3.6), ms.append(abs(float(d["m"])))
+            late += int(d["relay_late"])
+            most = max(most, bin(int(d["relay"], 16)).count("1"))
         s, e = sim(), kv(ask(c, "SIM ERR", "OK SIM ERR"))
         check("　±2 % で走り続ける", d["state"] == "SYNC" and min(vs) > 29.4 and max(vs) < 30.6,
               f"{min(vs):.2f}〜{max(vs):.2f} km/h、振幅 最大 {max(ms):.3f}、{d['fault']}、無線の途切れ 最大 {gaps(n):.0f} ms")
         check("　ホールセンサーの位置が合っている（最大 5 mm）", 0 < float(e["n"]) and float(e["max"]) < 5, f"平均 {e['avg']}、最大 {e['max']} mm")
         check("　電圧の角度が、決めた進角から 5° 以内", 0 < float(e["ang_rms"]) and abs(abs(float(e["ang"])) - LEAD) < 5, f"平均 {e['ang']}°、実効値 {e['ang_rms']}°、最大 {e['ang_max']}°")
-        check("　コイルの電流が上限の 1.2 倍以内", 0.5 < float(s["i_peak"]) < 3, f"最大 {s['i_peak']} A（上限 2.5 A）")
+        check("　リレーの切り替えが間に合う（台車が、飛ばしたコイルに乗らない）", late == 0 and most == 3 and float(s["cov_min"]) > 0.9,
+              f"間に合わなかった回数 {late}、磁石が使っているコイルに乗る割合の最小 {s['cov_min']}、飛ばしたコイルの電流 {s['i_short']} A")
+        check("　コイルの電流が上限の 1.2 倍以内（角度の揺れの分）", 0.5 < float(s["i_peak"]) < 3, f"最大 {s['i_peak']} A（上限 2.5 A）。模擬の指令が遅れた間は {e['i_stale']} A（指令の古さ 最大 {e['age_max']} ms）")
         if way == "FWD":
             sim("GAP 10")
             time.sleep(0.2)
