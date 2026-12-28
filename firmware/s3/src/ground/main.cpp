@@ -13,6 +13,7 @@
 #include "radio.h"
 #include "params.h"
 #include "pwm3.h"
+#include "rec.h"
 
 static bool onLine(const char *line) {
   if (!strcmp(line, "UART")) return console::printStatus(), true;
@@ -35,6 +36,7 @@ void setup() {
   pwm3::loadLastCrash();
   pwm3::printLastCrash();
   prm::load();
+  rec::begin();
   inv::begin();  // setup() はコア 1 で動くので、PWM の割り込みもコア 1。無線はコア 0
   radio::begin();
 

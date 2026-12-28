@@ -141,10 +141,19 @@ static proto::TextReceiver replies;  // 台車からの返事。loop() が表示
 // ---- 台車のセンサーの値（画面に出すだけ） ----
 static proto::Sensors lastSensors;
 static volatile bool haveSensors = false;
+static volatile uint32_t sensorsN = 0;
 static volatile uint32_t sensorsMs = 0;  // 受けた時刻
 static bool looking = false;             // INV SENS を受けてからしばらくの間、台車に「見ている」と伝える
 static uint32_t lookMs = 0;
 static const uint32_t LOOK_MS = 2000;
+
+uint32_t IRAM_ATTR sensorsCount() { return sensorsN; }
+
+void IRAM_ATTR sensors(proto::Sensors &s) {
+  portENTER_CRITICAL(&mux);
+  s = lastSensors;
+  portEXIT_CRITICAL(&mux);
+}
 
 float sensorsAgeMs() {
   if (!haveSensors) return 99999;
@@ -183,6 +192,7 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     memcpy(&lastSensors, data, sizeof(lastSensors));
     portEXIT_CRITICAL(&mux);
     sensorsMs = millis();
+    sensorsN = sensorsN + 1;
     haveSensors = true;
   } else if (replies.onRecv(data, len)) {
   } else if (proto::valid(data, len, proto::HELLO_ACK, sizeof(proto::Header))) {
