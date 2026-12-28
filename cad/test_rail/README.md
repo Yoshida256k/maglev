@@ -21,7 +21,7 @@
 | コイルの巻き枠（koiru） | 9 | メンバーの CAD。UEW 0.9 mm を 70 回巻く |
 | ガイド 228 mm（gaido） | 4 | メンバーの CAD |
 | 半分のガイド 114 mm | a・b 2 本ずつ | `out/guide_half_a.stl`・`guide_half_b.stl`（メンバーの組み立てデータから取り出したもの。a と b は左右が逆） |
-| 台車とストッパーの部品 | 一式 | `out/disc_cart/disc_cart_print.zip`。[印刷の依頼](印刷の依頼.md)に数と設定を書いた |
+| 台車とストッパーの部品 | 一式 | [Releases の `disc_cart_print.zip`](https://github.com/Yoshida256k/maglev/releases/tag/cad-disc-cart-2026-12-28)。[印刷の依頼](印刷の依頼.md)に数と設定を書いた |
 | 丸磁石 φ13 × 2.4 mm | **140**（床 84、浮上 8、推進用 48） | ダイソー「超強力マグネット 13 mm」4 個入り（240 ミリテスラ）。手持ちの 600 個を使う。位置センサーを付けるときは、T 字の部品に 14 個足す |
 | M3 × 8 なべねじ | 押さえ板 12 | 真ちゅうか、磁石に付かないステンレス。柱に直接ねじ込む |
 | M3 × 12 なべねじとナット | 合わせ目 4 組 | 樹脂か真ちゅう |
@@ -29,7 +29,7 @@
 | 鉄板と、厚さ 3〜4 mm の板（アクリル、厚紙など） | 1 組 | 台車を組むときの台 |
 | スポンジ 8 mm | 2 | ストッパーの面に貼る |
 
-`out/` は Git に入っていません。角形の台車の STEP・STL とメンバーの部品は [Releases](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) から取れます。形を変えたときは、下の「作り直す方法」で作り直します。
+`out/` は Git に入っていません。テスト用の台車とストッパーは [2026-12-28 版](https://github.com/Yoshida256k/maglev/releases/tag/cad-disc-cart-2026-12-28)、角形の台車とメンバーの部品は [2026-12-27 版](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) の Releases から取れます。形を変えたときは、下の「作り直す方法」で作り直します。
 
 ## レールの組み立て
 
