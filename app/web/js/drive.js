@@ -130,7 +130,7 @@ export function createDrive(root, api) {
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
           <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
           <label class="d-check only-line"><input type="checkbox" class="d-simhall"> 模擬のホールセンサーで読む（校正から試せる）</label>
-          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.4、円は 0.9 にする（保存はしない）。</p>
+          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.9 にする（保存はしない）。</p>
         </details>
         <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
           <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>

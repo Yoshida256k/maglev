@@ -316,7 +316,13 @@ const connect = (role) => page.evaluate((r) => { window.__pick = r; document.que
 const OFF = "停止（出力なし）";
 // コイルの電流（data-v。上限を 1、＋ が N）と、描いた磁力線の点の数
 const coils = () => page.locator(".c-coil").evaluateAll((e) => e.map((x) => +x.dataset.v));
-const ink = () => page.evaluate(() => { const c = document.querySelector(".d-field"); return c.width && c.height ? c.getContext("2d").getImageData(0, 0, c.width, c.height).data.filter((v, i) => i % 4 === 3 && v > 40).length : 0; });
+// （ページを長く止めると、アプリの合図が途切れて台車が止まる。filter() では 0.2 秒かかったので、for で数える）
+const ink = () => page.evaluate(() => {
+  const c = document.querySelector(".d-field"), d = c.getContext("2d").getImageData(0, 0, c.width || 1, c.height || 1).data;
+  let n = 0;
+  for (let i = 3; i < d.length; i += 4) n += d[i] > 40;
+  return n;
+});
 // 図の色の数：赤（N）・青（S）・灰色（磁力線）
 const hues = () => page.evaluate(() => {
   const c = document.querySelector(".d-field"), d = c.getContext("2d").getImageData(0, 0, c.width || 1, c.height || 1).data, n = { red: 0, blue: 0, gray: 0 };
@@ -392,7 +398,7 @@ if (!REAL) {
 }
 await click(".d-simon");
 check("模擬走行を始める", await until(async () => (await text(".d-radio")) === "無線 OK" && await X() === 320), `${await text(".d-radio")} ${await text(".d-x")}`);
-if (!REAL) check("模擬の台車に、試験用レールの計算値を送る", boards.cart.car() === "0.41 0.32 0.14 1.3 1", boards.cart.car());
+if (!REAL) check("模擬の台車に、試験用レールの計算値を送る", boards.cart.car() === "0.3 0.3 0.16 1.3 1", boards.cart.car());
 
 // 脱調の見込み：条件を変えると変わる。出ている直し方のとおりにすると、余裕ありになる
 const FORE = ".d-open .d-fore";
@@ -407,8 +413,11 @@ await fill('[data-k="mTarget"]', 500); await fill('[data-k="mSpeed"]', 2);
 let said = await fore(/動かない/), fix = said.match(/強さ（振幅 m）を ([\d.]+) 以上/);
 check("強さ 0.1 では「動かない」と出て、直し方も出る", /^■ 動かない/.test(said) && !!fix, said);
 await fill('[data-k="mM"]', fix ? fix[1] : 0.2);
+said = await fore(/ぎりぎり/);
+check("　その強さにすると動くが、V_DROP が 0 のうちは「ぎりぎり」で、測るように勧める", /^▲ ぎりぎり.*V_DROP を測って入れる/.test(said), said);
+await setParam("V_DROP", 1);
 said = await fore(/余裕あり 台車/);
-check("　その強さにすると「余裕あり」になる", /^● 余裕あり.*計算値/.test(said), said);
+check("　V_DROP を入れると「余裕あり」になる", /^● 余裕あり.*計算値/.test(said), said);
 await fill('[data-k="mM"]', 0.3); await setParam("ACC_OPEN", 4);
 said = await fore(/脱調しそう/); fix = said.match(/加速（ACC_OPEN）を ([\d.]+) m/);
 check("加速を 4 m/s² にすると「脱調しそう」と出て、直し方も出る", /^■ 脱調しそう/.test(said) && !!fix, said);
@@ -510,7 +519,7 @@ await click(".d-simon"); await until(async () => !(await page.locator(".d-simon"
 // 6. 円に切り替える
 await click(".d-set summary");
 // リレーなしの円は 1 区間 1 A までなので、KE = 0 のままでは約 1.8 km/h しか出ない。模擬の台車の逆起電力（0.9）を入れる
-for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
+for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
 check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()) && !(await page.locator(".d-look").isVisible()));
 await click(".d-set summary");

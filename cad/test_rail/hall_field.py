@@ -1,7 +1,8 @@
 """位置センサーの見積もり：T 字の部品の磁石（76 mm おき・同じ向き）を、台車のホールセンサー N 個で読むとき（docs/decisions/009。数秒）
 
 磁石の磁界は forces.py と同じ式。位置と速さの計算は firmware/s3/src/cart/hall.cpp と同じ。どれも計算値で、実物では確かめていない。
-    python hall_field.py          # 波の形、個数の比べ、付け間違いの見つけやすさ
+    python hall_field.py          # 波の形、個数の比べ、付け間違いの見つけやすさ、型番と磁石の重ね枚数
+磁石は表示どおり（240 ミリテスラ）の強さとする。型番の比べだけは、控えめに N35 相当（forces.BR_LOW）とする
 """
 import sys
 import numpy as np
@@ -14,18 +15,21 @@ KP, KI = 4 * np.pi * 15, (2 * np.pi * 15) ** 2                             # hal
 MT = 30.0                                                                  # センサーの感度 [mV/mT]（例：DRV5055A2 を 3.3 V で使うとき。5 V での 50 からの換算）
 wrap = lambda t: t - np.round(t)
 _memo = {}
+STACK, BR = 1, f.disc_br(f.DISC_T)                                         # T 字の部品 1 個に重ねる磁石の枚数と、その強さ [T]
+SENSORS = (("DRV5055A2", 30.0), ("49E", 9.0), ("49E（低めの品）", 6.0))      # 3.3 V での感度 [mV/mT]。5 V の値から、電圧に比例するとして換算（49E は 14 → 9）
 
 
 def field(gap, dz=0.0):
     """磁石 1 個が、面から gap・上下に dz 離れた線の上に作る磁界 [mT]（面に垂直な向き）。gap は 0.25 mm 刻みの表から補間する"""
     def one(j):
-        if (j, dz) not in _memo:
+        k = (j, dz, STACK, BR)
+        if k not in _memo:
             p, out = f.disc(), 0
-            for off, q in ((0, 1), (f.DISC_T, -1)):
+            for off, q in ((0, 1), (f.DISC_T * STACK, -1)):
                 y = j / 4 + off
-                out = out + (q * f.disc_br(f.DISC_T) / (4 * np.pi) * p[:, 2] * y / ((X[:, None] - p[:, 0]) ** 2 + y * y + (dz - p[:, 1]) ** 2) ** 1.5).sum(1)
-            _memo[j, dz] = out * 1e3
-        return _memo[j, dz]
+                out = out + (q * BR / (4 * np.pi) * p[:, 2] * y / ((X[:, None] - p[:, 0]) ** 2 + y * y + (dz - p[:, 1]) ** 2) ** 1.5).sum(1)
+            _memo[k] = out * 1e3
+        return _memo[k]
     i, u = int(gap * 4), gap * 4 % 1
     return one(i) * (1 - u) + one(i + 1) * u
 
@@ -74,6 +78,7 @@ def track(v, cal, x, speed):
 
 
 def main():
+    global STACK, BR, MT
     sys.stdout.reconfigure(encoding="utf-8")
     print("距離 | 振れ（片側）[mT] | 波の形：平均と、1〜5 倍の成分（振れを ±1 としたとき。src/cart/sim.cpp に使う）")
     for gap in (8, 10, 15, 20, 25):
@@ -97,6 +102,16 @@ def main():
     for name, u in (("正しい", v), ("3 番が裏返し", flip), ("3 番と 4 番が逆", swap), ("3 番が断線（振れが小さい）", cut)):
         q = calibrate(u)
         print(f"  {name}：{abs(q[3]):.2f} 波、{q[4]:.2f}〜{q[5]:.2f}、振れの最小 {q[1].min():.0f} mV")
+    print("\n型番と重ね枚数（6 個。基板は動かさず、磁石を重ねると面が 2.4 mm ずつ近づく。磁石は控えめに N35 相当）| 振れの最小、位置の誤差、速さの読みの揺れ、読めない回数")
+    BR = f.BR_LOW
+    for name, MT in SENSORS:
+        for STACK in (1, 2, 3):
+            gap, r = GAP - (STACK - 1) * f.DISC_T, []
+            for s in range(3):
+                c = calibrate(volts(6, go, gap, 0, 0, s))
+                r.append((-c[1].min(), *track(volts(6, run, gap, 1.5, 0.3, s), c, run, v1)))
+            r = np.array(r).max(0)
+            print(f"  {name}・{STACK} 枚（{gap:.1f} mm）：±{-r[0]:.0f} mV、{r[1]:.1f} mm、{r[2]:.0f} %、{r[3]:.0f} 回")
 
 
 if __name__ == "__main__":
