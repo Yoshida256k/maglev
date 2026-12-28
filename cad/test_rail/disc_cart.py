@@ -235,10 +235,11 @@ def main():
     for k in (2, 3):
         w = weights(k)
         print(f"重さの見込み（{k} 枚重ね）：" + "、".join(f"{i} {v:.0f} g" for i, v in w.items() if v) + f"。合計 {sum(w.values()):.0f} g（位置センサーを付けると ＋{m.sensor_weight():.0f} g）。forces.py の値 {f.DISC_MASS[k] * 1000:.0f} g")
-    files += [p for p in (SHEET, os.path.join(m.HERE, "t_disc_print.png")) if os.path.exists(p)]
     with zipfile.ZipFile(os.path.join(OUT, "disc_cart_print.zip"), "w", zipfile.ZIP_DEFLATED) as z:
         for p in files:
             z.write(p, os.path.basename(p))
+        z.write(SHEET, os.path.basename(SHEET))
+        z.write(os.path.join(m.HERE, "images", "t_disc_print.png"), "images/t_disc_print.png")   # 依頼書から見える場所
     print(f"{OUT} に書き出した（穴 φ{a.hole}）")
     sys.exit(1 if bad else 0)
 

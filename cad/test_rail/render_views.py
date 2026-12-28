@@ -5,7 +5,7 @@ import cadquery as cq
 import test_rail_model as m
 import forces as f
 import disc_cart as dc
-os.chdir(m.HERE)
+os.chdir(os.path.join(m.HERE, "images"))
 from render import actors, render
 
 L, H, W = m.LEN, m.FLY, m.CART_W / 2
