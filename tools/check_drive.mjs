@@ -682,7 +682,7 @@ if (!REAL && PART !== "usb") {   // 15. Bluetooth（通信用のボードを通�
 check("アプリのエラーがない", !errors.length, errors.join(" | "));
 
 await browser.close();
-// 変えたパラメータは保存していないので、再起動で戻る。再起動の間に命令が届くと USB の受信が詰まるので、先に画面を閉じる
+// 変えたパラメータは保存していないので、再起動で戻る。再起動の間に命令を送らないように、先に画面を閉じる
 if (REAL) { cart("SIM 0"); boards.ground.write("\nINV DISABLE\nreboot\n"); await sleep(300); }
 srv.close();
 await Promise.race([Promise.all(Object.values(boards).map((b) => b.close())), sleep(2000)]);

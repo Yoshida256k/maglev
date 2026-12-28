@@ -4,7 +4,7 @@
     python scripts/serial_check.py                          # 今のチャンネルで 10 秒
     python scripts/serial_check.py --secs 20 --channels 1,6,11
     python scripts/serial_check.py --secs 600 --log radio.log --quiet
-    python scripts/serial_check.py --reboot                 # 片方ずつ再起動し、つながり直すかも見る
+    python scripts/serial_check.py --reboot                 # 片方ずつ再起動し、つながり直すかと、地上が命令を受け付けるかも見る
 ポートは ports.local.ini の custom_mac から探す。pyserial が要る（PlatformIO の penv に入っている）。
 """
 import argparse
@@ -98,6 +98,25 @@ class Board:
         return None
 
 
+def reboot_while_sending(x, secs=2.5):
+    """再起動の間も命令を送り続け、その後も受け付けるかを返す（送った命令が USB の受け口に残ると、受信が詰まる）"""
+    x.send("reboot")
+    end = time.time() + secs
+    while time.time() < end:
+        try:
+            x.send("ID")
+        except (SerialException, OSError):
+            pass
+        time.sleep(0.03)
+    time.sleep(0.5)
+    n = len(x.lines)
+    try:
+        x.send("ID")
+    except (SerialException, OSError):
+        return False
+    return bool(x.wait("OK ID", 2, n))
+
+
 def fields(line):
     return {k: int(v) for k, v in re.findall(r"([a-z_0-9>]+)=(-?\d+)", line)}
 
@@ -183,6 +202,14 @@ def main():
                            for t in ground.lines[n:])
             print(f"{x.name} の再起動: " + (f"{time.time() - t0 + 1:.0f} 秒でつながり直した" if back else "つながり直さない"))
             ok &= back
+        done = 0
+        while done < 3 and reboot_while_sending(ground):
+            done += 1
+        print(f"再起動の間も命令を送る: {'3 回とも、その後も受け付ける' if done == 3 else f'{done + 1} 回目で受け付けなくなった'}")
+        if done < 3:
+            print("戻し方: esptool --port <ポート> --before usb-reset --after hard-reset chip-id\n\n不合格", flush=True)
+            os._exit(1)   # 書き込みが詰まったポートは、閉じるのにも時間がかかる
+        time.sleep(2.5)   # 無線のつながり直しと時計合わせを待つ
 
     for ch in [c for c in a.channels.split(",") if c] or [None]:
         if ch:
