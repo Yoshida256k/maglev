@@ -78,7 +78,7 @@ export function cartErrorText(msg) {
 export function forecastText(r, noDrop) {
   const { acc, ramp, m, f } = r.fix || {};
   const how = [m && `強さ（振幅 m）を ${m} 以上`, acc && `加速（ACC_OPEN）を ${acc} m/s² 以下`, ramp && `変化の速さを ${ramp} Hz/s 以下`, f && `周波数を ${f} Hz 以下`].filter(Boolean).join("、");
-  const fix = r.fix === undefined ? "直し方を計算中…" : how ? `${how}にすると余裕あり` : noDrop ? "電圧の減りを測って V_DROP に入れると、電流が増えて余裕が出る（手順書の手順 6）" : "加速と強さを変えるだけでは、余裕ありにならない";
+  const fix = r.fix === undefined ? "直し方を計算中…" : how ? `${how}にすると余裕あり${noDrop ? "。先に V_DROP を測って入れると、電流が増えてもっと余裕が出る（手順書の手順 6）" : ""}` : noDrop ? "電圧の減りを測って V_DROP に入れると、電流が増えて余裕が出る（手順書の手順 6）" : "加速と強さを変えるだけでは、余裕ありにならない";
   return {
     ok: ["● 余裕あり", `台車の遅れは最大 ${r.lag.toFixed(0)} mm（${r.limit.toFixed(0)} mm で脱調。計算値）`],
     edge: ["▲ ぎりぎり", `計算どおりなら動くが、推力が弱いか、摩擦が大きいと脱調する。${fix}（計算値）`],

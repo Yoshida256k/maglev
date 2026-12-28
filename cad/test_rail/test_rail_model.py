@@ -19,7 +19,7 @@ import forces as f
 PARTS, OUT = os.path.join(HERE, "parts"), os.path.join(HERE, "out")
 N_RAIL = 3
 LEN = f.RAIL * N_RAIL
-MAG_T = f.DISC_T                       # 丸磁石の厚さ【仮。実物を測る】
+MAG_T = f.DISC_T                       # 丸磁石の厚さ（商品ページの値）
 Y0, Z0 = 59.5, 14.0                    # メンバーの組み立ての座標から、このモデルの座標へ
 # ---------- 台車 ----------
 CART_L, CART_W = 228.0, 107.6          # もとの枠と同じ
@@ -33,13 +33,14 @@ POST = [(-54, -14.6), (-54, 14.6), (23, -14.6), (23, 14.6)]     # 基板の台�
 POST_H = f.DRV_UP + f.DRV[2] + 0.6
 TRAY = (84.0, 46.0, 1.6, -16.0)        # 基板の台：長さ、幅、厚さ、中心の x
 FLY = 3.5                              # 図に描く浮く高さ（動く範囲は 2〜5）
-# ---------- 位置センサー（後付け）：メンバーの T 字の部品（1 個に丸磁石 1 個）を、台車のホールセンサー 6 個で読む ----------
+# ---------- 位置センサー（後付け）：メンバーの T 字の部品（1 個に丸磁石 2 枚）を、台車のホールセンサー 6 個で読む ----------
 TEE = range(1, 8)                      # T 字の部品を付けるコイル（0 から数える）。両端は付けない（ねじ穴をストッパーで使う）
-TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石の面の y と、磁石の中心の高さ（メンバーの CAD）
+TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石 1 枚の面の y と、磁石の中心の高さ（メンバーの CAD）
+TEE_STACK = 2                          # 重ねる枚数。面は 1 枚ごとに 2.4 mm センサーへ近づく（hall_field.py）
 HALL_N, HALL_PITCH = 6, 12.7           # 個数と間隔。ユニバーサル基板の穴 5 つ分で、磁石の間隔 76 mm のほぼ 1/6
-HALL_GAP = 15.0                        # 磁石の面からセンサーの中の感じる所まで
+HALL_GAP = 15.0                        # 磁石 1 枚の面からセンサーの中の感じる所まで
 HALL_H = TEE_Z - FLY                   # 台車の下面からの高さ
-HALL_BODY, HALL_IN = (4.1, 1.6, 3.0), 0.4   # センサーの樹脂の部分（前後×厚さ×高さ）と、表面から感じる所まで【仮。型番は未定】
+HALL_BODY, HALL_IN = (4.1, 1.6, 3.0), 0.4   # センサーの樹脂の部分（前後×厚さ×高さ）と、表面から感じる所まで【仮。49E】
 HALL_PCB = (71.1, 15.2, 1.6)           # ユニバーサル基板（28 × 6 穴に切る）
 STAND_T, STAND_BOSS = 1.6, (28.0, -30.0)
 STAND_Y = TEE_FACE + HALL_GAP - HALL_IN + HALL_BODY[1] + HALL_PCB[2]   # 台の板の、基板が当たる面
@@ -145,7 +146,8 @@ def stopper():
     s = box(-8, STOP_FACE - SPONGE, -64.5, 64.5, 10, 20)
     s = s.union(box(-4, STOP_FACE - SPONGE, -36, 36, 1, 20))
     for y in (-1, 1):
-        s = s.union(box(-8, 30, *sorted((y * 54.6, y * 64.5)), 10, 14)).cut(cyl(1.7, 9, 21, STOP_HOLE[0], y * STOP_HOLE[1]))
+        s = s.union(box(-8, 30, *sorted((y * 54.6, y * 64.5)), 10, 20))      # 上を下にして印刷する。耳も同じ高さにして、張り出しをなくす
+        s = s.cut(cyl(1.7, 9, 21, STOP_HOLE[0], y * STOP_HOLE[1])).cut(cyl(3.2, 14, 21, STOP_HOLE[0], y * STOP_HOLE[1]))
     return s.clean()
 
 
@@ -192,23 +194,30 @@ def add_fixed(asm, clear=False, sensors=True):
     for k in TEE if sensors else ():
         x = f.RAIL * (k // 3) + f.COIL_X[k % 3]
         asm.add(at(g["tee"], x - f.COIL_X[0]), name=f"tee_{k + 1}", color=cq.Color(0.93, 0.50, 0.20, 0.45 if clear else 1.0))
-        asm.add(cq.Workplane("XZ").circle(f.R_DISC).extrude(MAG_T).translate((x, TEE_FACE, TEE_Z)), name=f"tee_mag_{k + 1}", color=RED)
+        asm.add(cq.Workplane("XZ").circle(f.R_DISC).extrude(TEE_STACK * MAG_T).translate((x, TEE_FACE + (TEE_STACK - 1) * MAG_T, TEE_Z)), name=f"tee_mag_{k + 1}", color=RED)
     for tag, turn in (("start", False), ("end", True)):
         for name, s, c in (("stopper", stopper(), cq.Color(0.85, 0.25, 0.12)), ("stopper_pad", sponge(), cq.Color(0.98, 0.72, 0.15))):
             asm.add(s.rotate((0, 0, 0), (0, 0, 1), 180).translate((LEN, 0, 0)) if turn else s, name=f"{name}_{tag}", color=c)
 
 
-def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True, sensors=True):
+def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True, sensors=True, disc=0):
+    """disc=0：角形の駆動磁石の台車。2 か 3：丸磁石だけのテスト用の台車（disc_cart.py）で、推進用の磁石を重ねる枚数"""
     p = lambda s, dx=0, dy=0, dz=0: s.translate((x + dx, y + dy, z + dz))
-    asm.add(p(chassis()), name="cart_chassis", color=cq.Color(0.20, 0.42, 0.85))
-    for i, dx in enumerate(f.DRV_X):
-        l, w, t = f.DRV
-        asm.add(p(box(-l / 2, l / 2, -w / 2, w / 2, 0, t), dx, 0, f.DRV_UP), name=f"magnet_drive_{i + 1}_{'NS'[i % 2]}", color=(RED, BLUE)[i % 2])   # 下の面の極。前の端が S（firmware の THETA_OFFSET の既定に合わせる）
+    up = f.DISC_LEV_UP[disc] if disc else f.LEV_UP
+    n_spacer = round((f.LEV_POCKET - MAG_T - up) / f.SPACER)
+    if disc:
+        import disc_cart
+        disc_cart.add_cart(asm, p, disc)
+    else:
+        asm.add(p(chassis()), name="cart_chassis", color=cq.Color(0.20, 0.42, 0.85))
+        for i, dx in enumerate(f.DRV_X):
+            l, w, t = f.DRV
+            asm.add(p(box(-l / 2, l / 2, -w / 2, w / 2, 0, t), dx, 0, f.DRV_UP), name=f"magnet_drive_{i + 1}_{'NS'[i % 2]}", color=(RED, BLUE)[i % 2])   # 下の面の極。前の端が S（firmware の THETA_OFFSET の既定に合わせる）
     for i, dx in enumerate(f.LEV_X):
         for s in (-1, 1):
-            asm.add(p(cyl(f.R_DISC, 0, MAG_T), dx, s * f.LEV_Y, f.LEV_UP), name=f"lev_cart_{i + 1}_{'RL'[s > 0]}", color=RED)
-            for k in range(N_SPACER):
-                asm.add(p(spacer(), dx, s * f.LEV_Y, f.LEV_UP + MAG_T + k * f.SPACER), name=f"cart_spacer_{i + 1}_{'RL'[s > 0]}_{k + 1}", color=el.C_WHITE)
+            asm.add(p(cyl(f.R_DISC, 0, MAG_T), dx, s * f.LEV_Y, up), name=f"lev_cart_{i + 1}_{'RL'[s > 0]}", color=RED)
+            for k in range(n_spacer):
+                asm.add(p(spacer(), dx, s * f.LEV_Y, up + MAG_T + k * f.SPACER), name=f"cart_spacer_{i + 1}_{'RL'[s > 0]}_{k + 1}", color=el.C_WHITE)
     for sx in (-1, 1):
         for sy in (-1, 1):
             asm.add(p(roller(), sx * ROLL_X, sy * ROLL_Y, -ROLL_T), name=f"roller_{'RF'[sx > 0]}{'RL'[sy > 0]}", color=cq.Color(0.95, 0.95, 0.90))
@@ -221,16 +230,20 @@ def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True, sensors=True):
             hx = (k - (HALL_N - 1) / 2) * HALL_PITCH
             asm.add(p(box(hx - w / 2, hx + w / 2, STAND_Y - t - t2, STAND_Y - t, HALL_H - h / 2, HALL_H + h / 2)), name=f"cart_sensor_hall_{k + 1}", color=el.C_IC)
     if electronics:
-        asm.add(p(tray(), dz=POST_H), name="cart_tray_plate", color=el.C_WHITE)
-        for name, wp, c in el.cart_electronics(POST_H + TRAY[2] - 1).parts:
+        top, dx = POST_H + TRAY[2], 0
+        if disc:                                                  # 中央の押さえ板が、基板の台を兼ねる
+            top, dx = disc_cart.COVER_Z + disc_cart.COVER_T, disc_cart.TRAY_DX
+        else:
+            asm.add(p(tray(), dz=POST_H), name="cart_tray_plate", color=el.C_WHITE)
+        for name, wp, c in el.cart_electronics(top - 1).parts:
             if name != "tray":
-                asm.add(p(wp), name=f"cart_{name}", color=c)
+                asm.add(p(wp, dx), name=f"cart_{name}", color=c)
 
 
-def build(x=LEN / 2, z=FLY, y=0.0, clear=False, electronics=True, sensors=True):
+def build(x=LEN / 2, z=FLY, y=0.0, clear=False, electronics=True, sensors=True, disc=0):
     asm = cq.Assembly(name="test_rail")
     add_fixed(asm, clear, sensors)
-    add_cart(asm, x, z, y, electronics, sensors)
+    add_cart(asm, x, z, y, electronics, sensors, disc)
     return asm
 
 
