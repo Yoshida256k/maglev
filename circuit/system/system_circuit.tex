@@ -172,7 +172,7 @@
 %---- 台車 ----
 \node[chip, minimum width=3.6cm, minimum height=1.6cm] (CS) at (22.35,-14.9) {\ttl{台車の S3}\\[-1pt]\lbl{Super Mini}};
 \draw[radio] (GS.south) -- node[right, pos=0.6]{\sml{ESP-NOW（位置と速度を 1 ms ごとに送る）}} (CS.north);
-\node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×6}\\[-1pt]\kari{型番は未定}};
+\node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×6}\\[-1pt]\sml{49E}};
 \node[chip] (IM) at (27.2,-14.4) {\lbl{IMU MPU6050}\ \kari{仮}};
 \node[chip] (BT) at (27.6,-15.4) {\lbl{電池 1 セル・充電}\ \kari{未定}};
 \draw[sig, -latex] (HL.east) -- node[above, inner sep=1pt]{\sml{6 本}} (CS.west);
@@ -449,7 +449,7 @@
 \node[align=center] at (0.1,0.3) {\ttl{台車の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
 \foreach \y/\t in {2.8/3V3, 2.1/GPIO1, 1.5/GPIO2, 0.9/GPIO4, 0.3/GPIO5, -0.3/GPIO6, -0.9/GPIO7, -1.8/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
 \foreach \y/\t in {2.4/5V, 1.7/GPIO9, 1.1/GPIO8, -1.2/5V, -2.1/GND}{\node[left, inner sep=2pt] at (2.2,\y) {\sml{\t}};}
-\node[chip, minimum width=2.7cm, minimum height=5.0cm] (HA) at (-6.2,0.6) {\lbl{ホールセンサー}\\[-1pt]\lbl{の基板（6 個）}\\[2pt]\sml{12.7 mm おき}\\[-1pt]\kari{型番は未定}};
+\node[chip, minimum width=2.7cm, minimum height=5.0cm] (HA) at (-6.2,0.6) {\lbl{ホールセンサー}\\[-1pt]\lbl{の基板（6 個）}\\[2pt]\sml{12.7 mm おき}\\[-1pt]\sml{49E ×6}};
 \draw[lv] (-2.2,2.8) -- (HA.east |- 0,2.8);
 \foreach \y/\n in {2.1/1, 1.5/2, 0.9/3, 0.3/4, -0.3/5, -0.9/6}{\draw[sig, -latex] (HA.east |- 0,\y) -- node[above, pos=0.3, inner sep=1pt]{\sml{\n 番}} (-2.2,\y);}
 \draw[cN] (HA.east |- 0,-1.8) -- (-2.2,-1.8) (-3.4,-1.8) node[circ]{} -- ++(0,-0.2) node[ground]{};
@@ -468,7 +468,7 @@
   \draw[cR, -latex, dashed, line width=0.7pt] (-9.0,\yy-0.25) -- (HA.west |- 0,\yy-0.25);}
 \node[anchor=north, align=center] at (-9.25,-1.9) {\sml{レール側の}\\[-3pt]\sml{マーカー磁石}\\[-3pt]\sml{76 mm おき}};
 \node[note] at (-9.6,-4.0) {%
-  ・ホールセンサーは、3.3 V で動くアナログ出力の同じ品を 6 個。1 番が後ろ。磁石は全部同じ向きにする（決定 009）\\
+  ・ホールセンサーは 49E（SS49E）の同じ品を 6 個。1 番が後ろ。磁石は全部同じ向きにする（決定 009）\\
   ・6 個とも ADC1 のピン（GPIO1〜10）につなぐ。ADC2（GPIO11〜20）は無線と取り合いになるので使わない\\
   ・最初の試験は、センサーなしでもできる。IMU の基板は 3.3 V を作る IC が載っているので 5V ピンから動かす。AD0 は GND かつながないまま（番地 0x68）にする\\
   ・S3 を電池から動かすつなぎ方（5V ピンか 3V3 ピンか、昇圧がいるか）は、電池を決めるときに一緒に決める};

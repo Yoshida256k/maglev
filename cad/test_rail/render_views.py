@@ -196,6 +196,39 @@ def t_disc_section():
     plt.tight_layout(); plt.savefig("t_disc_section.png", dpi=140); print("wrote t_disc_section.png")
 
 
+def t_magnet_test():
+    """丸磁石の強さを、筒の中で浮かせて測るときの図"""
+    from jp_font import mpl_family
+    import matplotlib
+    matplotlib.use("Agg")
+    import matplotlib.pyplot as plt
+    from matplotlib.patches import Rectangle
+    plt.rcParams["font.family"] = mpl_family()
+    fig, ax = plt.subplots(figsize=(9, 7.2))
+    box = lambda x0, x1, y0, y1, c, **k: ax.add_patch(Rectangle((x0, y0), x1 - x0, y1 - y0, fc=c, ec=k.pop("ec", "k"), lw=k.pop("lw", 0.8), **k))
+    r, t, g = f.R_DISC, f.FLOAT_N * f.DISC_T, f.float_gap(f.BR_LOW)
+    box(-60, 78, -8, 0, "#d9b98a"); ax.text(-57, -4, "木の机（鉄の机は使わない）", va="center", fontsize=11)
+    box(-r - .6, r + .6, 0, 100, "#cfe6f5", alpha=0.45, ec="#5a8fb0", lw=1.5)
+    for y0, up in ((0, True), (t + g, False)):
+        for k in range(f.FLOAT_N):
+            box(-r, r, y0 + k * f.DISC_T, y0 + (k + 1) * f.DISC_T, "#d32f2f", zorder=3)
+        ax.annotate("", (-r - 6, y0 + (t + 3 if up else -3)), (-r - 6, y0 + (0 if up else t)), arrowprops=dict(arrowstyle="-|>", lw=2, color="#d32f2f"))
+        ax.text(-r - 9, y0 + t / 2, f"{f.FLOAT_N} 枚重ね（N が{'上' if up else '下'}）", ha="right", va="center", fontsize=12)
+    ax.annotate("", (0, t), (0, t + g), arrowprops=dict(arrowstyle="<->", lw=1.6, color="#b00020"), zorder=4)
+    ax.text(13, t + g / 2 + 9, "このすき間を読む\n（向かい合う面の間）", color="#b00020", fontsize=12.5, va="center")
+    ax.plot([1, 12.5], [t + g / 2 + 3, t + g / 2 + 8], color="#b00020", lw=0.8)
+    box(44, 54, 0, 100, "#fff6cf")
+    for mm in range(101):
+        ax.plot([44, 44 + (5 if mm % 10 == 0 else 3.5 if mm % 5 == 0 else 2)], [mm, mm], color="k", lw=0.5)
+    for cm in range(0, 11, 2):
+        ax.text(52.6, cm * 10 + (1.5 if cm == 0 else -1.5 if cm == 10 else 0), str(cm), fontsize=8, ha="right", va="center")
+    ax.text(56.5, 88, "定規", fontsize=12)
+    ax.annotate("透明なシートを巻いた筒\n（長さ 10 cm 以上）", (-r - .6, 90), (-57, 92), fontsize=12, va="center", arrowprops=dict(arrowstyle="-", lw=0.8))
+    ax.set_xlim(-62, 80); ax.set_ylim(-9, 104); ax.set_aspect("equal"); ax.axis("off")
+    ax.set_title("磁石の強さを測る：反発で浮かせて、すき間を読む", fontsize=14)
+    plt.tight_layout(); plt.savefig("t_magnet_test.png", dpi=110); print("wrote t_magnet_test.png")
+
+
 def t_disc_print():
     """印刷を頼むときの図：印刷する向きに並べた部品"""
     a, x = cq.Assembly(name="print"), 0
@@ -208,7 +241,7 @@ def t_disc_print():
     render(actors(a, 0.01), (5, -400, 400), (5, 15, 0), "t_disc_print.png", [("印刷する部品と向き（この向きのまま、サポートなし）", 30, 1050, 28)], labels=[(t, (*at[k], 6), d) for t, k, d in lab], label_size=22)
 
 
-ALL = [t_overall, t_cart_top, t_cart_bottom, t_section, t_sensor, t_sensor_dims, t_disc_cart, t_disc_open, t_disc_bottom, t_disc_section, t_disc_print]
+ALL = [t_overall, t_cart_top, t_cart_bottom, t_section, t_sensor, t_sensor_dims, t_disc_cart, t_disc_open, t_disc_bottom, t_disc_section, t_disc_print, t_magnet_test]
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     for fn in ALL:
