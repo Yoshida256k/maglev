@@ -1,1 +1,2 @@
 ports.local.ini
+src/common/fw_version.h

@@ -22,6 +22,7 @@
 //                       合図が届いている間、もう片方（USB と、通信用の S3 への線）からは、止める・見る命令しか受けない
 // INV STATUS            状態と、割り込みの処理時間・抜け（前回の STATUS から）
 // INV SENS              台車のセンサー（ホール・IMU）の今の値。走行中も、どちらの側からも聞ける
+// INV REC [...]         1 ms ごとの記録を読む（rec.cpp の先頭）
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
 // INV TEST ESTOP|OC|SDLOW|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
@@ -38,6 +39,7 @@
 #include "pwm3.h"
 #include "pwm_probe.h"
 #include "radio.h"
+#include "rec.h"
 #include "sections.h"
 #include "console.h"
 #include "../common/status_led.h"
@@ -91,6 +93,8 @@ static Switch sw = SW_READY;
 static uint32_t swAt = 0, swWait = 0;
 static uint32_t loopMax = 0;  // 制御の計算の間隔の最大 [µs]（STATUS で 0 に戻る）
 static uint32_t ctrlSum = 0, ctrlN = 0, ctrlMax = 0;  // 制御の計算にかかった時間 [CPU サイクル]（STATUS で 0 に戻る）
+static uint32_t ctrlLast = 0; // 前の回の計算時間 [µs]。記録に入れる
+static uint32_t estopAt = 0;  // 非常停止スイッチが、最後に押されて戻された時刻。0 = 起動してからまだ
 static uint32_t lateN = 0;    // 台車の下の区間が、まだ閉じていなかった回数（1 ms ごとに数える。STATUS で 0 に戻る）
 static uint32_t jumps0 = 0;   // 走り始めたときの、位置が飛んだ回数
 static bool ready = false;
@@ -138,20 +142,20 @@ static void printReport() {
   double xe = openloop::x();
   int legs = state == S_MOVE ? openloop::legs() : state == S_GOTO ? backLegs + 1 : 0;
   if (state == S_MOVE) vr = openloop::v();
-  uint32_t cs = ctrlN ? ctrlSum / ctrlN : 0, cm = ctrlMax;
+  uint32_t cs = ctrlN ? ctrlSum / ctrlN : 0, cm = ctrlMax, ea = estopAt;
   lateN = loopMax = ctrlSum = ctrlN = ctrlMax = 0;
   xSemaphoreGiveRecursive(mtx);
 
   double lap = line ? 0 : floor(c.x / prm::L_TRACK_MM);
-  static char buf[896];
+  static char buf[960];
   int n = snprintf(
       buf, sizeof(buf),
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
       "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
-      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f sens_ms=%.0f\n",
+      "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f sens_ms=%.0f estop_s=%.0f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
-      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0, radio::sensorsAgeMs());
+      lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0, radio::sensorsAgeMs(), ea ? (millis() - ea) / 1000.0 : -1);
   out.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
@@ -184,6 +188,7 @@ static void trip(const char *why) {  // すぐに SD = Low。RESET するまで�
   toStop(S_FAULT);
   manual = false;  // リレーは T_DECAY の後に全部 OFF
   fault = why;
+  rec::fault(why);
   event("EVT INV FAULT %s", why);
   report();
 }
@@ -231,9 +236,13 @@ static bool IRAM_ATTR sectionsReady(const radio::Cart &c) {
   return false;
 }
 
+static radio::Cart used;      // 今の回の制御で使った、台車の値。記録に使い回す
+static bool usedNow = false;
+
 // 位置に合わせた運転の 1 回分
 static void IRAM_ATTR syncStep(float dt) {
-  radio::Cart c = radio::cart();
+  radio::Cart c = used = radio::cart();
+  usedNow = true;
   if (const char *why = cartProblem(c)) return trip(why);
   if (!sectionsReady(c)) {
     mCur = 0;
@@ -339,6 +348,47 @@ static bool IRAM_ATTR stoppingToOff() {
   return afterRamp == S_OFF && (state == S_STOPPING || state == S_RAMPDOWN || (state == S_MOVE && !moveHold));
 }
 
+// 今の 1 ms を記録に残す（rec.h）。制御の計算の後に呼ぶ
+static void IRAM_ATTR record() {
+  bool on = state != S_OFF && state != S_FAULT;
+  if (!rec::recording(on)) return;
+  radio::Cart c = usedNow ? used : radio::cart();
+  usedNow = false;
+  auto s16 = [](float v) { return (int16_t)lroundf(fmaxf(-32767, fminf(32767, v))); };
+  bool sy = synced(), mv = state == S_MOVE;
+  rec::Fast f;
+  f.t_us = micros();
+  f.x = (float)c.x;
+  f.aux = mv ? openloop::x() : state == S_GOTO ? (float)motion::target() : 0;
+  f.v = s16(c.v * 1000);
+  f.vref = s16((sy ? motion::vRef() : mv ? openloop::v() : 0) * 1000);
+  f.m = s16(mCur * 32768);
+  f.mlim = s16(mLimit(fabsf(fCur)) * 32768);
+  f.f = s16(fCur * 10);
+  f.theta = pwm3::theta() >> 16;
+  f.age = c.ageUs < 655350 ? c.ageUs / 10 : 65535;
+  f.ctrl = ctrlLast < 65535 ? ctrlLast : 65535;
+  f.relay = sections::on();
+  f.state = state;
+  f.flags = (c.valid ? rec::VALID : 0) | (c.sim ? rec::SIM : 0) | (pwm3::sdHigh() ? rec::SD : 0) | (rev ? rec::REV : 0) | (sy ? rec::SYNCED : 0);
+  rec::add(f);
+  static uint32_t seen = 0;
+  if (uint32_t n = radio::sensorsCount(); n != seen) {
+    seen = n;
+    proto::Sensors p;
+    radio::sensors(p);
+    rec::Slow w;
+    w.t_us = f.t_us;
+    memcpy(w.hall, p.hall_mv, sizeof(w.hall));
+    w.amp = p.hall_amp;
+    memcpy(w.acc, p.acc_mg, sizeof(w.acc));
+    w.rate = p.rate;
+    w.temp = p.temp_10;
+    w.flags = p.flags;
+    rec::add(w);
+  }
+}
+
 static void control();
 static void IRAM_ATTR controlTask(void *) {
   esp_task_wdt_add(nullptr);
@@ -349,7 +399,9 @@ static void IRAM_ATTR controlTask(void *) {
     Lock l;
     uint32_t t0 = esp_cpu_get_cycle_count();
     control();
+    record();
     uint32_t t = esp_cpu_get_cycle_count() - t0;
+    ctrlLast = t / 240;
     ctrlSum += t;
     ctrlN++;
     if (t > ctrlMax) ctrlMax = t;
@@ -398,6 +450,15 @@ static void IRAM_ATTR control() {
   if (nowUs - lastUs > loopMax) loopMax = nowUs - lastUs;
   lastUs = nowUs;
 
+  // 非常停止スイッチを人が押して戻した時刻。押した時間が 20 ms より短いもの（INV TEST ESTOP、接点の跳ね）は数えない
+  static uint32_t pressMs = 0;
+  if (pwm3::estopPressed()) {
+    if (!pressMs) pressMs = millis() | 1;
+  } else if (pressMs) {
+    if (millis() - pressMs >= 20) estopAt = millis() | 1;
+    pressMs = 0;
+  }
+
   bool on = state != S_OFF && state != S_FAULT;
   if (on && (pwm3::estopPressed() || pwm3::ocActive())) pwm3::hardStop();  // 割り込みを逃しても、出ている間は必ず止める
   if (on && (pwm3::trip() != pwm3::TRIP_NONE || pwm3::estopPressed() || pwm3::ocActive())) {
@@ -411,6 +472,7 @@ static void IRAM_ATTR control() {
   if (Serial.isConnected() || (beatOn && beatWire)) usbOkMs = millis();
   if (millis() - usbOkMs > USB_LOST_MS) beatOn = beatLost = false;  // 次につなぐ相手は、合図を送らないかもしれない
   if (on && millis() - usbOkMs > USB_LOST_MS && !(state == S_RAMPDOWN && afterRamp == S_OFF)) {
+    rec::fault("USB");
     fault = "USB";  // 次につないだときに分かるように残す
     // 走っている台車には、m → 0 ではなくすぐ SD = Low にする（m = 0 はコイルの短絡と同じで、逆起電力の電流が流れる）
     if (state == S_PRECHARGE || synced()) toStop(S_OFF);
@@ -422,6 +484,7 @@ static void IRAM_ATTR control() {
     beatLost = true;
     if (!stoppingToOff()) {
       disable();
+      rec::fault("LINK");
       fault = "LINK";  // 次に合図が戻ったときに分かるように残す。FAULT ではないので、RESET はいらない
       event("EVT INV LINK LOST");
       report();
@@ -809,6 +872,10 @@ bool handleLine(const char *line, bool wire) {
   sscanf(line + 3, "%11s %19s", sub, arg);
   if (!strcmp(sub, "GET")) {  // 読むだけで長くかかるので、制御を待たせない
     if (prm::print(arg[0] ? arg : nullptr)) out.println("OK INV GET");
+    return true;
+  }
+  if (!strcmp(sub, "REC")) {  // 読むだけ。頼んだ側にだけ返す
+    rec::command(strstr(line, "REC") + 3, wire, NAMES, sizeof(NAMES) / sizeof(NAMES[0]));
     return true;
   }
   command(line, sub, arg, wire);

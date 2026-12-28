@@ -50,6 +50,11 @@ void poll(void (*onLine)(const char *)) {
   if (reader.read(Serial1)) onLine(reader.buf);  // 1 回に 1 行だけ（serviceSerial と同じ理由）
 }
 
+bool reply(bool wire, const char *line, size_t n) {
+  if (wire) return wire::send(Serial1, line, n);
+  return Serial.write((const uint8_t *)line, n) == n && Serial.write('\n') == 1;
+}
+
 void alive() { toWire("[ground] alive", 14); }
 
 void printStatus() {

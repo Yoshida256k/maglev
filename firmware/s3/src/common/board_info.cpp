@@ -1,5 +1,6 @@
 #include "board_info.h"
 #include "status_led.h"
+#include "fw_version.h"
 #include <WiFi.h>
 #include <esp_mac.h>
 #include <esp_wifi.h>
@@ -27,11 +28,14 @@ void printBoardInfo() {
   esp_read_mac(mac, ESP_MAC_WIFI_STA);
   Serial.printf("[%s] chip=%s rev=%d cores=%d cpu=%luMHz\n", ROLE_NAME, ESP.getChipModel(),
                 ESP.getChipRevision(), ESP.getChipCores(), (unsigned long)ESP.getCpuFreqMHz());
+  Serial.printf("[%s] version=%s\n", ROLE_NAME, version());
   Serial.printf("[%s] mac=%02X:%02X:%02X:%02X:%02X:%02X flash=%luMB psram=%luKB heap_free=%luKB\n",
                 ROLE_NAME, mac[0], mac[1], mac[2], mac[3], mac[4], mac[5],
                 (unsigned long)(ESP.getFlashChipSize() >> 20), (unsigned long)(ESP.getPsramSize() >> 10),
                 (unsigned long)(ESP.getFreeHeap() >> 10));
 }
+
+const char *version() { return FW_VERSION; }
 
 bool handleCommonCommand(const char *line) {
   int ch;
