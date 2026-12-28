@@ -1,4 +1,4 @@
-"""CadQuery のアセンブリを VTK の画面外描画で PNG にする（両案の render_views.py で共通）"""
+"""CadQuery のアセンブリを VTK の画面外描画で PNG にする（各フォルダの render_views.py で共通）"""
 import vtk
 from jp_font import JP_FONT
 

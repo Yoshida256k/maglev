@@ -9,9 +9,9 @@ from reportlab.platypus import (BaseDocTemplate, PageTemplate, Frame, Spacer, Ta
                                 TableStyle, Image, PageBreak, KeepTogether)
 
 HERE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "images")
-OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "docs", "浮いてるミニ四駆_第一案第二案比較.pdf")
+OUT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "..", "docs", "archive", "浮いてるミニ四駆_第一案第二案比較.pdf")
 
-import sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
+import sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "common"))
 from jp_font import pdf_fonts
 (_jp, _jpi), (_jpm, _jpmi) = pdf_fonts()
 pdfmetrics.registerFont(TTFont("JP", _jp, subfontIndex=_jpi))

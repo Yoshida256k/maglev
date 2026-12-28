@@ -1,12 +1,12 @@
 """図（PNG）を描く。全部で 1 分ほど。引数に図の名前を並べると、その図だけを描く（例：render_views.py s_overall）"""
-import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(HERE)
+import os, sys; HERE = os.path.dirname(os.path.abspath(__file__)); sys.path.insert(0, os.path.join(HERE, "..", "common")); os.chdir(os.path.join(HERE, "images"))
 from render import actors, render
 import math, maglev_floor_drive_model as c, maglev_straight_model as s
 import cadquery as cq
 import electronics as el
 ang=math.radians(c.CART_CENTER); cx,cy=c.R_C*math.cos(ang), c.R_C*math.sin(ang)
 BIG=(2000,1200)
-NOTE="基板・電源の大きさと配置は仮（駆動方式は未定。この図は第二案：床下駆動）"
+NOTE="基板・電源の大きさと配置は仮（第二案：床下駆動）"
 
 
 def board_labels(p, n_sec, o):
@@ -57,7 +57,7 @@ def s_overall():
     lab+=[("ストッパー（両端）",(s.X0+8,30,s.STOP_H),(-130,90)), ("ストッパー（両端）",(s.X1-8,30,s.STOP_H),(130,90)),
           ("台車（中に S3・IMU・電池）",(s.CART_X-20,0,35),(0,170)), ("コイル 12 個（床下・2 区間）",(75,0,0),(-10,215)),
           ("マーカー磁石（位置検出）",(545,c.HALF_W,c.MARK_Z),(20,150)), ("区間ごとの中継端子",p["section"](1),(330,45))]
-    render(actors(a),(170,-1235,900),(170,-185,0),"s_overall.png",[("最初の試験：直線のレール（600 mm・2 区間）と基板一式",30,955,30),(NOTE,30,920,20)],size=(2000,1000),labels=lab,label_size=20)
+    render(actors(a),(170,-1235,900),(170,-185,0),"s_overall.png",[("本番の寸法で作った直線のレール（600 mm・2 区間）と基板一式",30,955,30),(NOTE,30,920,20)],size=(2000,1000),labels=lab,label_size=20)
 
 
 def s_cart_stopper():

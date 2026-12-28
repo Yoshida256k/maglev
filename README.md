@@ -8,25 +8,19 @@
 - 目標速度は 30 km/h です（基本波は約 111 Hz）
 - 位置は台車に載せたアナログホールセンサーと IMU で求め、ESP32-S3 どうしの無線（ESP-NOW）で地上に送ります。コース側は小磁石を並べるだけです（[docs/decisions/002_位置検出方式.md](docs/decisions/002_位置検出方式.md)）。コース上のどこでも止めたり発進したりできるようにします
 
-| | 第一案：側面駆動 | 第二案：床下駆動 |
-|---|---|---|
-| 全体図 | ![第一案](cad/plan1_side_drive/m_overall.png) | ![第二案](cad/plan2_floor_drive/f_overall.png) |
-| コイルの位置 | 外壁に縦向き | 床下に寝かせる |
-| 台車の高さ | 約 92 mm | 約 40 mm |
-| 磁石とコイルの距離 | 5 mm | 7 mm |
-| 推力（見積もり） | 約 3 N | 約 2.6 N |
+![コース全体（第二案）](cad/plan2_floor_drive/images/f_overall.png)
 
-どちらの案にするかはまだ決まっていません（[docs/decisions/001_駆動方式.md](docs/decisions/001_駆動方式.md)）。数値の多くは計算値なので、試作で確かめる必要があります。
+コイルは床下に寝かせ、台車の底の磁石を動かします（第二案：床下駆動）。側面から動かす第一案と比べて、2026-12-28 に決めました（[docs/decisions/001_駆動方式.md](docs/decisions/001_駆動方式.md)）。数値の多くは計算値なので、試作で確かめる必要があります。
 
 ## 全体のイメージ
 
 最初の試験は、メンバーが CAD で作った直線のレール（687 mm・コイル 9 個）で行います。組み立て方は [cad/test_rail](cad/test_rail/README.md) にあります。
 
-![最初の試験用レール](cad/test_rail/t_overall.png)
+![最初の試験用レール](cad/test_rail/images/t_overall.png)
 
-電源と基板を並べると、次のようになります（基板の大きさと配置は仮。レールは、本番の寸法で作った第二案の図）。
+電源と基板を並べると、次のようになります（基板の大きさと配置は仮。レールは、本番の寸法で作った図）。
 
-![直線のレールと基板一式](cad/plan2_floor_drive/s_overall.png)
+![直線のレールと基板一式](cad/plan2_floor_drive/images/s_overall.png)
 
 つながりは次のとおりです。くわしい回路は [circuit/system](circuit/system/README.md) にあります。
 
@@ -43,18 +37,16 @@ docs/                 文書
   材料表.md              必要な材料の一覧（数量・単価の目安・買う順番）
   CADの改善点.md         メンバーの CAD を次に作るときに直したい所
   休み明けの手順書.md    初めて電気を入れてから台車が動くまでの手順（つなぐ順番・合格の目安・中止する条件）
-  浮いてるミニ四駆_第一案第二案比較.pdf   第一案と第二案の比較資料（A4 横・8 ページ）
   decisions/            決めたこと・保留中のことの記録（1 件 1 ファイル）
-  archive/              古い資料（旧方式の位置検出など）
+  archive/              古い資料（旧方式の位置検出、第一案と第二案の比較資料など）
 firmware/             インバーター信号源（YD-RP2040）のファームウェア（PlatformIO）
   s3/                   ESP32-S3（地上・台車・通信用）のファームウェア
 app/                  操作アプリ（スマホ・PC 共通の PWA と PC 起動用）
 cad/                  CAD モデル（CadQuery）と図
-  common/               両案で共通の形状・描画の関数、基板と電源の形、日本語フォントの選択
-  plan1_side_drive/     第一案：側面駆動
-  plan2_floor_drive/    第二案：床下駆動（円のコース・直線のレール・基板一式）
-  test_rail/            最初の試験用レール（メンバーの CAD ＋ 台車のシャーシとストッパー）と、浮く力・推力の計算
-  comparison/           比較 PDF の生成スクリプトと切り抜き済みの図
+  test_rail/            今作っているもの：最初の試験用レール（メンバーの CAD ＋ 台車とストッパー）、印刷の依頼書、浮く力・推力の計算
+  plan2_floor_drive/    本番の設計：床下駆動（円のコース・直線のレール・基板一式）
+  common/               共通の形状・描画の関数、基板と電源の形、日本語フォントの選択
+  archive/              使わなくなったもの（第一案、比較資料の作成）
 circuit/              回路図（circuitikz のソース・PDF・PNG。build.py で作る）
   system/               回路全体（6 枚）
   inverter/             主回路だけの図、リレーの代替案、手書きの原図
@@ -65,7 +57,7 @@ tools/                アプリを確かめるスクリプト（変更前後の�
 
 - 操作アプリ（PWA）: https://yoshida256k.github.io/maglev/ （使い方は [app/README.md](app/README.md)）
 - ファームウェアの配線・コマンド: [firmware/README.md](firmware/README.md)
-- CAD の各案の中身と、図を作り直す方法: [cad/README.md](cad/README.md)
+- CAD の中身と、図を作り直す方法: [cad/README.md](cad/README.md)
 - STEP ファイル（Fusion 360 などで開ける）: [Releases](https://github.com/Yoshida256k/maglev/releases)
 
 ## 開発の進め方

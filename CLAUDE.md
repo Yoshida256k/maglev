@@ -3,7 +3,7 @@
 高専のプレ卒業研究で作る、浮上式の卓上リニアモーターカー「浮いてるミニ四駆」。設計資料・ファームウェア・操作アプリを 1 つのリポジトリで管理している。主に AI が開発し、チームの人も見る（今後編集する人も出る）。
 
 ## 作業ごとに読むもの
-最初から全部は読まない。関係する行だけ読む。`docs/archive/` は古い資料なので、頼まれたとき以外は読まなくてよい。
+最初から全部は読まない。関係する行だけ読む。`docs/archive/` と `cad/archive/` は古い資料なので、頼まれたとき以外は読まなくてよい。
 
 | 作業 | 読むもの | 確認方法 |
 |---|---|---|
@@ -11,7 +11,7 @@
 | ESP32-S3 のファームウェア（`firmware/s3/`、地上 `ground`・台車 `cart`・通信用 `bridge`、pioarduino） | `firmware/s3/README.md` | **PowerShell から** `firmware/s3` で `pio run`（Git Bash からは pioarduino の準備が失敗する）。書き込み先は `ports.local.ini` の MAC から自動で決まる |
 | 要求仕様の機能を足す | `docs/実装状況.md`、`docs/要求仕様_ファーム.md` の該当する節 | 同上 |
 | 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（オシロの画面の変更前後の比較）、`tools/check_drive.mjs`（S3 用の走行の画面の操作） |
-| CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で各案の `check_clearance.py`（第二案の直線のレールは `check_clearance_straight.py`） |
+| CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で `cad/plan2_floor_drive/` の `check_clearance.py`（直線のレールは `check_clearance_straight.py`） |
 | 最初の試験用レール（`cad/test_rail/`、メンバーの CAD ＋台車。テスト用の台車は `disc_cart.py`） | `cad/test_rail/README.md`、`docs/decisions/008_最初の試験用レール.md`・`011_テストは手持ちの丸磁石で走らせる.md` | `.venv` の Python で `check_clearance.py` と `forces.py`（メンバーの STEP が `parts/` に要る。Git にはなく、Releases の `cad-test-rail-2026-12-27` にある。取り方は README） |
 | 回路図（`circuit/`、circuitikz） | `circuit/system/README.md` | `.venv` の Python で `circuit/build.py`。PNG を目で見て、ピンを `firmware/s3` の定義と突き合わせる |
 | 実機の試験（電気を入れる順番・合格の目安） | `docs/休み明けの手順書.md` | 命令とピンを `firmware/s3` と突き合わせる |
@@ -25,7 +25,7 @@
 資料とコードが食い違ったら、勝手にどちらかに合わせず、ユーザーに伝える。
 
 ## 決まっていること・未定のこと
-- 駆動方式（第一案：側面 / 第二案：床下）は **未定**（`docs/decisions/001_駆動方式.md`）。片方だけを前提にした変更をするときは、そう伝える。要求仕様の寸法は第一案のもの
+- 駆動方式は **第二案（床下駆動）**（2026-12-28 決定、`docs/decisions/001_駆動方式.md`）。**要求仕様の寸法はまだ第一案のもの**で、レールの試験の後に直す（直す所の一覧は 001）。第一案は `cad/archive/` にしまった
 - 位置検出は **台車側のアナログホール 6 個（`docs/decisions/009_台車のホールセンサー.md`）＋IMU＋ESP-NOW**、マイコンは **地上・台車とも ESP32-S3**（`docs/decisions/002_位置検出方式.md`）。タブレットとは、通信用の S3 をもう 1 台置いて Bluetooth でつなぐ方針（`docs/decisions/004_タブレットとの無線接続.md`）。最初の試験は直線のレール（`docs/decisions/005_最初の試験は直線レール.md`。円との切り替えは設定 `COURSE`）。**使うのはメンバーの CAD で作ったレール**（`docs/decisions/008_最初の試験用レール.md`。磁極の間隔 57 mm・687 mm・コイル 9 個で、本番の寸法と違う。S3 のプログラムの既定値はこのレールのもの）。テストの台車は、推進用も手持ちの丸磁石で作る（`docs/decisions/011_テストは手持ちの丸磁石で走らせる.md`。シャーシはこちらで設計し、印刷は人に頼む）。要求仕様 3 章に残る `HALL_*`・`TEACH`・74HC165 は旧方式のもの
 - 台車の IMU は **MPU6050 を前提**にプログラムを作ってある（正確さを測ってから正式に決める）。円のコースだけで使い、直線では位置に使わない
 - コイルは U V W の順に並べ、インバーターとの間で **V と W の線を入れ替えて**つなぐ（`docs/decisions/010_VとWのつなぎ方.md`。プログラムの位相は変えない）
@@ -37,9 +37,9 @@
 ## 守ること
 - ファームウェアの安全手順（起動時 SD=Low、プリチャージ、非常停止、振幅上限）を崩す変更は、必ずユーザーに確認する
 - `app/web/` を変えたら `app/web/sw.js` の `VERSION` を上げ、ファイルを足したら `FILES` にも足す。localStorage のキーとキャッシュ名の接頭辞（`fgen-`、`maglev-fgen-`）は変えない
-- 図（PNG）・STEP・比較 PDF はスクリプトで作るもの。手で直さず、生成スクリプトを直して作り直す
+- 図（PNG。`cad/` では各フォルダの `images/`）・STEP はスクリプトで作るもの。手で直さず、生成スクリプトを直して作り直す
 - STEP（`*.step`）は Git に入れない（`.gitignore` 済み）。決まった版は GitHub の Releases に置く
-- 両案で共通の形状・描画の関数は `cad/common/`（`shapes.py`、`render.py`）を使う。コピーを作らない
+- 共通の形状・描画の関数は `cad/common/`（`shapes.py`、`render.py`）を使う。コピーを作らない
 - 日本語フォントは `cad/common/jp_font.py` から取る。パスを直接書かない
 - 変更したら上の表の確認方法で確かめてから報告する。変えた内容に合わせて README などの文書も直す
 

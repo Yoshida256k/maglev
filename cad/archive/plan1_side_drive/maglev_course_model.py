@@ -8,7 +8,7 @@
 """
 import math
 import cadquery as cq
-import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "common"))
+import os, sys; sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "common"))
 from shapes import ring_sector, placed_box, at_angle, cylinder_z, to_track
 
 # ---------- コイル・磁極（仕様書 v0.2 と同じ） ----------

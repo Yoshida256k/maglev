@@ -1,4 +1,4 @@
-"""干渉の確認（第二案の check_clearance*.py で共通）"""
+"""干渉の確認（各フォルダの check_clearance*.py で共通）"""
 CART = ("cart", "lev_cart", "magnet", "body", "roller", "frp", "underglow", "wheelwell")
 KITS = ("slidac", "transformer", "fuse_f1", "power", "inverter", "protect", "relay", "control", "estop", "tablet")
 IGNORE = ("floor_glow_vis",)               # 光の表現で、物ではない
