@@ -148,6 +148,13 @@ node tools/check_drive.mjs --part bt # Bluetooth の分だけ（数秒）。USB 
 node tools/check_drive.mjs --real    # USB につないだ 3 台の S3 で（台車は模擬走行。インバーターは外す。地上は再起動される）
 ```
 
+`tools/check_autocal.mjs` は、自動校正を地上と台車のボードで確かめる（台車は模擬走行。インバーターは外す。約 5 分）。
+
+```
+node tools/check_autocal.mjs --part 1   # 値の違う台車 3 通りで、求めた値が合うか（約 4 分）
+node tools/check_autocal.mjs --part 2   # 途中の中止・無線の途切れなどで止まり、設定が元に戻るか（約 1.5 分）
+```
+
 ### 変更前後の比較（オシロの画面）
 `tools/compare_app.mjs` は、偽のボードにつないだ状態で約 420 個の操作をさせ、画面・波形・保存データ・送信コマンドを 2 つの版で比べる（約 1 分。Node.js と Playwright が必要）。オフライン起動も確かめる。
 
