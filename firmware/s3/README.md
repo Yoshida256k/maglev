@@ -176,7 +176,7 @@ esptool --port <ポート> --before usb-reset --after hard-reset chip-id     # %
 
 | 返事 | 見る所 |
 |---|---|
-| `signal too small n=3` | 3 番の配線と、磁石との距離（15 mm が目安） |
+| `signal too small n=3` | 3 番の配線と、磁石との距離（磁石 2 枚重ねで 12〜13 mm が目安） |
 | `move more than one wave` | もっと長く動かす |
 | `sensors do not match` | 6 個のどれかが裏返し・順番の入れ違い・断線。または、距離がそろっていない |
 
