@@ -312,6 +312,8 @@ export function createDrive(root, api) {
     if (t.startsWith("ERR SIM usage")) return api.toast("台車のプログラムが古いため、模擬の台車は実際の見込みより強めに動きます", true);
     if (t.startsWith("ERR")) {
       hallWait = 0;
+      const lost = t.match(/not delivered \(SIM HALL (\d)/);
+      if (lost) q(".d-simhall").checked = lost[1] === "0";   // 届かなかったので、チェックを元に戻す
       return api.toast(cartErrorText(t.replace(/^ERR (HALL |SIM )?/, "")), true);
     }
     const k = kv(t);

@@ -136,8 +136,8 @@ async function fakeBoards() {
         if (!(+a[2] >= lo(1) && +a[2] <= hi(1))) return err(`mm out of range ${lo(1)}-${hi(1)}`);
         Object.assign(g, { st: "MOVE", from: g.xe, xt: +a[2], vm: +a[3] / 3.6, legs: Math.max(1, 2 * +(a[5] || 0)), t: Date.now(), mt: +a[4] });
         break;
-      case "PLACE": g.est = 1; g.xe = +a[2]; setTimeout(() => cartCmd(`PLACE ${a[2]}`, (t) => say(`CART ${t}`)), 5); break;
-      case "CART": say("OK INV CART sent"); setTimeout(() => { const t = a.slice(2).join(" "); cartCmd(t, (x) => say(`CART ${x}`)) || say(`CART ERR unknown command ${t}`); }, 5); return true;
+      case "PLACE": g.est = 1; g.xe = +a[2]; if (g.lose) { say(`CART ERR not delivered (PLACE ${a[2]})`); break; } setTimeout(() => cartCmd(`PLACE ${a[2]}`, (t) => say(`CART ${t}`)), 5); break;
+      case "CART": say("OK INV CART sent"); if (g.lose) return say(`CART ERR not delivered (${a.slice(2).join(" ")})`), true; setTimeout(() => { const t = a.slice(2).join(" "); cartCmd(t, (x) => say(`CART ${x}`)) || say(`CART ERR unknown command ${t}`); }, 5); return true;
     }
     status();
     return true;
@@ -211,6 +211,7 @@ async function fakeBoards() {
     if (g.st === "STOPPING" && !c.v) { off("OFF"); status(); }
   }, 5).unref();
   dev.ground.old = (v) => { g.old = v; };
+  dev.ground.lose = (v) => { g.lose = v; };   // 台車への命令が届かない
   dev.ground.noImu = (v) => { c.noImu = v; };
   dev.cart.car = () => c.car;
   dev.cart.oldSim = (v) => { c.oldSim = v; };
@@ -459,6 +460,14 @@ check("運んで、元の位置に戻る（往復）", await isState("位置決�
 await fill(".d-back", 0);
 
 // 5. ホールセンサー（模擬）：校正 → 使う → 位置合わせ → 位置決め
+if (!REAL) {
+  boards.ground.lose(true);
+  await click(".d-simhall");
+  check("台車に命令が届かなければ知らせて、チェックを元に戻す", await toast(/台車に命令が届きませんでした/) && await until(async () => !(await page.locator(".d-simhall").isChecked())));
+  await click(".d-set-here");
+  check("置いた位置が届かなければ知らせる", await toast(/置いた位置が台車に届きませんでした/));
+  boards.ground.lose(false);
+}
 await click(".d-simhall");
 check("模擬のホールセンサーに切り替えると、位置なしになる", await until(async () => (await text(".d-radio")) === "位置なし"));
 await click(".d-hon");

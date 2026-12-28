@@ -18,7 +18,8 @@ void poll();         // loop() から呼び続ける
 void printSecond();  // この 1 秒の受信の集計を表示する
 bool handleLine(const char *line);  // "reset"（集計を 0 に）・"stats"（集計を表示）
 Cart cart();
-bool sendText(const char *s);  // 台車へコマンドを送る。返事は "CART ..." と表示する。つながっていなければ false
+bool sendText(const char *s);  // 台車へコマンドを送る。届くまで 1 秒間送り直す。返事は "CART ..." と表示する。つながっていなければ false
+const char *textProblem();     // "BUSY"：まだ届いていないコマンドがある  "PLACE"：最後の「置いた位置」が届かなかった  nullptr：なし
 void printSensors();           // 台車のセンサーの今の値を表示する（INV SENS）
 float sensorsAgeMs();          // その値の古さ。一度も受けていなければ 99999
 // 模擬走行の台車へ、今の出力を伝える（試験用）

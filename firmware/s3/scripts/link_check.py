@@ -1,4 +1,4 @@
-"""操作アプリの合図（INV BEAT）が途切れたら、減速して止まることを確かめる。約 40 秒。
+"""操作アプリの合図（INV BEAT）が途切れたら、減速して止まることと、無線の命令が台車に届くことを確かめる。約 40 秒。
 
 台車のボードが走行を模擬する。使い方は rail_check.py と同じ（モニターは閉じ、インバーターはつながない）:
     python scripts/link_check.py
@@ -52,6 +52,37 @@ def main():
     ask(c, "SIM RAIL 687 57 228 1.07 1.2", "OK SIM"), ask(c, "SIM KE 0.4", "OK SIM"), ask(c, "SIM HALL 0", "OK SIM"), ask(c, "SIM 1", "OK SIM")
     st("SIM 1")
     check("最初は見張っていない", st()["link"] == "0")
+
+    # 台車への命令（文字）：電波が乱れても全部届き、2 回実行されない
+    for b in (g, c):
+        b.send("ch 6")
+    time.sleep(1.5)
+    n, m = len(g.lines), len(c.lines)
+    for _ in range(40):
+        g.send("INV CART SIM GET")
+        time.sleep(0.05)
+    time.sleep(1.2)
+    did, got = sum(t.startswith("OK SIM") for t in c.lines[m:]), sum(t.startswith("CART OK SIM") for t in g.lines[n:])
+    count = lambda b, key: int(([t for t in b.lines if key in t] or [key + "0"])[-1].split(key)[1].split()[0])
+    check("無線の命令が 40 回とも 1 回ずつ台車に届き、返事も戻る", did == got == 40,
+          f"実行 {did}、返事 {got}。起動からの送り直し {count(g, 'text_retry=')}・{count(c, 'text_retry=')} 回、捨てた重複 {count(c, 'text_dup=')}・{count(g, 'text_dup=')} 回")
+    # 届かないとき：台車だけ別のチャンネルに移す（約 2 秒で、自分で地上を探し始める）
+    n = len(g.lines)
+    c.send("ch 11")
+    time.sleep(0.1)
+    st("PLACE 330")
+    t = g.wait("CART ERR not delivered", 3, n) or ""
+    check("置いた位置が届かなければ、知らせる", "(PLACE 330" in t, t)
+    end_ = time.time() + 12
+    while time.time() < end_ and "OK SIM" not in ask(g, "INV CART SIM GET", "CART ", 0.5):   # つながり直すのを待つ
+        time.sleep(0.2)
+    st("ENABLE"), state(g, "IDLE")
+    r = ask(g, "INV SPEED 0.5", "INV")
+    check("届いていなければ、位置を見る走行は始めない", "ERR INV cart not ready (PLACE)" in r and st()["state"] == "IDLE", r[:60])
+    st("PLACE 330"), time.sleep(0.5)
+    r = ask(g, "INV SPEED 0.5", "INV")
+    check("教え直せば、走り出せる", "state=SYNC" in r, r[:60])
+    st("DISABLE"), state(g, "OFF", 6)
 
     # 合図を送らない使い方（モニター・ほかの確認スクリプト）は変わらない
     st("ENABLE"), state(g, "IDLE"), st("RUN 10 0.05")

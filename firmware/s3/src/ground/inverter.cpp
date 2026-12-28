@@ -6,7 +6,7 @@
 // INV GOTO <mm> BACK <n>  その位置と今の位置の間を n 往復する
 // INV PLACE <mm>        台車を置いた位置（先頭）を教える。センサーなしの MOVE と、台車のホールセンサーの両方が使う
 // INV MOVE <mm> <km/h> <m> [n]  センサーなしで、その位置まで連れていく（直線だけ。n を付けると n 往復）
-// INV CART <コマンド>    台車へ無線で送る（HALL ...・SIM ...）。返事は "CART ..." で届く
+// INV CART <コマンド>    台車へ無線で送る（HALL ...・SIM ...）。返事は "CART ..." で届く。1 秒送り直しても届かなければ "CART ERR not delivered (...)"
 // INV CAL               直流励磁で引き寄せた状態で実行し、THETA_OFFSET を決める
 // INV SIM <0|1>         台車の模擬走行の値を受け付ける（試験用。1 のときは、インバーターをつながない）
 // INV RELAY <NONE|ALL|番号>...  区間リレーを手で選ぶ（SD = Low のとき。SPEED・GOTO では自動）
@@ -525,7 +525,9 @@ static bool canSync() {
   } else if (fabs(poles - round(poles)) > 1e-3) return err("L_TRACK_MM must be a multiple of 2*TAU_MM"), false;
   if (!synced()) jumps0 = radio::cart().jumps;
   if (prm::RELAY && sections::vMax() < 0.1) return err("N_ON_MAX too small for this track"), false;
-  if (const char *why = cartProblem(radio::cart())) {
+  const char *why = cartProblem(radio::cart());
+  if (!why && !synced()) why = radio::textProblem();  // 台車が古い「置いた位置」のまま走り出さないように
+  if (why) {
     out.printf("ERR INV cart not ready (%s)\n", why);
     return false;
   }
