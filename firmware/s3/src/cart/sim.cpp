@@ -11,10 +11,11 @@
 // SIM PUSH <m/s>        台車を押して、その分だけ速さを変える（負の値は逆向き）
 // SIM RAIL <mm> [<磁極の間隔 mm> <駆動磁石の列 mm> <ohm> <mH>]
 //                       直線のレール（両端で止まる壁つき）にする。0 で円。[ ] を省くと円と同じ寸法・コイル
+// SIM RING <区間の数> <ohm> <mH>   円のコースの区間の数（1〜10）と、1 区間・1 相のコイル。SIM 0 で 10 区間に戻る
 // SIM HALL <0|1>        位置を、模擬のホールセンサーで読んで送る
 // SIM IMU <0|1>         模擬の IMU の角速度も使う（円のコース。SIM HALL 1 と一緒に使う）
 // SIM GAP <ms>          その間、マーカーを読めなくする
-// SIM ERR               ホールで計算した位置と、模擬の本当の位置の差（前に聞いてからの平均と最大）
+// SIM ERR               ホールで計算した位置と、模擬の本当の位置の差（前に聞いてからの平均と最大）。電圧の角度のずれ（ang）と、指令の古さも
 // SIM GET               今の値を表示
 #include "sim.h"
 #include <Arduino.h>
@@ -36,7 +37,9 @@ static const float KE0 = 0.9f, MASS0 = 0.5f, FRICTION0 = 0.15f;  // 仮の値。
 static volatile float ke = KE0, mass = MASS0, friction = FRICTION0, offsetDeg = 0, drop = 0, cog = 0;
 static double x = 0;  // 周回数を含む [m]
 static int lap = 0;   // x が何周目か
-static float v = 0, iq = 0, id = 0, force = 0, iPeak = 0;
+static const int MAX_SEC = 10;
+static float iq[MAX_SEC], id[MAX_SEC];  // 区間ごとの電流
+static float v = 0, force = 0, iPeak = 0, invPeak = 0;  // iPeak は 1 区間、invPeak はインバーター（全区間の合計）
 static float rail = 0;    // 直線のレールの長さ [m]。0 = 円
 static int hits = 0;      // 端の壁に当たった回数
 static volatile bool hall = false, gyro = false;
@@ -44,6 +47,8 @@ static uint32_t gapUntil = 0;  // この時刻まで、マーカーを読めな�
 static double errSum = 0;     // SIM ERR 用
 static float errMax = 0;
 static int errN = 0;
+static float angSum = 0, angSq = 0, angMax = 0, ageMax = 0;  // 電圧の角度の、台車から見たずれ [°] と、指令の古さ [ms]
+static int angN = 0;
 static float covMin = 1;  // 出力中、磁石が ON の区間に乗っていた割合の最小
 static uint32_t stepUs = 0;  // 計算にかかった時間
 static uint32_t lastUs = 0, muteUntil = 0;
@@ -91,6 +96,7 @@ bool IRAM_ATTR imuSpeed(float &mm_s) {
 }
 
 double IRAM_ATTR trueMm() { return x * 1000; }
+uint32_t IRAM_ATTR at() { return lastUs; }
 
 void IRAM_ATTR checkHall() {
   if (!hallOn()) return;
@@ -137,23 +143,22 @@ static float IRAM_ATTR cogForce(float center) {  // center [m]
   return (COG[i] * (1 - u) + COG[i + 1 < COG_N ? i + 1 : 0] * u) * 1e-3f;
 }
 
-// 磁石の列のうち、ON の区間に乗っている割合
-static float IRAM_ATTR coverage(float pos, uint16_t sections, const Dim &g) {
+// 磁石の列のうち、それぞれの区間に乗っている割合
+static void IRAM_ATTR coverage(float pos, const Dim &g, float *c) {
   const int N = 15;
-  int hit = 0;
+  for (int s = 0; s < MAX_SEC; s++) c[s] = 0;
   for (int k = 0; k < N; k++) {
     float p = pos - g.cart * (k + 0.5f) / N;
     if (p < 0) p += TRACK;
     int s = (int)(p / g.sec);
-    if (s < 16 && sections & (1u << s)) hit++;
+    if (s < MAX_SEC) c[s] += 1.0f / N;
   }
-  return (float)hit / N;
 }
 
 // 1 ms ごとに呼ぶので、チップに計算回路のある単精度だけで計算する（倍精度だと 1 ms に収まらない）
 void IRAM_ATTR step() {
-  uint32_t now = micros();
-  float dt = (now - lastUs) * 1e-6f;
+  uint32_t now = micros(), from = lastUs;  // from から now までの動きを計算する
+  float dt = (now - from) * 1e-6f;
   lastUs = now;
   if (!enabled) return;
   if (dt > 0.02f) dt = 0.02f;
@@ -164,35 +169,55 @@ void IRAM_ATTR step() {
   float pos = (float)(x - lap * (double)TRACK), v0 = v;
   portEXIT_CRITICAL(&mux);
 
-  const float cov = ok ? coverage(pos, d.sections, g) : 0, M = mass, KE_ = ke;
+  // 区間は母線に並列につながり、どれにも同じ電圧がかかる。逆起電力は磁石が乗っている分だけなので、台車のいない区間ほど電流が大きい
+  float share[MAX_SEC], cov = 0;
+  coverage(pos, g, share);
+  int sec[MAX_SEC], ns = 0;  // ON の区間
+  for (int s = 0; s < MAX_SEC; s++) {
+    if (ok && d.on && d.sections & (1u << s) && s * g.sec < (rail > 0 ? rail : TRACK) - 1e-3f) sec[ns++] = s, cov += share[s];
+    else iq[s] = id[s] = 0;  // SD = Low・リレーが OFF：電流はすぐ減る
+  }
+  const float M = mass, KE_ = ke;
   const float R = g.R, L = g.L, TAU = g.tau;
-  const bool live = ok && d.on && cov > 0;
-  if (ok && d.on && cov < covMin) covMin = cov;
+  const bool live = ns > 0;
+  if (ok && d.on && now - d.t_us < 15000 && cov < covMin) covMin = cov;  // 指令が遅れて届いた分は、区間の切り替えの遅れではないので数えない
   const float vamp = live ? d.m_q15 / 32767.0f * d.vdc_10mv * 0.01f / 2 : 0, f = d.step_mhz * 1e-3f;
-  // 台車から見た電圧の角度 [回転]。q：推力になる向き（台車の電気角 + 90°）
-  const float turn0 = d.theta * (1 / 4294967296.0f) + f * ((int32_t)(now - d.t_us) * 1e-6f) - offsetDeg / 360 - 0.25f;
+  // from のときの、台車から見た電圧の角度 [回転]。q：推力になる向き（台車の電気角 + 90°）
+  const float turn0 = d.theta * (1 / 4294967296.0f) + f * ((int32_t)(from - d.t_us) * 1e-6f) - offsetDeg / 360 - 0.25f;
+  if (live && fabsf(v0) > 0.05f) {
+    float t = turn0 - pos / (2 * TAU), e = (t - roundf(t)) * 360;
+    angSum += e, angSq += e * e, angMax = fmaxf(angMax, fabsf(e)), angN++;
+    ageMax = fmaxf(ageMax, (int32_t)(now - d.t_us) * 1e-3f);
+  }
   const int N = 5;
   const float h = dt / N, k1 = h / L, D = drop;
   const float fc = rail > 0 && cog > 0 ? cog * cogForce(pos - g.cart / 2) : 0;
-  float dx = 0, fm = 0, pk = 0;
+  float dx = 0, fm = 0, pk = 0, all = 0;
   for (int k = 0; k < N; k++) {
+    float push = 0, sq = 0, sd = 0;
     if (live) {
       float a = (turn0 + f * h * k - (pos + dx) / (2 * TAU)) * 2 * (float)M_PI;
-      float w = 2 * (float)M_PI * v0 / (2 * TAU);
-      // 素子で減る電圧は、電流と同じ向き（大きさは一定）。電流が小さいほど大きい抵抗として計算する
-      float den = 1 / (1 + (R + D / fmaxf(sqrtf(iq * iq + id * id), 0.02f)) * k1);
-      float q = (iq + k1 * (vamp * cosf(a) - KE_ * v0 - w * L * id)) * den;
-      id = (id + k1 * (-vamp * sinf(a) + w * L * iq)) * den;
-      iq = q;
-    } else {
-      iq = id = 0;  // SD = Low：電流はダイオードを通ってすぐ減る
+      float wh = 2 * (float)M_PI * v0 / (2 * TAU) * h, uq = vamp * cosf(a), ud = -vamp * sinf(a);
+      for (int j = 0; j < ns; j++) {
+        const int s = sec[j];
+        // 素子で減る電圧は、電流と同じ向き（大きさは一定）。電流が小さいほど大きい抵抗として計算する
+        float r = D > 0 ? R + D / fmaxf(sqrtf(iq[s] * iq[s] + id[s] * id[s]), 0.02f) : R;
+        // L di/dt = u − E − R i − jωL i を後退差分で解く（落ち着いた後の値が、式どおりになる）
+        float p = 1 + r * k1, den = 1 / (p * p + wh * wh);
+        float q = iq[s] + k1 * (uq - KE_ * share[s] * v0), e = id[s] + k1 * ud;
+        iq[s] = (q * p - e * wh) * den;
+        id[s] = (e * p + q * wh) * den;
+        push += share[s] * iq[s];
+        sq += iq[s], sd += id[s];
+        pk = fmaxf(pk, iq[s] * iq[s] + id[s] * id[s]);
+      }
+      all = fmaxf(all, sq * sq + sd * sd);
     }
-    fm = 1.5f * KE_ * iq * cov;
+    fm = 1.5f * KE_ * push;
     float df = (friction + 0.02f * v0 * v0) / M * h, vn = v0 + (fm + fc) / M * h;
     vn = vn > df ? vn - df : vn < -df ? vn + df : 0;  // 摩擦は止める向きにだけ働く
     v0 = locked ? 0 : vn;
     dx += v0 * h;
-    pk = fmaxf(pk, sqrtf(iq * iq + id * id));
   }
   portENTER_CRITICAL(&mux);
   x += dx;
@@ -208,7 +233,8 @@ void IRAM_ATTR step() {
   }
   v = v0;
   force = fm;
-  iPeak = fmaxf(iPeak, pk);
+  iPeak = fmaxf(iPeak, sqrtf(pk));
+  invPeak = fmaxf(invPeak, sqrtf(all));
   stepUs = micros() - now;
   portEXIT_CRITICAL(&mux);
 }
@@ -233,8 +259,10 @@ bool handleLine(const char *line) {
     float av = errN ? errSum / errN : 0, mx = errMax;
     int cnt = errN;
     errSum = errMax = errN = 0;
+    float as = angN ? angSum / angN : 0, ar = angN ? sqrtf(angSq / angN) : 0, am = angMax, ag = ageMax;
+    angSum = angSq = angMax = ageMax = 0, angN = 0;
     portEXIT_CRITICAL(&mux);
-    say("OK SIM ERR n=%d avg=%.2f max=%.2f", cnt, av, mx);
+    say("OK SIM ERR n=%d avg=%.2f max=%.2f ang=%.1f ang_rms=%.1f ang_max=%.1f age_max=%.1f", cnt, av, mx, as, ar, am, ag);
     return true;
   }
   bool ok = true;
@@ -244,7 +272,7 @@ bool handleLine(const char *line) {
     lap = rail > 0 ? 0 : (int)floor(x / TRACK);
     hits = 0;
     v = 0;
-    iPeak = 0;
+    iPeak = invPeak = 0;
     covMin = 1;
     enabled = true;
   } else if (!strcmp(sub, "0")) {
@@ -288,6 +316,10 @@ bool handleLine(const char *line) {
     rail = a * 1e-3f;
     dim = {(float)e[0] * 1e-3f, (float)e[1] * 1e-3f, (float)e[2], (float)e[3] * 1e-3f, rail};  // 全体で 1 区間
     lap = 0;
+  } else if (!strcmp(sub, "RING") && n == 4 && a >= 1 && a <= MAX_SEC && a == floor(a) && e[0] >= 0.01 && e[1] >= 0.001) {
+    rail = 0;
+    dim = CIRCLE;
+    dim.sec = TRACK / (float)a, dim.R = e[0], dim.L = e[1] * 1e-3f;
   } else if (!strcmp(sub, "HALL") && n == 2) {
     hall = a != 0;
   } else if (!strcmp(sub, "IMU") && n == 2) {
@@ -304,17 +336,17 @@ bool handleLine(const char *line) {
     ok = false;
   }
   int ph = hits;
-  double px = x, pv = v, pk = iPeak, cv = covMin;
+  double px = x, pv = v, pk = iPeak, ik = invPeak, cv = covMin;
   if (!strcmp(sub, "GET")) {
-    iPeak = 0;
+    iPeak = invPeak = 0;
     covMin = 1;
   }
   portEXIT_CRITICAL(&mux);
-  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|CART|LOCK|MUTE|JUMP|PUSH|RAIL|HALL|IMU|GAP|ERR|GET");
+  if (!ok) say("ERR SIM usage: SIM 0|1|POS|KE|MASS|FRICTION|OFFSET|DROP|CART|LOCK|MUTE|JUMP|PUSH|RAIL|RING|HALL|IMU|GAP|ERR|GET");
   else
-    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f drop=%.2f cog=%.2f",
+    say("OK SIM on=%d x_mm=%.2f v=%.3f i_peak=%.2f force=%.2f ke=%.3f mass=%.3f friction=%.3f offset=%.1f lock=%d step_us=%lu cov_min=%.2f rail=%.0f hits=%d hall=%d tau=%.1f drop=%.2f cog=%.2f i_inv=%.2f secs=%d",
                   enabled, px * 1000, pv, pk, force, ke, mass, friction, offsetDeg, locked, (unsigned long)stepUs, cv,
-        rail * 1000, ph, hall, dim.tau * 1000, drop, cog);
+        rail * 1000, ph, hall, dim.tau * 1000, drop, cog, ik, (int)lroundf((rail > 0 ? rail : TRACK) / dim.sec));
   return true;
 }
 

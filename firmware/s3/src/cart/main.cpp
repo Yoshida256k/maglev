@@ -140,7 +140,7 @@ static void IRAM_ATTR telemetryTask(void *) {
     sim::step();
     hall::step();
     sim::checkHall();
-    uint32_t now = micros();  // 測った時刻。送信が空くのを待つ前に取る
+    uint32_t now = micros();
     if (!peerAdded || quiet()) continue;
     if (xQueuePeek(outbox, &o, 0)) {
       if (!waitFree()) continue;
@@ -167,8 +167,10 @@ static void IRAM_ATTR telemetryTask(void *) {
     proto::Telemetry t{{proto::VERSION, proto::TELEMETRY}, seq, now, 0, 0, 0, 0};
     if (sim::on() && !sim::hallOn()) {
       sim::fill(t);
+      t.t_us = sim::at();  // 計算にかかった時間（約 0.25 ms。30 km/h では電気角 10°）の分、位置が遅れて伝わらないように
     } else if (hall::on()) {
       hall::fill(t);
+      t.t_us = hall::at();
       if (sim::on()) t.flags |= proto::SIMULATED;
     }
     if (waitFree() && tx.send(groundMac, &t, sizeof(t))) {

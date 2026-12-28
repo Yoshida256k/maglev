@@ -550,8 +550,8 @@ await click(".d-simon"); await until(async () => !(await page.locator(".d-simon"
 
 // 6. 円に切り替える
 await click(".d-set summary");
-// リレーなしの円は 1 区間 1 A までなので、KE = 0 のままでは約 1.8 km/h しか出ない。模擬の台車の逆起電力（0.9）を入れる
-for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
+// 円は 1 周を 1 区間（全部直列。docs/decisions/013）として確かめる。並列の区間では、台車のいない区間の電流を抑えるので、遅くしか走れない
+for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.9 }), L_TRACK_MM: 3000, N_SEC: 1, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.48, L_COIL: 0.38, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
 check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()) && !(await page.locator(".d-look").isVisible()));
 await click(".d-set summary");

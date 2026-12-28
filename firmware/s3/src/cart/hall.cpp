@@ -152,7 +152,7 @@ void IRAM_ATTR step() {
   float v[N];
   uint32_t at = now;  // 測った時刻
   bool ok = true;
-  if (s) sim::hallVolts(c.wave, v);
+  if (s) sim::hallVolts(c.wave, v), at = sim::at();
   else ok = adc::read(v, at) && now - at < STALE_US;
   float mmS = 0;
   const bool gyro = imu::speed(mmS);
@@ -195,10 +195,12 @@ void IRAM_ATTR step() {
   stepUs = micros() - now;
 }
 
+uint32_t IRAM_ATTR at() { return lastUs; }
+
 float IRAM_ATTR simError() {
   float w = cal().wave;
   portENTER_CRITICAL(&mux);
-  float e = placed && seen ? (float)(zero + turns * w - sim::trueMm()) : NAN;
+  float e = placed && seen ? (float)(zero + (turns - vel * (int32_t)(lastUs - sim::at()) * 1e-6f) * w - sim::trueMm()) : NAN;
   portEXIT_CRITICAL(&mux);
   return e;
 }

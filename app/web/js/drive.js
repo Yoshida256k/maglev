@@ -152,7 +152,7 @@ export function createDrive(root, api) {
           <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
           <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
           <label class="d-check only-line"><input type="checkbox" class="d-simhall"> 模擬のホールセンサーで読む（校正から試せる）</label>
-          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.9 にする（保存はしない）。</p>
+          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.9 にする。円は N_SEC も 1（全部直列）にする（保存はしない）。</p>
         </details>
         <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
           <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>
@@ -188,7 +188,7 @@ export function createDrive(root, api) {
   const lo = () => val("L_CART_MM", 228) + spare(), hi = () => val("L_RAIL_MM", 687) - spare();
   const val = (name, def) => (P[name] ? P[name].v : def);
   const st = () => dev.state || "";
-  const vMaxKmh = () => Math.floor(val("V_MAX", 8.33) * 36 + 1e-6) / 10;
+  const vMaxKmh = () => Math.floor(val("V_MAX", 8.34) * 36 + 1e-6) / 10;
 
   // ---------------- 台車の状態 ----------------
   function cartProblem() {
@@ -318,6 +318,7 @@ export function createDrive(root, api) {
     api.send(`INV SIM ${x ? 1 : 0}`);
     simReal = x && line() ? { tau: val("TAU_MM", 57), r: val("R_COIL", 1.07), l: val("L_COIL", 1.2) } : null;
     if (x) toCart(simReal ? `SIM RAIL ${val("L_RAIL_MM", 687)} ${simReal.tau} ${val("L_CART_MM", 228)} ${simReal.r} ${simReal.l}` : "SIM RAIL 0");
+    if (x && !simReal) toCart(`SIM RING ${Math.round(val("N_SEC", 10))} ${val("R_COIL", 0.48)} ${val("L_COIL", 0.38)}`);
     if (simReal) { const c = RAIL_CART; toCart(`SIM CART ${c.ke} ${c.kg} ${c.fric} ${c.drop} ${c.cog}`); }   // 重さや推力を、試験用レールの計算値に合わせる
     toCart(`SIM ${x ? 1 : 0}`);
     if (x && line()) api.send(`INV PLACE ${S.place}`);
