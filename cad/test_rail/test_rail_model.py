@@ -8,6 +8,7 @@ y はコイルの中心線が 0、z はレールの上面が 0。
 
 使い方：python test_rail_model.py    → out/ に印刷用の STL・STEP と、組み立てた STEP
 """
+import functools
 import os
 import sys
 import cadquery as cq
@@ -37,13 +38,28 @@ FLY = 3.5                              # 図に描く浮く高さ（動く範囲
 TEE = range(1, 8)                      # T 字の部品を付けるコイル（0 から数える）。両端は付けない（ねじ穴をストッパーで使う）
 TEE_FACE, TEE_Z = -54.5, 50.25         # 磁石 1 枚の面の y と、磁石の中心の高さ（メンバーの CAD）
 TEE_STACK = 2                          # 重ねる枚数。面は 1 枚ごとに 2.4 mm センサーへ近づく（hall_field.py）
-HALL_N, HALL_PITCH = 6, 12.7           # 個数と間隔。ユニバーサル基板の穴 5 つ分で、磁石の間隔 76 mm のほぼ 1/6
+HALL_N, HALL_PITCH = 6, 12.7           # 個数と間隔。磁石の間隔 76 mm のほぼ 1/6
 HALL_GAP = 15.0                        # 磁石 1 枚の面からセンサーの中の感じる所まで
-HALL_H = TEE_Z - FLY                   # 台車の下面からの高さ
-HALL_BODY, HALL_IN = (4.1, 1.6, 3.0), 0.4   # センサーの樹脂の部分（前後×厚さ×高さ）と、表面から感じる所まで【仮。49E】
-HALL_PCB = (71.1, 15.2, 1.6)           # ユニバーサル基板（28 × 6 穴に切る）
-STAND_T, STAND_BOSS = 1.6, (28.0, -30.0)
-STAND_Y = TEE_FACE + HALL_GAP - HALL_IN + HALL_BODY[1] + HALL_PCB[2]   # 台の板の、基板が当たる面
+HALL_H = TEE_Z - FLY                   # 台車の下面から、感じる所までの高さ
+HALL_IN = 0.4                          # 型番の面から感じる所まで【仮。49E】
+# 49E の寸法の範囲（TO-92S。Diodes AH49E の 2 種と SEC SS49E のデータシート）。型番の面は、左右が 45° に落ちている
+HALL_W, HALL_TALL, HALL_THICK, HALL_FACE = (3.9, 4.2), (2.9, 3.28), (1.42, 1.68), (2.2, 2.68)   # 幅、高さ、厚さ、型番の面の幅
+HALL_TOP = 1.25                        # 本体の上の縁から感じる所まで
+LEAD_P, LEAD_L, LEAD_W = 1.27, (13.5, 15.5), 0.51     # 足の間隔、長さ、太さの最大
+LEAD_D = (0.70, 1.30)                  # 足のある深さ（型番の面から）
+# 49E をはめる所（1 個分。u = 前後、v = 感じる所からの高さ、d = 台の前の面からの深さ）
+SEAT_W, SEAT_LIP = 4.30, 3.45          # はめる所の幅、ツメの先どうしの間（印刷の具合で --hall-fit だけ広げる）
+HALL_FITS = (-0.15, 0.0, 0.15)          # 試し片の 3 通り
+SEAT_V, SEAT_D = (-2.1, HALL_TOP + 0.1), 1.85         # 下と上の縁、深さ
+ARM_T, ARM_ROOT, ARM_FREE = 1.1, 6.9, 0.8             # ツメの腕の太さ、付け根の高さ、外側に開けるすき間
+STRIP = 1.65                           # 49E の背を受ける帯の幅の半分（この外側は切り抜いて、腕を動けるようにする）
+PIN_V = (-3.6, -5.7, -7.8)             # 1・2・3 番の足の穴の高さ。段を変えて、穴の間の壁を厚くする
+PIN_HOLE, PIN_GROOVE = (0.9, 1.2), (0.8, 1.6)         # 穴（幅×高さ）、前の面の溝（幅×深さ）
+STAND_T, STAND_LEG, STAND_BOSS = 3.2, 2.4, (28.0, -30.0)   # 49E を付ける所の厚さ、脚の厚さ、シャーシに留めるねじ
+STAND_V = (-10.0, 11.3)                # 49E を付ける板の下と上の縁
+STAND_L = (HALL_N - 1) / 2 * HALL_PITCH + SEAT_W / 2 + ARM_T + ARM_FREE + 1.8      # 台の長さの半分
+STAND_Y = TEE_FACE + HALL_GAP - HALL_IN                # 台の前の面。49E の型番の面とそろう
+hall_x = lambda k: (k - (HALL_N - 1) / 2) * HALL_PITCH  # k 番目（0 から。0 が後ろで GPIO1）
 # ---------- ストッパー ----------
 STOP_FACE, SPONGE = 12.0, 8.0          # レールの端からスポンジの面まで、スポンジの厚さ
 STOP_HOLE = (23.5, 57.0)               # ガイドの上のねじ穴（メンバーの CAD）
@@ -127,17 +143,101 @@ def tray():
     return s
 
 
-def sensor_stand():
-    """位置センサーの基板を立てる台。基板は結束バンド 2 本で留める（磁石のそばなので、鉄のねじを使わない）。基板の当たる面を下にして印刷"""
-    y, l, back = STAND_Y, HALL_PCB[0] / 2 + 0.5, STAND_BOSS[1] + 6
-    low = HALL_H - HALL_PCB[1] / 2                                # 基板の下の縁
-    s = box(-l, l, y, y + STAND_T, RIB_H, HALL_H + HALL_PCB[1] / 2).union(box(-l, l, y, back, RIB_H, RIB_H + 2.4))
-    s = s.cut(box(-l + 7, l - 7, y, y + STAND_T, RIB_H + 6, low - 3).edges("|Y").fillet(3))
+def _slot(u, v, w, h, d0, d1):
+    """角の丸い縦長の穴（d の向きに抜く）"""
+    return cq.Workplane("XZ").center(u, v).slot2D(h, w, 90).extrude(-(d1 - d0)).translate((0, d0, 0))
+
+
+@functools.lru_cache(None)
+def hall_seat(fit=0.0):
+    """49E を 1 個はめる所の切り抜き。前（d = 0）から押すと左右の腕が開き、45° の面にツメがかかる。
+
+    足は 1 本ずつ溝を通り、段を変えた穴から裏へ出る。前の面を下にして、サポートなしで印刷できる形"""
+    w, lip, (v0, v1), t = (SEAT_W + fit) / 2, (SEAT_LIP + fit) / 2, SEAT_V, STAND_T
+    out = w + ARM_T
+    body = cq.Workplane("XY").polyline([(-lip - 0.4, 0), (-lip, 0.45), (-w, 0.45 + w - lip), (-w, SEAT_D), (w, SEAT_D), (w, 0.45 + w - lip), (lip, 0.45), (lip + 0.4, 0)]).close().extrude(v1 - v0).translate((0, 0, v0))
+    s = body.union(box(-STRIP, STRIP, 0, 0.01, v0, v0 + 0.01))
+    for k in (-1, 1):
+        s = s.union(box(*sorted((k * STRIP, k * w)), SEAT_D - 0.1, t, v0, v1)).union(box(*sorted((k * STRIP, k * w)), 0, t, v1 - 0.01, ARM_ROOT))      # 腕の内側
+        s = s.union(box(*sorted((k * out, k * (out + ARM_FREE))), 0, t, v0 - 0.5, ARM_ROOT)).union(box(*sorted((k * STRIP, k * (out + ARM_FREE))), 0, t, v0 - 0.5, v0 + 0.2))   # 腕の外側と先
+    for p, v in zip((-1, 0, 1), PIN_V):
+        s = s.union(box(p * LEAD_P - PIN_GROOVE[0] / 2, p * LEAD_P + PIN_GROOVE[0] / 2, 0, PIN_GROOVE[1], v, v0 + 0.01)).union(_slot(p * LEAD_P, v, *PIN_HOLE, 0, t))
+    return s
+
+
+def hall_sensor(size=0.5, tail=None):
+    """49E（本体、足 3 本）。size は寸法の範囲の中の位置（0 = 最小、1 = 最大）。足は、裏へ出すように曲げた形"""
+    pick = lambda r: r[0] + (r[1] - r[0]) * size
+    w, h, t, face = pick(HALL_W) / 2, pick(HALL_TALL), pick(HALL_THICK), pick(HALL_FACE) / 2
+    top = HALL_TOP if h <= 3.2 else SEAT_V[1]
+    body = cq.Workplane("XY").polyline([(-face, 0), (-w, w - face), (-w, t), (w, t), (w, w - face), (face, 0)]).close().extrude(h).translate((0, 0, top - h))
+    legs = []
+    for p, v in zip((-1, 0, 1), PIN_V):
+        u, a, (d0, d1) = p * LEAD_P, 0.22, (0.78, 1.18)
+        end = STAND_T + (tail or 5.0)
+        legs.append(box(u - a, u + a, d0, d1, v - 0.2, top - h).union(box(u - a, u + a, d0, end, v - 0.2, v + 0.2)))
+    return body, legs
+
+
+def hall_check(fit=0.0):
+    """はめ合いの検査。49E の寸法の範囲の両端で調べる。(項目, 値, 合格か) の一覧"""
+    import math
+    lip, w = SEAT_LIP + fit, SEAT_W + fit
+    grip = (HALL_W[0] - lip) / 2                                  # いちばん細い 49E に、片側でかかる量
+    push = (HALL_W[1] - lip) / 2                                  # いちばん太い 49E をはめるときの、片側の開き
+    arm = ARM_ROOT - (SEAT_V[0] + HALL_TOP) / 2                   # 付け根からツメの中央まで
+    strain = 1.5 * ARM_T * push / arm ** 2 * 100
+    block = box(-HALL_PITCH / 2, HALL_PITCH / 2, 0, STAND_T, *STAND_V).cut(hall_seat(fit))
+    fixed = block.intersect(box(-STRIP, STRIP, -1, 9, -99, 99))   # 腕を除いた、動かない所
+    hit = 0.0
+    for size in (0, 1):
+        b, legs = hall_sensor(size)
+        hit += sum(max(0.0, v) for v in [fixed.intersect(b).val().Volume() if fixed.intersect(b).solids().size() else 0.0] + [block.intersect(q).val().Volume() if block.intersect(q).solids().size() else 0.0 for q in legs])
+    drop = [HALL_TOP - HALL_TALL[0] - v for v in PIN_V]           # 本体の下から、曲げる所まで
+    bend = min(HALL_TOP + 0.1 - HALL_TALL[1] - v for v in PIN_V) - 0.5     # 本体から曲げ始めまで（曲げの半径 0.5）
+    tail = LEAD_L[0] - max(drop) - (STAND_T - sum(LEAD_D) / 2)
+    gap = math.hypot(LEAD_P, PIN_V[0] - PIN_V[1])
+    wall = gap - PIN_HOLE[1]                                      # 穴の長いほうで見た、控えめな値
+    return [("ツメのかかり（片側）[mm]", grip, grip >= 0.149), ("はめるときの腕のひずみ [%]", strain, strain <= 1.5), ("腕の開き [mm]（すき間は %.1f）" % ARM_FREE, push, push < ARM_FREE - 0.2),
+            ("はめた後の横のすき間（いちばん太いもの）[mm]", w - HALL_W[1], w - HALL_W[1] >= -0.051), ("動かない所・足との食い込み [mm3]", hit, hit < 0.01),
+            ("本体から足の曲げ始めまで [mm]", bend, bend >= 1.0), ("裏に出る足の長さ（いちばん短いもの）[mm]", tail, tail >= 5.0), ("足の穴の間の壁 [mm]", wall, wall >= 1.0)]
+
+
+def _dots(s, n, x, z, y=STAND_T, step=2.0, r=0.6, deep=0.6):
+    """横に n 個並べた丸いくぼみ"""
+    for i in range(n):
+        s = s.cut(cq.Workplane("XZ").center(x + (i - (n - 1) / 2) * step, z).circle(r).extrude(deep + 0.1).translate((0, y + 0.1, 0)))
+    return s
+
+
+@functools.lru_cache(None)
+def sensor_stand(fit=0.0):
+    """位置センサーの台。49E を 6 個、前から直接はめ、足を裏へ出してはんだ付けする（基板は使わない）。前の面を下にして印刷"""
+    y, l, back = STAND_Y, STAND_L, STAND_BOSS[1] + 6
+    z0, z1 = HALL_H + STAND_V[0], HALL_H + STAND_V[1]
+    s = box(-l, l, y, y + STAND_T, z0, z1).union(box(-l, l, y, y + STAND_LEG, RIB_H, z0 + 1)).union(box(-l, l, y, back, RIB_H, RIB_H + 2.4))
+    s = s.cut(box(-l + 7, l - 7, y, y + STAND_T, RIB_H + 6, z0).edges("|Y").fillet(3))
+    seat = hall_seat(fit)
+    for k in range(HALL_N):
+        s = s.cut(seat.translate((hall_x(k), y, HALL_H)))
+        s = s.cut(cq.Workplane(cq.Plane((hall_x(k), y + STAND_T, z1 - 2.3), (-1, 0, 0), (0, 1, 0))).text(str(k + 1), 3.6, -0.5, kind="bold"))   # 裏の番号（1 が後ろ）
+    for k in (0, HALL_N - 2):                                     # 裏の点は、足の番号（1 = 3V3、2 = GND、3 = 信号）
+        for n, v in enumerate(PIN_V):
+            s = _dots(s, n + 1, hall_x(k) + HALL_PITCH / 2, HALL_H + v, y + STAND_T)
     for sx in (-1, 1):
-        x = sx * (l - STAND_T) if sx > 0 else -l
-        s = s.union(cq.Workplane("YZ").polyline([(y, RIB_H), (back, RIB_H), (back, RIB_H + 3), (y + STAND_T, RIB_H + 16), (y, RIB_H + 16)]).close().extrude(STAND_T).translate((x, 0, 0)))
+        x = l - WALL if sx > 0 else -l
+        s = s.union(cq.Workplane("YZ").polyline([(y, RIB_H), (back, RIB_H), (back, RIB_H + 3), (y + STAND_LEG, RIB_H + 16), (y, RIB_H + 16)]).close().extrude(WALL).translate((x, 0, 0)))
         s = s.cut(cyl(1.7, 0, 20, sx * STAND_BOSS[0], STAND_BOSS[1]))
-        s = s.cut(box(sx * (l - 3.8) - 1.7, sx * (l - 3.8) + 1.7, y, y + STAND_T, low - 2.4, low - 0.4))   # 結束バンドを通す
+        s = s.cut(box(sx * (l - 3.8) - 1.7, sx * (l - 3.8) + 1.7, y, y + STAND_T, z0 - 5, z0 - 3))   # 線を結束バンドで留める穴
+    return s.clean()
+
+
+def sensor_test():
+    """49E のはめ合いの試し片：きつめ（点 1 個）・標準（2 個）・ゆるめ（3 個）。前の面を下にして印刷"""
+    s = box(-20, 20, 0, STAND_T, *STAND_V)
+    for i, fit in enumerate(HALL_FITS):
+        x = (i - 1) * HALL_PITCH
+        s = _dots(s.cut(hall_seat(fit).translate((x, 0, 0))), i + 1, x, STAND_V[1] - 2.2)
     return s.clean()
 
 
@@ -222,13 +322,12 @@ def add_cart(asm, x=LEN / 2, z=FLY, y=0.0, electronics=True, sensors=True, disc=
         for sy in (-1, 1):
             asm.add(p(roller(), sx * ROLL_X, sy * ROLL_Y, -ROLL_T), name=f"roller_{'RF'[sx > 0]}{'RL'[sy > 0]}", color=cq.Color(0.95, 0.95, 0.90))
     if sensors:
-        l, d, t = HALL_PCB
         asm.add(p(sensor_stand()), name="cart_sensor_stand", color=el.C_WHITE)
-        asm.add(p(box(-l / 2, l / 2, STAND_Y - t, STAND_Y, HALL_H - d / 2, HALL_H + d / 2)), name="cart_sensor_pcb", color=el.C_PCB)
-        w, t2, h = HALL_BODY
+        body, legs = hall_sensor()
         for k in range(HALL_N):                                   # 1 番（GPIO1）が後ろ
-            hx = (k - (HALL_N - 1) / 2) * HALL_PITCH
-            asm.add(p(box(hx - w / 2, hx + w / 2, STAND_Y - t - t2, STAND_Y - t, HALL_H - h / 2, HALL_H + h / 2)), name=f"cart_sensor_hall_{k + 1}", color=el.C_IC)
+            asm.add(p(body, hall_x(k), STAND_Y, HALL_H), name=f"cart_sensor_hall_{k + 1}", color=el.C_IC)
+            for n, leg in enumerate(legs):
+                asm.add(p(leg, hall_x(k), STAND_Y, HALL_H), name=f"cart_sensor_leg_{k + 1}_{n + 1}", color=cq.Color(0.80, 0.80, 0.84))
     if electronics:
         top, dx = POST_H + TRAY[2], 0
         if disc:                                                  # 中央の押さえ板が、基板の台を兼ねる
@@ -257,8 +356,8 @@ def weights():
 
 
 def sensor_weight():
-    """後付けの位置センサー一式の重さ [g]：台、基板（ガラスエポキシ 1.85 g/cm3）、センサーと配線（仮）"""
-    return sensor_stand().val().Volume() / 1000 * 1.24 + HALL_PCB[0] * HALL_PCB[1] * HALL_PCB[2] / 1000 * 1.85 + 4.0
+    """後付けの位置センサー一式の重さ [g]：台、センサーと配線（仮）"""
+    return sensor_stand().val().Volume() / 1000 * 1.24 + 4.0
 
 
 if __name__ == "__main__":

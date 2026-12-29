@@ -54,7 +54,8 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 
 | 版 | 内容 |
 |---|---|
-| [cad-disc-cart-2026-12-28](https://github.com/Yoshida256k/maglev/releases/tag/cad-disc-cart-2026-12-28) | テスト用の台車の印刷用データ |
+| [cad-disc-cart-2026-12-29](https://github.com/Yoshida256k/maglev/releases/tag/cad-disc-cart-2026-12-29) | テスト用の台車の印刷用データ。センサーの台を、49E を直接はめる形に変えたもの |
+| [cad-disc-cart-2026-12-28](https://github.com/Yoshida256k/maglev/releases/tag/cad-disc-cart-2026-12-28) | 前の版。センサーの台だけが違う（ユニバーサル基板を留める形） |
 | [cad-test-rail-2026-12-27](https://github.com/Yoshida256k/maglev/releases/tag/cad-test-rail-2026-12-27) | 最初の試験用レール、メンバーの部品、角形の磁石の台車 |
 | [cad-2026-10-26](https://github.com/Yoshida256k/maglev/releases/tag/cad-2026-10-26) | 第一案・第二案と、車輪で走る版。第二案は、その後の変更が入っていない古い版 |
 
