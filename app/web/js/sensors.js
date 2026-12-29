@@ -27,6 +27,11 @@ export function createSensors(root) {
       <div class="s-vals">${num("lag", "台車の値の古さ", "ms")}${num("v", "速度", "km/h")}${num("f", "周波数", "Hz")}${num("m", "強さ m")}${num("mlim", "m の上限")}${num("theta", "電気角", "°")}${num("amps", "電流（計算値）", "A")}${num("us", "計算時間の平均", "µs")}${num("usmax", "計算時間の最大", "µs")}${num("stop", "非常停止スイッチ")}</div>
     </div>
     <div class="s-group">
+      <h3>母線 <span class="pill s-ina">–</span></h3>
+      <div class="s-vals">${num("ibus", "電流（平均）", "A")}${num("ibusmax", "電流（最大）", "A")}${num("vbus", "電圧", "V")}${num("pbus", "電力", "W")}</div>
+      <p class="note s-inanote"></p>
+    </div>
+    <div class="s-group">
       <h3>マイコンの温度 <span class="tag">チップの中</span></h3>
       <div class="s-vals">${num("tcart", "台車", "℃")}${num("tground", "地上", "℃")}${num("tbridge", "通信用", "℃")}</div>
     </div>`;
@@ -36,7 +41,7 @@ export function createSensors(root) {
 
   // k：INV SENS の値（なければ null）、gone：受けてからの時間 [ms]、d：INV STATUS の値、live：地上から返事がある
   // cur：電流の計算値（field.js）、radioMs：無線が切れたとみなす時間、known：地上のプログラムが INV SENS を知っている
-  function paint({ k, gone, d, live, cur, radioMs, known }) {
+  function paint({ k, gone, d, live, cur, radioMs, known, vdc }) {
     const age = k ? +k.age_ms + gone : Infinity, ok = live && k && +k.age_ms < 99999, old = ok && age > OLD_MS;
     text(".s-age", !live ? "" : !known ? "地上のプログラムが古いため、センサーの値を出せません" : !ok ? "台車から届いていません" : old ? `${(age / 1000).toFixed(0)} 秒前の古い値` : "今の値");
     $$(".s-cart", root).forEach((e) => e.classList.toggle("old", !ok || old));
@@ -62,6 +67,15 @@ export function createSensors(root) {
     pill(".s-imu", !ok ? "–" : !imu ? "見つからない" : k.clip === "1" ? "測れる範囲を超えた" : k.ion === "1" ? "使用中" : "正常", !imu ? "" : k.clip === "1" ? "warn" : "on");
     text(".s-rate", imu ? fix(k.rate, 1) : "–");
     text(".s-yaw", imu ? fix(k.yaw, 1) : "–");
+    // 母線（INA226）。設定の VDC が実際より小さいと、電流の制限が甘くなる
+    const bus = live && d.ina === "1", off = bus && +d.vbus > 1 && Math.abs(d.vbus - vdc) > vdc * 0.05;
+    pill(".s-ina", !live || d.ina === undefined ? "–" : bus ? "測定中" : "INA226 なし", bus ? "on" : "");
+    text(".s-ibus", bus ? fix(d.ibus, 2) : "–");
+    text(".s-ibusmax", bus ? fix(d.ibus_max, 2) : "–");
+    text(".s-vbus", bus ? fix(d.vbus, 2) : "–");
+    text(".s-pbus", bus ? fix(d.pbus, 1) : "–");
+    text(".s-inanote", !live ? "" : d.ina === undefined ? "地上のプログラムの書き込みが必要。" : !bus ? "付いていなくても、ほかの動きは変わらない。" : off ? `測った電圧が、設定の VDC（${vdc} V）と違う。電流の制限に使う値なので、合わせること。` : "コイルの電流ではなく、インバーターに入る電流の平均。");
+
     const deg = (v) => (+v ? (+v).toFixed(1) : "–");             // 0 は、まだ測っていないか、届いていない
     text(".s-temp", imu ? deg(k.temp) : "–");
     text(".s-tcart", ok && !old ? deg(k.chip) : "–");

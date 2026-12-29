@@ -26,6 +26,7 @@
 // INV PROBE             出力ピンを内部で読み戻して周波数・振幅・位相を測る
 // INV CRASH             前回のリセット前に、異常で止めたかどうか
 // INV TEST ESTOP|OC|SDLOW|HANG|PANIC   止める仕組みの確認（HANG と PANIC は再起動する）
+// INV TEST INA <mV> <V>   3 秒間、INA226 の代わりにこの値を使う（シャントの電圧と母線の電圧。計算の確認用）
 #include "inverter.h"
 #include <Arduino.h>
 #include <driver/gpio.h>
@@ -33,6 +34,7 @@
 #include <esp_cpu.h>
 #include <math.h>
 #include "course.h"
+#include "ina.h"
 #include "motion.h"
 #include "openloop.h"
 #include "params.h"
@@ -143,6 +145,7 @@ static void printReport() {
   pwm3::IsrStats p = pwm3::takeStats();
   radio::Cart c = radio::cart();
   radio::Link lk = radio::takeLink();
+  ina::Bus bs = ina::take();
   State st = state;
   const char *fl = fault;
   double f = fCur, ft = fTgt, m = mCur, mt = mTgt, vr = synced() ? motion::vRef() : 0;
@@ -166,11 +169,11 @@ static void printReport() {
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
       "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
       "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f sens_ms=%.0f estop_s=%.0f "
-      "rssi=%.1f gap_ms=%.1f chip_c=%.1f bridge_c=%.1f\n",
+      "rssi=%.1f gap_ms=%.1f chip_c=%.1f bridge_c=%.1f ina=%d ibus=%.3f ibus_max=%.3f vbus=%.2f pbus=%.2f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
       lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0, radio::sensorsAgeMs(), ea ? (millis() - ea) / 1000.0 : -1,
-      lk.rssi, lk.gapMs, chipC, millis() - bridgeAt < 3000 ? bridgeC : 0);
+      lk.rssi, lk.gapMs, chipC, millis() - bridgeAt < 3000 ? bridgeC : 0, bs.ok, bs.i, bs.iMax, bs.v, bs.p);
   out.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 
@@ -593,7 +596,7 @@ static void test(const char *what) {
     delay(20);
     abort();
   } else {
-    err("usage: INV TEST ESTOP|OC|SDLOW|HANG|PANIC");
+    err("usage: INV TEST ESTOP|OC|SDLOW|HANG|PANIC|INA");
   }
 }
 
@@ -883,6 +886,11 @@ static bool command(const char *line, const char *sub, const char *arg, bool wir
     if (!probe::start(rev ? -fCur : fCur)) err("probe busy");
   } else if (!strcmp(sub, "CRASH")) {
     pwm3::printLastCrash();
+  } else if (!strcmp(sub, "TEST") && !strcmp(arg, "INA")) {
+    float mv, v2;
+    if (sscanf(line + 3, "%*s %*s %f %f", &mv, &v2) != 2) return err("usage: INV TEST INA <mV> <V>"), true;
+    ina::test(mv, v2);
+    out.println("OK INV TEST INA");
   } else if (!strcmp(sub, "TEST")) {
     test(arg);
   } else {
