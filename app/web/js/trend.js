@@ -21,7 +21,8 @@ export const KINDS = {
   // BT は Bluetooth（アプリと通信用のボード）。USB でつないだときは出ない
   rssi: { name: "無線の強さ", unit: "dBm", per: "dB", lines: [["rssi", "台車"], ["bt", "BT"]], span: 40, digits: 0, hold: 2500, need: "rssi" },
   gap: { name: "受信の間隔", unit: "ms", lines: [["gap", "最大"]], ref: "止める基準", zero: true, span: 20, rows: 5, digits: 1, need: "gap_ms" },
-  temp: { name: "温度", unit: "℃", lines: [["temp", "台車"], ["chip", "地上"]], span: 4, digits: 1, hold: 2500 },
+  temp: { name: "温度", unit: "℃", lines: [["cchip", "台車"], ["chip", "地上"], ["bchip", "通信用"]], span: 4, digits: 1, hold: 2500 },   // マイコン 3 個の、チップの中
+  imut: { name: "IMU の温度", unit: "℃", lines: [["temp", "台車の IMU"]], span: 4, digits: 1, hold: 2500 },
   hall: { name: "ホールセンサー", unit: "mV", lines: [1, 2, 3, 4, 5, 6].map((n) => [`h${n}`, `${n}`]), span: 400, digits: 0, hold: 2500, colors: RAMP },
   acc: { name: "加速度", unit: "g", lines: [["ax", "X"], ["ay", "Y"], ["az", "Z"]], zero: true, span: 2, digits: 2, hold: 2500 },
 };
@@ -231,7 +232,7 @@ export function createTrend(root, S, save) {
 
   return {
     add, output, mark, reset, draw,
-    sensors: () => S.trend.some((k) => ["temp", "hall", "acc"].includes(k)),   // 台車のセンサーの値が要る窓があるか
+    sensors: () => S.trend.some((k) => ["temp", "imut", "hall", "acc"].includes(k)),   // 台車のセンサーの値が要る窓があるか
     ref: (r) => { refs = r; },                                            // 基準の線の値：{ amps, gap }
     need: (names) => { missing = new Set(names); },                       // 地上のプログラムが古くて、届かない値の名前
     start() { clearInterval(timer); timer = setInterval(() => { if (!document.hidden) redraw(); }, DRAW_MS); },

@@ -548,7 +548,7 @@ export function createDrive(root, api) {
       sensAsked = 0;
       if (+sens.age_ms < SENS_OLD_MS) {
         const imu = sens.imu === "1", v = sens.hread === "1" ? sens.v.split(",") : [], a = imu ? sens.acc.split(",") : [];
-        trend.add(sensAt, { h1: v[0], h2: v[1], h3: v[2], h4: v[3], h5: v[4], h6: v[5], ax: a[0], ay: a[1], az: a[2], temp: imu ? sens.temp : null });
+        trend.add(sensAt, { h1: v[0], h2: v[1], h3: v[2], h4: v[3], h5: v[4], h6: v[5], ax: a[0], ay: a[1], az: a[2], temp: (imu && +sens.temp) || null, cchip: +sens.chip || null });   // 温度の 0 は、起動した直後でまだ測っていない
       }
       paintSensors();
     } else if (/^(OK|EVT) INV CHANNEL ch=/.test(msg)) {
@@ -617,7 +617,7 @@ export function createDrive(root, api) {
     trend.need(["rssi", "gap_ms"].filter((n) => dev[n] === undefined));
     trend.add(devAt, {
       v: ok ? dev.v * 3.6 : null, vref: going ? dev.vref * 3.6 : null, amps: Math.abs(cur.amp), us: dev.ctrl_us, usmax: dev.ctrl_max_us,
-      rssi: +dev.rssi || null, gap: +dev.gap_ms < 99999 ? dev.gap_ms : null, chip: +dev.chip_c || null,
+      rssi: +dev.rssi || null, gap: +dev.gap_ms < 99999 ? dev.gap_ms : null, chip: +dev.chip_c || null, bchip: +dev.bridge_c || null,
     });
   }
 

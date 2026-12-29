@@ -3,7 +3,7 @@
 //   pwm3：ハードに触る部分   pwm_probe：出力ピンの読み戻し
 //   console：表示と命令の出入口（USB と、通信用の S3 への線）
 //   USB シリアル：1 秒ごとの表示・エコー・"ch <n>"・"reset"・"stats"・"reboot"・"UART"・"INV ..."
-//   線（通信用の S3）からは、"ID" と "INV ..."（TEST を除く）だけを受け付ける
+//   線（通信用の S3）からは、"ID"・"INV ..."（TEST を除く）・"CHIP <℃>"（通信用のチップの温度）だけを受け付ける
 #include <Arduino.h>
 #include <esp_task_wdt.h>
 #include "../common/board_info.h"
@@ -21,7 +21,9 @@ static bool onLine(const char *line) {
 }
 
 static void onWire(const char *line) {
+  float c;
   if (!strcmp(line, "ID")) out.println("OK ID MAGLEV-ground");
+  else if (sscanf(line, "CHIP %f", &c) == 1) inv::bridgeChip(c);
   else if (strncmp(line, "INV TEST", 8)) inv::handleLine(line, true);
 }
 

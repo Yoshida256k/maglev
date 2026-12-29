@@ -123,7 +123,10 @@ static int32_t IRAM_ATTR stepOf(float f) { return (int32_t)(f * (4294967296.0f /
 static int32_t IRAM_ATTR q15(float m) { return (int32_t)lroundf(m * 32768); }
 static void IRAM_ATTR output(float f) { pwm3::setWave(stepOf(rev ? -f : f), q15(mCur)); }
 
-static float chipC = 0;  // 地上のチップの温度 [℃]。画面に出すだけ
+// マイコンのチップの温度 [℃]。画面に出すだけ。地上は自分で測り、通信用は線で送ってくる（台車の分は INV SENS）
+static float chipC = 0, bridgeC = 0;
+static uint32_t bridgeAt = 0;
+void bridgeChip(float c) { bridgeC = c, bridgeAt = millis(); }
 static void readChip() {
   static uint32_t at = 0;
   if (chipC && millis() - at < 1000) return;
@@ -163,11 +166,11 @@ static void printReport() {
       "OK INV state=%s f=%.3f ftgt=%.3f m=%.4f mtgt=%.3f mlim=%.4f theta=%.1f dir=%s sd=%d estop=%d fault=%s "
       "pos=%d x=%.2f lap=%.0f v=%.3f vref=%.3f xtgt=%.1f age_ms=%.1f sim=%d relay=%03X relay_late=%lu ctrl_max_ms=%.1f ctrl_us=%lu ctrl_max_us=%lu "
       "est=%d xest=%.1f legs=%d xlo=%.1f xhi=%.1f link=%d isr_n=%lu isr_miss=%lu isr_avg_us=%.2f isr_max_us=%.2f isr_gap_max_us=%.2f sens_ms=%.0f estop_s=%.0f "
-      "rssi=%.1f gap_ms=%.1f chip_c=%.1f\n",
+      "rssi=%.1f gap_ms=%.1f chip_c=%.1f bridge_c=%.1f\n",
       NAMES[st], f, ft, m, mt, mLimit(f), th * (360.0 / 4294967296.0), rv ? "REV" : "FWD", sd, pwm3::estopPressed(), fl,
       c.valid, c.x - lap * prm::L_TRACK_MM, lap, c.v, vr, xt, fmin(c.ageUs / 1000.0, 99999), so, rel, (unsigned long)late,
       lm / 1000.0, (unsigned long)(cs / 240), (unsigned long)(cm / 240), est, xe, legs, line ? course::lo() : 0, line ? course::hi() : 0, link, (unsigned long)p.count, (unsigned long)p.missed, p.execAvg / 240.0, p.execMax / 240.0, p.periodMax / 240.0, radio::sensorsAgeMs(), ea ? (millis() - ea) / 1000.0 : -1,
-      lk.rssi, lk.gapMs, chipC);
+      lk.rssi, lk.gapMs, chipC, millis() - bridgeAt < 3000 ? bridgeC : 0);
   out.write((const uint8_t *)buf, n < (int)sizeof(buf) ? n : sizeof(buf) - 1);
 }
 

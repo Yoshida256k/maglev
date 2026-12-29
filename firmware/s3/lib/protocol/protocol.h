@@ -8,7 +8,7 @@
 
 namespace proto {
 
-constexpr uint8_t VERSION = 7;
+constexpr uint8_t VERSION = 8;
 
 enum Type : uint8_t {
   HELLO = 1,      // 地上 → 全体（ブロードキャスト）：相手を探す
@@ -76,6 +76,7 @@ struct __attribute__((packed)) Sensors {
   int16_t acc_mg[3];     // 加速度 [1/1000 g]。センサーの X・Y・Z
   int16_t temp_10;       // IMU の温度 [0.1 ℃]
   uint16_t imu_errors;   // IMU の読み取りに失敗した回数
+  int16_t chip_10;       // 台車のマイコンのチップの温度 [0.1 ℃]。まだ測っていなければ 0
 };
 
 struct __attribute__((packed)) SimDrive {

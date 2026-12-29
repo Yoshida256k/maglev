@@ -175,11 +175,11 @@ void printSensors() {
   portEXIT_CRITICAL(&mux);
   auto on = [&](uint16_t f) { return (s.flags & f) != 0; };
   out.printf("OK INV SENS age_ms=%.0f hall=%d hcal=%d hbusy=%d hread=%d hsim=%d v=%u,%u,%u,%u,%u,%u amp=%.2f "
-             "imu=%d ion=%d ical=%d clip=%d rate=%.2f yaw=%.1f acc=%.3f,%.3f,%.3f temp=%.1f err=%u\n",
+             "imu=%d ion=%d ical=%d clip=%d rate=%.2f yaw=%.1f acc=%.3f,%.3f,%.3f temp=%.1f err=%u chip=%.1f\n",
              age, on(proto::HALL_ON), on(proto::HALL_CAL), on(proto::HALL_BUSY), on(proto::HALL_READ), on(proto::HALL_SIM),
              s.hall_mv[0], s.hall_mv[1], s.hall_mv[2], s.hall_mv[3], s.hall_mv[4], s.hall_mv[5], s.hall_amp / 1000.0,
              on(proto::IMU_FOUND), on(proto::IMU_ON), on(proto::IMU_CAL), on(proto::IMU_CLIP), s.rate, s.yaw,
-             s.acc_mg[0] / 1000.0, s.acc_mg[1] / 1000.0, s.acc_mg[2] / 1000.0, s.temp_10 / 10.0, s.imu_errors);
+             s.acc_mg[0] / 1000.0, s.acc_mg[1] / 1000.0, s.acc_mg[2] / 1000.0, s.temp_10 / 10.0, s.imu_errors, s.chip_10 / 10.0);
 }
 
 static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len) {

@@ -60,7 +60,7 @@ async function fakeBoards() {
   const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
   const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1} ctrl_us=31 ctrl_max_us=74 rssi=${age() > 20 ? "0.0" : "-52.4"} gap_ms=${age() > 20 ? "300.0" : "3.2"} chip_c=41.5`}`); };
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1} ctrl_us=31 ctrl_max_us=74 rssi=${age() > 20 ? "0.0" : "-52.4"} gap_ms=${age() > 20 ? "300.0" : "3.2"} chip_c=41.5 bridge_c=47.8`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -76,7 +76,7 @@ async function fakeBoards() {
       case "BEAT": g.beat = Date.now(); return true;
       case "SENS":
         say(`OK INV SENS age_ms=${sensAge()} hall=${c.hall} hcal=${c.cal} hbusy=${c.busy} hread=1 hsim=${c.simHall} v=${volts()} amp=${c.hall ? "1.00" : "0.00"} ` +
-          `imu=${+!c.noImu} ion=0 ical=1 clip=0 rate=0.31 yaw=12.5 acc=0.010,-0.020,0.998 temp=28.4 err=0`);
+          `imu=${+!c.noImu} ion=0 ical=1 clip=0 rate=0.31 yaw=12.5 acc=0.010,-0.020,0.998 temp=28.4 err=0${g.old ? "" : " chip=45.1"}`);
         return true;
       case "GET": if (a[2]) say(line(a[2])); else defs.forEach((d) => say(line(d[0]))); say("OK INV GET"); return true;
       case "SET": {
@@ -763,9 +763,10 @@ if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラ
     for (let k = 0; k < d.length; k += 4) { const [R, G, B] = [d[k], d[k + 1], d[k + 2]]; if (R > 130 && G > 100 && B < 60) r.yellow++; else if (B > 160 && R < 100) r.blue++; else if (G > 120 && R < 90 && B < 110) r.go++; else if (G > R + 12 && G > B + 8 && G < 60) { r.on++; r.end = Math.max(r.end, Math.round((k / 4) % c.width / c.width * 100)); } }
     return r;
   }, i);
-  check("グラフの札に、今の値が出る", await until(async () => +(await now("us")) > 0 && +(await now("rssi")) < 0 && +(await now("temp")) > 0), `計算 ${await now("us")}・最大 ${await now("usmax")} µs、電波 ${await now("rssi")} dBm、間隔 ${await now("gap")} ms、温度 ${await now("temp")}・${await now("chip")} ℃`);
-  if (!REAL) check("地上の値と合う", [await now("us"), await now("usmax"), await now("rssi"), await now("gap"), await now("chip"), await now("temp")].join() === "31,74,-52,3.2,41.5,28.4");
-  else check("電波の強さが、ありえる範囲", +(await now("rssi")) < -5 && +(await now("rssi")) > -95 && +(await now("chip")) > 15 && +(await now("chip")) < 85);
+  check("グラフの札に、今の値が出る", await until(async () => +(await now("us")) > 0 && +(await now("rssi")) < 0 && +(await now("cchip")) > 0 && +(await now("bchip")) > 0), `計算 ${await now("us")}・最大 ${await now("usmax")} µs、電波 ${await now("rssi")} dBm、間隔 ${await now("gap")} ms、温度 台車 ${await now("cchip")}・地上 ${await now("chip")}・通信用 ${await now("bchip")} ℃`);
+  if (!REAL) check("地上の値と合う", [await now("us"), await now("usmax"), await now("rssi"), await now("gap"), await now("cchip"), await now("chip"), await now("bchip")].join() === "31,74,-52,3.2,45.1,41.5,47.8");
+  else check("電波の強さが、ありえる範囲", +(await now("rssi")) < -5 && +(await now("rssi")) > -95 && (await Promise.all(["cchip", "chip", "bchip"].map(now))).every((t) => +t > 15 && +t < 85));
+  check("「センサーと状態」にも、3 個の温度が出る", await until(async () => (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).every((t) => +t > 15 && +t < 85)), (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).join("・"));
   check("上の帯にも、電波の強さが出る", /^-\d+ dBm$/.test(await text(".d-dbm")), await text(".d-dbm"));
   check("Bluetooth の線は、USB のときは「–」", (await now("bt")) === "–");
   await page.locator(".t-div").selectOption("1"); await sleep(1500);
@@ -799,6 +800,8 @@ if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラ
   await page.locator(".t-div").selectOption("1");
   await page.locator(`${win(5)} .t-kind`).selectOption("hall");
   check("窓の種類と横の目盛りを替えられ、覚えている", await until(async () => +(await now("h1")) > 0) && await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("fgen-drive-v1")); return s.trend[5] === "hall" && s.tdiv === 1; }));
+  await page.locator(`${win(5)} .t-kind`).selectOption("imut");
+  check("IMU の温度も選べる", await until(async () => +(await now("temp")) > 0), await now("temp"));
   await page.locator(`${win(5)} .t-kind`).selectOption("temp"); await page.locator(".t-div").selectOption("5");
   await click(`${win(3)} canvas`); await sleep(200);
   check("窓を押すと大きくなる", await page.locator(win(3)).isVisible() && !(await page.locator(win(0)).isVisible()));
