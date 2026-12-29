@@ -158,7 +158,7 @@ def test_piece():
 # 印刷する部品：名前 → (作る関数, 個数, 印刷する向きに直すための x 軸まわりの回転 [°])
 PRINT = {"1_test_piece": (test_piece, 1, 0), "2_chassis_half": (half, 2, 0), "3_cover_mid": (cover_mid, 1, 180), "4_cover_end": (cover_end, 2, 180),
          "5_riser": (riser, 27, 0), "6_pusher": (pusher, 1, 0)}
-REUSE = {"7_roller": (m.roller, 4, 180), "8_spacer": (m.spacer, 40, 0), "9_stopper": (m.stopper, 2, 180), "10_sensor_stand": (m.sensor_stand, 1, 90)}   # 角形の台車と同じもの
+REUSE = {"7_roller": (m.roller, 4, 180), "8_spacer": (m.spacer, 40, 0), "9_stopper": (m.stopper, 2, 180), "10_sensor_stand": (m.sensor_stand, 1, 90), "11_sensor_test": (m.sensor_test, 1, 90)}   # 角形の台車と同じもの
 
 
 def on_bed(s, turn):
@@ -219,11 +219,16 @@ def main():
     sys.stdout.reconfigure(encoding="utf-8")
     ap = argparse.ArgumentParser()
     ap.add_argument("--hole", type=float, default=HOLE, help="磁石の穴の直径 [mm]。試し片で決める")
+    ap.add_argument("--hall-fit", type=float, default=0.0, help="センサーの台の、49E をはめる所をゆるめる量 [mm]。試し片の点 1 個 = -0.15、2 個 = 0、3 個 = 0.15")
     a = ap.parse_args()
     os.makedirs(OUT, exist_ok=True)
     files, bad = [], 0
+    for fit in sorted({*m.HALL_FITS, a.hall_fit}):
+        res = m.hall_check(fit)
+        bad += sum(not ok for *_, ok in res)
+        print(f"49E のはめ合い {fit:+.2f} mm：" + "、".join(f"{'' if ok else '【NG】'}{n} {v:.2f}" for n, v, ok in res))
     for name, (make, n, turn) in {**PRINT, **REUSE}.items():
-        s = on_bed(make(a.hole) if make is half else make(), turn)
+        s = on_bed(make(a.hole) if make is half else make(a.hall_fit) if make is m.sensor_stand else make(), turn)
         b, hang = s.val().BoundingBox(), overhang(s)
         ok = s.val().isValid() and s.solids().size() == 1 and max(b.xlen, b.ylen) <= 180
         bad += not ok
@@ -240,7 +245,7 @@ def main():
             z.write(p, os.path.basename(p))
         z.write(SHEET, os.path.basename(SHEET))
         z.write(os.path.join(m.HERE, "images", "t_disc_print.png"), "images/t_disc_print.png")   # 依頼書から見える場所
-    print(f"{OUT} に書き出した（穴 φ{a.hole}）")
+    print(f"{OUT} に書き出した（穴 φ{a.hole}、49E のはめ合い {a.hall_fit:+.2f}）")
     sys.exit(1 if bad else 0)
 
 
