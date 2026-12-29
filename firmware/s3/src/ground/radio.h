@@ -24,6 +24,11 @@ bool tune(int ch);
 bool usable(double ch);              // tune() に渡せる値か
 void printChannel();                // 今のチャンネルと、選んだときに測った値（INV CHANNEL）
 Cart cart();
+struct Link {     // 電波の様子。画面に出すだけで、制御には使わない
+  float rssi;     // 台車から届いた電波の強さの平均 [dBm]。前に読んでから何も届いていなければ 0
+  float gapMs;    // 台車の値が届いた間隔の最大 [ms]。一度も受けていなければ 99999
+};
+Link takeLink();  // 前に読んでからの集計を返し、0 に戻す
 bool sendText(const char *s);  // 台車へコマンドを送る。届くまで 1 秒間送り直す。返事は "CART ..." と表示する。つながっていなければ false
 const char *textProblem();     // "BUSY"：まだ届いていないコマンドがある  "PLACE"：最後の「置いた位置」が届かなかった  nullptr：なし
 void printSensors();           // 台車のセンサーの今の値を表示する（INV SENS）

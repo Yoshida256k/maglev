@@ -2,7 +2,7 @@
 //
 //   node tools/check_drive.mjs                    偽のボードで確かめる（機材はいらない）
 //   node tools/check_drive.mjs --real             USB につないだ本物の S3 で確かめる（地上と台車。台車は模擬走行）
-//   --part usb | --part bt                        偽のボードで、USB の分／Bluetooth の分だけ（2 つ同時に動かせる）
+//   --part usb | --part view | --part bt          USB の分／画面の並びとグラフの分／Bluetooth の分だけ（同時に動かせる。--real では bt は使えない）
 //   --shots <フォルダ>                            画面の画像を残す
 //
 // --real は firmware/s3/ports.local.ini の MAC からポートを探す。モニターは閉じ、インバーターは外しておくこと。
@@ -60,7 +60,7 @@ async function fakeBoards() {
   const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
   const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1}`}`); };
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1} ctrl_us=31 ctrl_max_us=74 rssi=${age() > 20 ? "0.0" : "-52.4"} gap_ms=${age() > 20 ? "300.0" : "3.2"} chip_c=41.5`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -338,7 +338,7 @@ if (REAL) {   // 前の試験で残った設定・置いた位置を消すため
   boards.ground.write("\nINV DEFAULTS\n"); await sleep(300);
 }
 
-if (PART !== "bt") {
+if (!PART || PART === "usb") {
 // 引っかかりの表は、アプリと模擬の台車で同じ
 const cog = async (f, re) => (await readFile(path.join(ROOT, f), "utf8")).match(re)[1].match(/-?\d+/g).join();
 check("引っかかりの表が、アプリと台車のプログラムで同じ", await cog("app/web/js/slip.js", /COG = \[([^\]]+)\]/) === await cog("firmware/s3/src/cart/sim.cpp", /COG\[COG_N\] = \{([^}]+)\}/));
@@ -361,10 +361,13 @@ if (!REAL) {
   boards.ground.noImu(false);
 }
 await click(".d-sens summary"); await sleep(400);
+{ const n = sensTx; await sleep(700); check("閉じても、グラフに温度を出している間は、センサーの値を聞く", sensTx > n); }
+await page.locator('.t-win[data-i="5"] .t-kind').selectOption("us"); await sleep(400);
 const quiet = sensTx; await sleep(700);
 check("閉じている間は、センサーの値を聞かない", sensTx === quiet);
 await click(".d-sens summary");
 check("開くと、また聞く", await until(() => sensTx > quiet + 1));
+await page.locator('.t-win[data-i="5"] .t-kind').selectOption("temp");
 
 // 2. 直線：位置を教える前・位置がないときは、出力を入れない
 const X = async () => parseFloat((await text(".d-x")).replace("約", ""));
@@ -626,7 +629,7 @@ await freeze(250);
 check("画面が 0.25 秒固まっても走り続ける", await isState("走行中", 100) && !(await sleep(400)) && (await state()) === "走行中");
 await freeze(1200);
 check("画面が 1.2 秒固まると、地上が止めて知らせる", await toast(/合図が途切れた/, 1500) && await isState(OFF, 4000), await text("#toast"));
-check("固まりが直っても動き出さず、理由が残る", !(await sleep(500)) && (await state()) === OFF && /合図が途切れた/.test(await text(".d-hint")), await text(".d-hint"));
+check("固まりが直っても動き出さず、理由が残る", !(await sleep(500)) && (await state()) === OFF && /合図が途切れた/.test(await text(".d-run .d-hint")), await text(".d-run .d-hint"));
 await idle();
 
 // 9. 円の位置決め（コース図をタップして目標を決める）
@@ -748,13 +751,115 @@ await connect("bridge");
 check("通信用のボードにつなぐと知らせる", await until(async () => /通信用のボード/.test(await text(".d-what"))) && await page.locator(".d-go").isDisabled());
 await click("#connect");
 }
-if (!REAL && PART !== "usb") {   // 15. Bluetooth（通信用のボードを通す）
+if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラフ
+  await until(() => page.locator(".inst").isVisible());
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await connect("ground"); await isState(OFF);
+  await until(async () => (await page.locator(".d-param").count()) === nParam);
+  const now = (name) => text(`.t-now b[data-v="${name}"]`), win = (i) => `.t-win[data-i="${i}"]`;
+  // 窓の中の色の数：黄（1 本目の線）・青（2 本目）・緑（出力 ON の塗り。end は右端の位置 [%]）・明るい緑（開始の印）
+  const px = (i) => page.evaluate((n) => {
+    const c = document.querySelector(`.t-win[data-i="${n}"] canvas`), d = c.getContext("2d").getImageData(0, 0, c.width, c.height).data, r = { yellow: 0, blue: 0, on: 0, go: 0, end: 0 };
+    for (let k = 0; k < d.length; k += 4) { const [R, G, B] = [d[k], d[k + 1], d[k + 2]]; if (R > 130 && G > 100 && B < 60) r.yellow++; else if (B > 160 && R < 100) r.blue++; else if (G > 120 && R < 90 && B < 110) r.go++; else if (G > R + 12 && G > B + 8 && G < 60) { r.on++; r.end = Math.max(r.end, Math.round((k / 4) % c.width / c.width * 100)); } }
+    return r;
+  }, i);
+  check("グラフの札に、今の値が出る", await until(async () => +(await now("us")) > 0 && +(await now("rssi")) < 0 && +(await now("temp")) > 0), `計算 ${await now("us")}・最大 ${await now("usmax")} µs、電波 ${await now("rssi")} dBm、間隔 ${await now("gap")} ms、温度 ${await now("temp")}・${await now("chip")} ℃`);
+  if (!REAL) check("地上の値と合う", [await now("us"), await now("usmax"), await now("rssi"), await now("gap"), await now("chip"), await now("temp")].join() === "31,74,-52,3.2,41.5,28.4");
+  else check("電波の強さが、ありえる範囲", +(await now("rssi")) < -5 && +(await now("rssi")) > -95 && +(await now("chip")) > 15 && +(await now("chip")) < 85);
+  check("上の帯にも、電波の強さが出る", /^-\d+ dBm$/.test(await text(".d-dbm")), await text(".d-dbm"));
+  check("Bluetooth の線は、USB のときは「–」", (await now("bt")) === "–");
+  await page.locator(".t-div").selectOption("1"); await sleep(1500);
+  const p0 = await px(2);
+  check("線を描く。出力が OFF の間は塗らない", p0.yellow > 40 && p0.blue > 40 && !p0.on, JSON.stringify(p0));
+
+  // 動かすと、塗りと印が付く
+  await click(".d-test summary");
+  await page.locator(".d-simon").check(); await until(async () => await page.locator(".d-sim").isVisible()); await sleep(300);
+  await click(".d-test summary");
+  await page.evaluate(() => scrollTo(0, 0));
+  await fill(".d-here", 330); await click(".d-set-here"); await click('.d-mode [data-v="open"]'); await fill('[data-k="mM"]', 0.3);
+  await until(async () => !/まだ位置を合わせていません/.test(await text(".d-est")));
+  check("「センサーなし」では、ホールセンサーの校正を求めない", !/ホールセンサー/.test(await text(".d-est")), await text(".d-est"));
+  await move(450, 0, 0.5); await isState("センサーなしで移動中"); await sleep(700);
+  const p1 = await px(1);
+  check("出力が入っている間を塗り、開始の印を付ける", p1.on > 100 && p1.go > 10 && +(await now("amps")) > 0, `${JSON.stringify(p1)} 電流 ${await now("amps")} A、目標 ${await now("vref")} km/h`);
+  await shot("グラフ_移動中_1280x800");
+  await toast(/目標まで動かしました/, 8000); await isState(OFF, 4000); await sleep(300);
+  const p2 = await px(1); await sleep(600); const p3 = await px(1);
+  check("止まると、塗りが止まる", p1.end >= 98 && p2.end < 98 && p3.end <= p2.end - 4, `右端 ${p1.end} → ${p2.end} → ${p3.end} %`);
+
+  // 固定・横の目盛り・種類・拡大・指した時刻の値
+  await page.locator(".t-div").selectOption("5");
+  const pic = () => page.evaluate(() => document.querySelector(".t-win canvas").toDataURL().length + document.querySelector(".t-win canvas").toDataURL().slice(-400));
+  await click(".t-hold");
+  const a = await pic(); await sleep(700);
+  check("表示を固定すると、グラフが動かない", a === await pic() && /固定中/.test(await text(".t-at")) && await isState(OFF));
+  await click(".t-hold"); await sleep(700);
+  check("解除すると、また動く", a !== await pic() && (await text(".t-at")) === "");
+  await page.locator(".t-div").selectOption("1");
+  await page.locator(`${win(5)} .t-kind`).selectOption("hall");
+  check("窓の種類と横の目盛りを替えられ、覚えている", await until(async () => +(await now("h1")) > 0) && await page.evaluate(() => { const s = JSON.parse(localStorage.getItem("fgen-drive-v1")); return s.trend[5] === "hall" && s.tdiv === 1; }));
+  await page.locator(`${win(5)} .t-kind`).selectOption("temp"); await page.locator(".t-div").selectOption("5");
+  await click(`${win(3)} canvas`); await sleep(200);
+  check("窓を押すと大きくなる", await page.locator(win(3)).isVisible() && !(await page.locator(win(0)).isVisible()));
+  await page.mouse.move(5, 5);
+  const box = await page.locator(`${win(3)} canvas`).boundingBox();
+  await page.mouse.move(box.x + box.width * 0.9, box.y + box.height / 2);
+  check("指した時刻の値が出る", await until(async () => (await text(".t-at")) === "5.0 秒前の値") && +(await now("rssi")) < 0, `${await text(".t-at")} ${await now("rssi")} dBm`);
+  await shot("グラフ_拡大_1280x800");
+  await click(`${win(3)} canvas`); await page.mouse.move(5, 5); await sleep(200);
+  check("もう一度押すと戻る", await page.locator(win(0)).isVisible() && (await text(".t-at")) === "");
+
+  // 途切れ
+  cart("SIM MUTE 2500");
+  check("台車から届かない間は、値を出さない", await until(async () => (await now("v")) === "–" && (await now("rssi")) === "–", 5000), `間隔 ${await now("gap")} ms`);
+  check("届き始めると、戻る", await until(async () => +(await now("rssi")) < 0, 6000));
+
+  // 最初の 1 画面に、動かす・止める・非常停止が収まるか
+  const fit = () => page.evaluate(() => {
+    // せまい画面の「センサーあり」と円では、「位置決め」のカードは下へ送ってよい
+    const seen = [".d-estop", ".d-mv", ".d-go", ".d-move", ".d-ops .d-stop", ".d-ops input", ".d-set-here"].flatMap((s) => [...document.querySelectorAll(s)]).filter((e) => e.offsetParent && !(innerWidth < 760 && e.closest(".d-goto")));
+    const bad = seen.filter((e) => { const r = e.getBoundingClientRect(), h = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2); return r.bottom > innerHeight || r.top < 0 || r.right > innerWidth || !(h === e || e.contains(h)); });
+    const ops = document.querySelector(".d-ops").getBoundingClientRect(), g = document.querySelector(".d-trend").getBoundingClientRect(), k = [...document.querySelectorAll(".t-win")].map((e) => e.getBoundingClientRect().height);
+    return { n: seen.length, bad: bad.map((e) => e.className || e.dataset.k), 操作の下端: Math.round(ops.bottom), グラフ: [Math.round(g.top), Math.round(g.bottom)], 窓: Math.round(Math.min(...k)), h: innerHeight, over: document.documentElement.scrollWidth - document.documentElement.clientWidth };
+  });
+  const sizes = [[1280, 800, "タブレット横"], [1280, 720, "PC小"], [1884, 890, "PC窓"], [1920, 1080, "PC"], [800, 1280, "タブレット縦"], [412, 800, "Pixel縦"]];
+  const look = async (mode) => {
+    for (const [w, h, n] of sizes) {
+      await page.setViewportSize({ width: w, height: h });
+      await page.evaluate(() => scrollTo(0, 0));
+      await sleep(250);
+      await shot(`${mode}_${n}_${w}x${h}`);
+      const r = await fit(), wide = w >= 1000;
+      check(`${mode} ${n} ${w}×${h}: 送らずに「動かす」「止める」「非常停止」を押せる`, !r.bad.length && r.over <= 0 && (!wide || r.グラフ[1] <= h), JSON.stringify(r));
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  };
+  await look("センサーなし");
+  await click('.d-mode [data-v="hall"]'); await sleep(200);
+  await look("センサーあり");
+  await click('.d-mode [data-v="open"]');
+  await click(".d-set summary"); await fill('.d-param[data-name="COURSE"] input', 0);
+  await until(async () => !(await page.locator(".drive.line").count()));
+  await click(".d-set summary");
+  await look("円");
+  await click(".d-set summary"); await click(".d-def"); await until(async () => (await page.locator(".drive.line").count()) === 1); await click(".d-set summary");
+  await click("#connect"); await until(() => page.locator(".inst").isVisible());
+  if (!REAL) {
+    boards.ground.old(true); await connect("ground"); await isState(OFF);
+    check("古い地上のプログラムでは、足りない窓だけ知らせる", await until(async () => (await page.locator(".t-win canvas").evaluateAll((e) => e.map((x) => x.dataset.note))).filter((t) => /書き込みが必要/.test(t)).length === 2) && await isState(OFF));
+    boards.ground.old(false); await click("#connect");
+  }
+}
+if (!REAL && (!PART || PART === "bt")) {   // 16. Bluetooth（通信用のボードを通す）
   await until(() => page.locator(".inst").isVisible());
   const bt = (f) => page.evaluate(f);
   answers.push("111111", "246810"); dialogs.length = 0;
   await click("#bt");
   check("暗証番号を間違えると聞き直し、合えば走行の画面になる", await isState(OFF) && dialogs.length === 2 && /違います/.test(dialogs[1]), dialogs.length);
   check("設定の一覧も届く", await until(async () => (await page.locator(".d-param").count()) === nParam));
+  await bt(() => window.__bt.push("EVT BRIDGE RSSI -61\n"));
+  check("Bluetooth の電波の強さも、グラフに出る", await until(async () => (await text('.t-now b[data-v="bt"]')) === "-61") && !/RSSI/.test(await text("#log")));
   await page.setViewportSize({ width: 412, height: 915 });
   await shot("Bluetooth_Pixel縦_412x915");
   await page.setViewportSize({ width: 1280, height: 800 });

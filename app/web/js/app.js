@@ -30,7 +30,7 @@ function send(cmd) {
 
 let lastInvLog = "";
 function handleLine(line) {
-  if (/^(PRM |REC |OK INV REC|\[\w+\] (alive|1s) )/.test(line)) return void (link?.s3 && drive.handleLine(line));   // 定期の表示・パラメータの一覧はログに出さない
+  if (/^(PRM |REC |OK INV REC|EVT BRIDGE RSSI|\[\w+\] (alive|1s) )/.test(line)) return void (link?.s3 && drive.handleLine(line));   // 定期の表示・パラメータの一覧はログに出さない
   if (line.startsWith("OK INV") || line.startsWith("AUD ")) {
     // ポーリング応答は状態が変わったときだけログに残す
     const st = line.startsWith("OK INV") ? (line.match(/state=(\S+)/) || [])[1] : null;
