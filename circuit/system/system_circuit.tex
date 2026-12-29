@@ -68,7 +68,7 @@
 % 1 枚目：全体
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-1.2,9.4)}{1. 全体}{破線の枠が 1 枚の基板、または 1 つの装置。くわしい回路は 2〜9 枚目}
+\sheet{(-1.2,9.4)}{1. 全体}{破線の枠は、1 枚の基板または 1 つの装置を示す。詳細は 2〜9 枚目に示す}
 
 %---- 電源 ----
 \draw[ac] (0,1) to[sV, l=\lbl{AC 100 V}] (0,5) to[fuse, l=\lbl{F1（3 A）}] (2.6,5) to[L, l_=\lbl{スライダック}] (2.6,1) -- (0,1);
@@ -123,7 +123,7 @@
   \draw (\x,\y-0.09) -- (\x,\y+0.09);}
 
 %---- リレーとコース（コイルは相ごとに全部直列。リレーはコイルと並列） ----
-\node[chip, minimum width=5.4cm] (ULN) at (31.4,5.7) {\lbl{ULN2803 → リレーモジュール（8 個入り × 2 枚）}\\[-1pt]\sml{台車のいないまとまりを、3 相まとめて飛ばす}};
+\node[chip, minimum width=5.4cm] (ULN) at (31.4,5.7) {\lbl{ULN2803 → リレーモジュール（8 個入り × 2 枚）}\\[-1pt]\sml{台車のいないまとまりを、3 相同時にバイパス}};
 \foreach \sx/\ph/\y in {28.4/phU/3.6, 31.0/phV/3.0, 33.6/phW/2.4}{
   \ifdim\y pt=3.6pt \draw[phU] (\sx,3.6) \hopdown(\sx,3.0) \hopdown(\sx,2.4) -- (\sx,1.6);\fi
   \ifdim\y pt=3.0pt \draw[phV] (\sx,3.0) \hopdown(\sx,2.4) -- (\sx,1.6);\fi
@@ -135,11 +135,11 @@
   \draw[\ph, dashed] (\sx,-2.4) -- (\sx,-3.2);
   \draw (\sx,-5.2) -- (\sx,-5.7);}
 \draw (28.4,-5.7) -- (33.6,-5.7) (31.0,-5.7) node[circ]{};
-\node[anchor=north] at (31.0,-5.75) {\sml{中性点（1 つだけ）}};
+\node[anchor=north] at (31.0,-5.75) {\sml{中性点（1 か所）}};
 \foreach \y/\k in {0.8/1, -1.2/2, -4.4/5}{\node[rotate=90, inner sep=1pt] at (27.65,\y) {\sml{まとまり \k}};}
-\node[inner sep=1pt] at (29.75,-2.8) {\sml{3・4 も同じ}};
+\node[inner sep=1pt] at (29.75,-2.8) {\sml{3・4 も同様}};
 \board{(27.2,4.9)}{(35.6,7.2)}{リレーの基板}
-\board{(27.2,-6.9)}{(35.6,4.05)}{コース（コイル 60 個と、飛ばすリレーの接点 15 個）}
+\board{(27.2,-6.9)}{(35.6,4.05)}{コース（コイル 60 個、バイパス用リレーの接点 15 個）}
 
 %---- 制御 ----
 \node[chip, minimum width=8.9cm, minimum height=2.6cm] (GS) at (22.35,-10.2) {\ttl{地上の S3}\\[-1pt]\lbl{Waveshare ESP32-S3-Nano}};
@@ -155,17 +155,17 @@
 \foreach \x/\d in {19.6/DU, 22.3/DV, 25.0/DW}{\draw[sig, line width=1.3pt, -latex] (\x,-4.4) -- (\x,0 |- \d.south);}
 \fill[cS] (19.6,-4.4) circle (0.07) (22.3,-4.4) circle (0.07) (20.3,-4.4) circle (0.07) (15.4,-4.4) circle (0.07);
 \draw[sig, line width=1.3pt] (20.3,-8.9) node[below, inner sep=2pt, black]{\sml{GPIO8}} -- (20.3,-4.4);
-\node[anchor=south west, inner sep=2pt, cS] at (11.6,-4.4) {\lbl{SD（Low で全部止まる）}};
+\node[anchor=south west, inner sep=2pt, cS] at (11.6,-4.4) {\lbl{SD（Low で全相停止）}};
 \draw[sig] (15.4,0 |- AMP.south) -- (15.4,-4.4);
 \draw[sig, -latex] (16.2,0 |- AMP.south) \hopdown(16.2,-4.4) |- (17.9,-9.4) node[right, inner sep=2pt, black]{\sml{GPIO10}};
-\node[anchor=south, rotate=90, inner sep=1pt, cS] at (16.2,-7.0) {\sml{過電流の知らせ}};
-\node[chip, minimum width=2.6cm, fill=cP!8] (ES) at (11.6,-7.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{押すと SD と GPIO9 が GND へ}};
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (16.2,-7.0) {\sml{過電流の検出信号}};
+\node[chip, minimum width=2.6cm, fill=cP!8] (ES) at (11.6,-7.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{押すと SD と GPIO9 を GND に接続}};
 \draw[sig, line width=1.3pt] (ES.north) -- (11.6,-4.4);
 \draw[sig, -latex] (ES.south) |- (17.9,-10.2) node[right, inner sep=2pt, black]{\sml{GPIO9}};
 \node[chip] (PC) at (11.9,-11.15) {\lbl{PC・スマホ（USB）}};
 \draw[sig, latex-latex] (PC.east) -- (17.9,-11.15) node[right, inner sep=2pt, black]{\sml{USB}} node[midway, above, inner sep=1pt]{\sml{書き込み・操作}};
 \draw[sig, -latex] (26.55,-8.9) node[below left, inner sep=2pt, black, yshift=-9pt]{\sml{GPIO1 など 5 本}} \hopup(26.55,2.4) \hopup(26.55,3.0) \hopup(26.55,3.6) |- (ULN.west);
-\node[anchor=south, rotate=90, inner sep=1pt, cS] at (26.55,-6.0) {\sml{どこを飛ばすか}};
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (26.55,-6.0) {\sml{バイパスの指令}};
 \draw[sig, -latex] (GS.east |- 0,-9.8) -- node[above, inner sep=1pt]{\sml{UART}} (BS.west |- 0,-9.8);
 \draw[sig, latex-] (GS.east |- 0,-10.6) -- (BS.west |- 0,-10.6);
 \node[left, inner sep=2pt] at (GS.east |- 0,-9.8) {\sml{TX1}};
@@ -178,7 +178,7 @@
 
 %---- 台車 ----
 \node[chip, minimum width=3.6cm, minimum height=1.6cm] (CS) at (22.35,-14.9) {\ttl{台車の S3}\\[-1pt]\lbl{Super Mini}};
-\draw[radio] (GS.south) -- node[right, pos=0.6]{\sml{ESP-NOW（位置と速度を 1 ms ごとに送る）}} (CS.north);
+\draw[radio] (GS.south) -- node[right, pos=0.6]{\sml{ESP-NOW（位置と速度を 1 ms ごとに送信）}} (CS.north);
 \node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×6}\\[-1pt]\sml{49E}};
 \node[chip] (IM) at (27.2,-14.4) {\lbl{IMU MPU6050}\ \kari{仮}};
 \node[chip] (BT) at (27.6,-15.4) {\lbl{電池 1 セル・充電}\ \kari{未定}};
@@ -195,11 +195,11 @@
     \draw[\st] (0,-0.55*\i) -- ++(1.1,0) node[right, black]{\lbl{\t}};}
   \draw[phU, line width=1.1pt] (0,-1.65) -- ++(0.36,0); \draw[phV, line width=1.1pt] (0.37,-1.65) -- ++(0.36,0); \draw[phW, line width=1.1pt] (0.74,-1.65) -- ++(0.36,0);
   \node[right] at (1.1,-1.65) {\lbl{U 相・V 相・W 相}};
-  \draw[sig, line width=1.3pt] (0,-2.2) -- ++(1.1,0) node[right, black]{\lbl{SD（止める線。3 個の IR2302 で共通）}};
+  \draw[sig, line width=1.3pt] (0,-2.2) -- ++(1.1,0) node[right, black]{\lbl{SD（停止信号。3 個の IR2302 で共通）}};
   \node[note] at (0,-4.9) {%
-    ・スライダックを整流へ直接つながない。必ず絶縁トランスを通す\\
-    ・「仮」「未定」と書いたものは、まだ決まっていない\\
-    ・線が半円で越えている所は、つながっていない};
+    ・スライダックの出力は、必ず絶縁トランスを介して整流回路に接続する（直接接続は禁止）\\
+    ・「仮」「未定」と記した項目は、未確定である\\
+    ・線が半円で交差する箇所は、接続していない};
 \end{scope}
 \end{circuitikz}
 
@@ -207,7 +207,7 @@
 % 2 枚目：電源
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-1.4,9.0)}{2. 電源}{AC 100 V から、直流 24 V（インバーター用）・15 V（ゲートドライバー用）・5 V（ロジック用）を作る}
+\sheet{(-1.4,9.0)}{2. 電源}{AC 100 V から、直流 24 V（インバーター用）・15 V（ゲートドライバー用）・5 V（ロジック用）を生成する}
 \draw[ac] (0,1) to[sV, l=\lbl{AC 100 V}] (0,5) to[fuse, l=\lbl{F1\ 3 A}] (3.0,5) to[L, l_=\lbl{スライダック}] (3.0,1) -- (0,1);
 \draw[ac] (5.8,3.0) node[transformer core] (T) {};
 \draw[ac, -latex] (4.5,3.6) -- (3.4,3.6);
@@ -227,38 +227,41 @@
 \node[anchor=south west, inner sep=0pt] at (12.0,6.2) {\sml{C1・C2：各 2,200〜4,700 µF・50 V 以上}};
 \draw (15.4,0) to[rmeter, t=V, l_=\sml{$V_\mathrm{DC}$}] (15.4,6);
 \draw[cN] (11.2,0) node[circ]{} -- (11.2,-0.3) node[ground]{};
-\node[anchor=west, inner sep=2pt] at (11.4,-0.6) {\sml{GND（回路の基準。1 点だけ）}};
+\node[anchor=west, inner sep=2pt] at (11.4,-0.6) {\sml{GND（回路の基準電位。1 点で接続）}};
 % 15 V・5 V
 \draw[dcp] (17.0,6) node[circ]{} \hopdown(17.0,0) -- (17.0,-2.6) node[circ]{} -- (17.0,-5.6) -- (20.2,-5.6);
 \draw[dcp] (17.0,-2.6) -- (20.2,-2.6);
-\node[chip, minimum width=2.4cm, minimum height=1.4cm] (R15) at (21.4,-2.6) {\lbl{7815}\\[-1pt]\sml{放熱板を付ける}};
+\node[chip, minimum width=2.4cm, minimum height=1.4cm] (R15) at (21.4,-2.6) {\lbl{7815}\\[-1pt]\sml{放熱板が必要}};
 \node[chip, minimum width=2.4cm, minimum height=1.4cm] (R5) at (21.4,-5.6) {\lbl{DC-DC}\\[-1pt]\sml{24 V → 5 V・3 A}};
 \draw[cN] (R15.south) -- ++(0,-0.15) node[ground]{} (R5.south) -- ++(0,-0.15) node[ground]{};
 \draw (18.6,-2.6) node[circ, cP]{} to[C, l_=\kari{仮}] (18.6,-4.1) node[ground]{};
 \draw (23.8,-2.6) node[circ, cL]{} to[C, l=\kari{仮}] (23.8,-4.1) node[ground]{};
 \draw[lv, -latex] (R15.east) -- (25.6,-2.6) node[right, align=left]{\lbl{15 V}\\[-2pt]\sml{IR2302 の VCC（インバーターの基板）}};
-\draw[lv, -latex] (R5.east) -- (25.6,-5.6) node[right, align=left]{\lbl{5 V}\\[-2pt]\sml{増幅・比較（保護の基板）、}\\[-3pt]\sml{リレー（最大 約 0.7 A）。S3 は未定}};
+\draw[lv, -latex] (R5.east) -- (25.6,-5.6) node[right, align=left]{\lbl{5 V}\\[-2pt]\sml{増幅・比較（保護の基板）、}\\[-3pt]\sml{リレー（最大 約 0.7 A）。S3 への給電は未定}};
 \board{(7.6,-7.2)}{(24.7,7.0)}{電源の基板}
 \node[note] at (-1.2,-1.6) {%
-  \textbf{注意}\\[2pt]
-  ・スライダックは大地と絶縁されていない。整流へ直接つながず、\\
-  \ \ 必ず絶縁トランスを通す（感電と、PC の USB での短絡を防ぐ）\\
-  ・電源を入れる前に、スライダックを 0 に戻す。電圧計を見ながら\\
-  \ \ ゆっくり上げ、24 V で止める。\textbf{30 V を超えない}\\
-  \ \ （スライダックが 130 V まで上がる品だと、約 33 V になる）\\
-  ・AC 100 V の部分は、触れないようにケースかカバーで覆う\\
-  ・切った後もコンデンサーに電気が残る。電圧計で 0 V を確かめる\\
-  ・\textbf{母線が約 18 V より低いと、15 V が作れない}（7815 は入力が\\
-  \ \ 出力より 2〜3 V 高い必要がある）。低い電圧から試すときは、\\
-  \ \ 15 V と 5 V を安定化電源から入れる（最初の試験はこの形。\\
-\ \ 7815 と DC-DC の出力は外しておく）};
+  \textbf{注意事項}\\[2pt]
+  ・スライダックは大地と絶縁されていない。感電と、PC の USB を\\
+  \ \ 経由した短絡を防ぐため、必ず絶縁トランスを介して整流回路に\\
+  \ \ 接続する\\
+  ・電源を入れる前に、スライダックを 0 に戻す。投入後は、電圧計を\\
+  \ \ 確認しながらゆっくり上げ、24 V に設定する\\
+  ・\textbf{母線電圧は 30 V を超えてはならない}（出力が 130 V まで上がる\\
+  \ \ スライダックでは、約 33 V に達する）\\
+  ・AC 100 V の部分は、接触しないようケースまたはカバーで覆う\\
+  ・電源を切った後も、コンデンサーに電荷が残る。作業の前に、\\
+  \ \ 電圧計で 0 V を確認する\\
+  ・\textbf{母線電圧が約 18 V 未満では、15 V を生成できない}（7815 の入力は、\\
+  \ \ 出力より 2〜3 V 高い必要がある）\\
+  ・低い電圧で試験する場合は、15 V と 5 V を安定化電源から供給する。\\
+  \ \ 最初の試験はこの構成とし、7815 と DC-DC の出力は切り離す};
 \end{circuitikz}
 
 %============================================================================
 % 3 枚目：インバーター
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-3.6,10.2)}{3. インバーター}{IR2302 と IGBT のつなぎ方。3 相とも同じ回路}
+\sheet{(-3.6,10.2)}{3. インバーター}{IR2302 と IGBT の接続。3 相とも同一の回路}
 \foreach \o/\ph/\g/\d/\c in {0/U/5/D2/phU, 14.6/V/6/D3/phV, 29.2/W/7/D4/phW}{
 \begin{scope}[shift={(\o,0)}]
   % ゲートドライバー
@@ -297,19 +300,19 @@
 \draw[dcp] (-3.0,7.6) node[left, align=right]{\lbl{P（+24 V）}\\[-2pt]\sml{F2 から}} -- (39.3,7.6);
 \draw[dcn] (-3.0,-1.6) node[left, align=right]{\lbl{N（−）}\\[-2pt]\sml{シャントへ}} -- (39.3,-1.6);
 \node[note] at (-3.4,-2.6) {%
-  ・IGBT は K40H1203 級（TO-247）。6 個とも放熱板に付け、絶縁シートと絶縁ブッシュを入れる\\
-  ・IN が High で上の IGBT、Low で下の IGBT が ON（デッドタイムは IR2302 が約 540 ns 入れる）。SD が Low で両方 OFF\\
-  ・ブートストラップの 20 µF は MLCC（実物）。ENABLE の瞬間に 15 V が下がらないか、オシロで見る（手順書の手順 4）};
+  ・IGBT は K40H1203 級（TO-247）を使用する。6 個とも放熱板に取り付け、絶縁シートと絶縁ブッシュで絶縁する\\
+  ・IN が High のとき上側、Low のとき下側の IGBT が ON になる。デッドタイム（約 540 ns）は IR2302 が挿入する。SD が Low のときは両方とも OFF になる\\
+  ・ブートストラップコンデンサーには、20 µF の MLCC を使用する。ENABLE の直後に 15 V が低下しないことを、オシロスコープで確認する（手順書の手順 4）};
 \node[note] at (18.4,-2.6) {%
-  ・スナバとパスコンは、IGBT・IR2302 のすぐ近くに付ける。ゲートの線は短くする\\
-  ・IGBT の横のダイオードは、IGBT に内蔵されていれば付けなくてよい（買う品のデータシートで確かめる）};
+  ・スナバとパスコンは、IGBT・IR2302 の直近に配置する。ゲートの配線は短くする\\
+  ・IGBT がダイオードを内蔵している場合、並列のダイオードは不要である（使用する品のデータシートで確認する）};
 \end{circuitikz}
 
 %============================================================================
 % 4 枚目：制御
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-15.4,10.2)}{4. 制御}{地上の S3 と通信用の S3。ピンの横の D2・A0 などは、基板に印刷された名前}
+\sheet{(-15.4,10.2)}{4. 制御}{地上の S3 と通信用の S3 の接続。ピンの横の D2・A0 などは、基板上の表記を示す}
 \draw[fill=white, line width=1pt] (-2.6,-7.4) rectangle (2.6,7.0);
 \node[align=center] at (0,-1.6) {\ttl{地上の S3}\\[-1pt]\sml{Waveshare}\\[-3pt]\sml{ESP32-S3-Nano}};
 \foreach \y/\g/\d in {6.2/GPIO5/D2, 5.3/GPIO6/D3, 4.4/GPIO7/D4, 2.6/GPIO8/D5, -1.4/GPIO9/D6, -4.2/GPIO10/D7, -5.6/GND/}{
@@ -329,16 +332,16 @@
 \draw[cN] (-8.2,-2.8) node[ground]{};
 \draw[cF, dashed, line width=0.7pt] (-9.6,0.9) -- (-8.75,0.9) -- (-8.75,-2.1) -- (-8.0,-2.1);
 \board{(-10.6,-3.5)}{(-7.2,2.0)}{}
-\node[anchor=north, align=center] at (-8.9,-3.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{ロック付き。押すと閉じる}\\[-3pt]\sml{接点が 2 つ要る}};
+\node[anchor=north, align=center] at (-8.9,-3.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{ロック付き。押すと接点が閉じる}\\[-3pt]\sml{2 接点の品を使用する}};
 % 過電流
-\draw[sig, -latex] (-13.0,-5.0) node[left, inner sep=2pt]{\sml{過電流の知らせ（LM393 の B）}} -- (-6.0,-5.0) |- (-2.6,-4.2);
+\draw[sig, -latex] (-13.0,-5.0) node[left, inner sep=2pt]{\sml{過電流の検出信号（LM393 の B）}} -- (-6.0,-5.0) |- (-2.6,-4.2);
 \draw[cN] (-2.6,-5.6) -- (-3.4,-5.6) node[ground]{};
 % リレー
 \foreach \i/\g/\d in {1/1/A0, 2/2/A1, 3/4/A3, 4/11/A4, 5/12/A5}{
   \node[left, inner sep=2pt] at (2.6,6.95-0.75*\i) {\sml{GPIO\g}}; \node[above right, inner sep=1.5pt] at (2.6,6.95-0.75*\i) {\sml{\d}};
   \draw[sig, -latex] (2.6,6.95-0.75*\i) -- (5.4,6.95-0.75*\i) node[right, inner sep=2pt]{\sml{まとまり \i}};}
 \draw[cS] (7.3,6.4) -- (7.5,6.4) -- (7.5,3.0) -- (7.3,3.0);
-\node[right, align=left] at (7.6,4.7) {\lbl{ULN2803 へ（6 枚目）}\\[-1pt]\sml{High で、そのまとまりを飛ばす}\\[-1pt]\sml{リレーを付けないときは、つながない}\\[-1pt]\kari{ピンの割り当ては仮}};
+\node[right, align=left] at (7.6,4.7) {\lbl{ULN2803 へ（6 枚目）}\\[-1pt]\sml{High で、該当するまとまりをバイパス}\\[-1pt]\sml{リレーを使用しない場合は、未接続とする}\\[-1pt]\kari{ピンの割り当ては仮}};
 \node[left, align=right, inner sep=2pt] at (2.6,1.6) {\sml{GPIO13・14・17・21・38 は空き}};
 % UART
 \foreach \y/\t/\d in {-2.8/GPIO43/TX1, -3.8/GPIO44/RX0, -4.8/GND/}{
@@ -351,27 +354,28 @@
 \draw[cN] (2.6,-4.8) -- (8.0,-4.8);
 \node[above, inner sep=1pt, cS] at (5.6,-2.8) {\sml{UART 921,600 bps}};
 \draw (12.0,-3.8) node[above right, inner sep=1.5pt]{\sml{5V}} -- (13.2,-3.8) to[C, l=\sml{パスコン}] (13.2,-5.2) -- (12.0,-5.2) node[above right, inner sep=1.5pt]{\sml{GND}};
-\draw[sig, latex-latex] (2.6,-6.4) node[left, inner sep=2pt, black]{\sml{USB}} -- (8.0,-6.4) node[right, inner sep=2pt, black]{\lbl{PC・スマホ（書き込み・操作。今はここから給電）}};
+\draw[sig, latex-latex] (2.6,-6.4) node[left, inner sep=2pt, black]{\sml{USB}} -- (8.0,-6.4) node[right, inner sep=2pt, black]{\lbl{PC・スマホ（書き込み・操作。現在はここから給電）}};
 \board{(-7.0,-8.0)}{(15.2,7.9)}{制御の基板}
 \node[chip, fill=cS!8, minimum height=1.8cm] (TAB) at (19.2,-2.8) {\ttl{タブレット・スマホ}\\[-1pt]\sml{操作アプリ}};
 \draw[radio] (12.0,-2.8) -- node[above, pos=0.75]{\sml{Bluetooth}} (TAB.west);
 \node[chip] (CART) at (0,-10.0) {\lbl{台車の S3（7 枚目）}};
 \draw[radio] (0,-7.4) -- node[right, pos=0.6]{\sml{ESP-NOW}} (CART.north);
 \node[note] at (-15.2,-11.0) {%
-  ・SD は Low で停止。S3 が起動していないときも 10 k$\Omega$ で Low に保つ。10 k$\Omega$ は 1 k$\Omega$ より S3 側に付ける（逆だと High の電圧が下がる）\\
-  ・1 k$\Omega$ は、過電流や非常停止が SD を Low に引くとき、High を出している S3 とぶつからないようにするため\\
-  ・非常停止と過電流は、プログラムに関係なく SD を直接止める。GPIO9・10 は、止まったことを S3 に知らせる線（S3 の中で 3.3 V に引き上げ）};
+  ・SD は Low で停止する。S3 が起動していないときも、10 k$\Omega$ のプルダウン抵抗で Low に保つ。\\
+  \ \ この抵抗は 1 k$\Omega$ より S3 側に接続する（逆側では、分圧により High の電圧が低下する）\\
+  ・1 k$\Omega$ は、過電流保護または非常停止が SD を Low に引いたときに、High を出力している S3 に流れる電流を制限する\\
+  ・非常停止と過電流保護は、プログラムを介さずに SD を直接 Low にする。GPIO9・10 は、停止を S3 に通知する入力である（S3 の内部で 3.3 V にプルアップする）};
 \node[note] at (4.6,-11.0) {%
-  ・S3 を基板の 5 V から動かす方法は未定。USB と同時につなぐときの逆流と、\\
-  \ \ 地上の S3 の電源ピンに入れてよい電圧を、買った品の資料で確かめてから決める\\
-  ・GPIO3（A2）と GPIO18（D9）は、起動のときに使われる・High が出ることがあるので使わない};
+  ・S3 を基板の 5 V から給電する方法は未定である。USB と同時に接続したときの逆流と、\\
+  \ \ 地上の S3 の電源ピンに入力できる電圧を、使用する品の資料で確認してから決定する\\
+  ・GPIO3（A2）と GPIO18（D9）は使用しない（GPIO3 は起動時の設定用、GPIO18 は起動時に High を出力することがある）};
 \end{circuitikz}
 
 %============================================================================
 % 5 枚目：過電流保護
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-2.6,4.2)}{5. 過電流保護}{電流が決めた値を超えたら、プログラムに関係なく止める}
+\sheet{(-2.6,4.2)}{5. 過電流保護}{電流が設定値を超えたときに、プログラムを介さずに出力を停止する}
 %---- 電流検出 ----
 \draw[dcn] (0.6,0.6) -- (3.0,0.6) to[R, l=\lbl{シャント\ 10 A・75 mV}] (5.2,0.6) -- (8.2,0.6);
 \draw[dcn, -latex] (1.4,0.6) -- (0.2,0.6) node[left, align=right]{\lbl{N（−）}\\[-2pt]\sml{電源の基板}};
@@ -389,19 +393,22 @@
 \draw (13.2,-3.5) |- (B1.-) (13.2,-3.5) |- (B2.-);
 \draw (B1.+) -- (14.4,0 |- B1.+) \hopdown(14.4,0 |- B2.-) -- (14.4,0 |- B2.+) node[circ]{} -- (B2.+);
 \draw[lv] (12.4,-6.6) node[above]{\lbl{5 V}} -- (12.4,-6.9);
-\draw (12.4,-6.9) to[pR, name=VR, l_=\sml{止める電流を決める}] (12.4,-8.7) node[ground]{};
+\draw (12.4,-6.9) to[pR, name=VR, l_=\sml{遮断電流の設定}] (12.4,-8.7) node[ground]{};
 \draw (VR.wiper) -| (14.4,0 |- B2.+);
-\draw[sig, line width=1.3pt, -latex] (B1.out) -- ++(1.6,0) node[right, align=left]{\lbl{SD の線へ（制御の基板）}\\[-2pt]\sml{過電流で Low。S3 が固まっていても止まる}};
-\draw[sig, -latex] (B2.out) -- ++(1.6,0) node[right, align=left]{\lbl{GPIO10（D7）へ}\\[-2pt]\sml{過電流で Low。S3 に知らせる}};
+\draw[sig, line width=1.3pt, -latex] (B1.out) -- ++(1.6,0) node[right, align=left]{\lbl{SD の線へ（制御の基板）}\\[-2pt]\sml{過電流で Low。S3 が動作不能でも停止する}};
+\draw[sig, -latex] (B2.out) -- ++(1.6,0) node[right, align=left]{\lbl{GPIO10（D7）へ}\\[-2pt]\sml{過電流で Low。S3 に通知する}};
 \board{(1.0,-9.6)}{(18.9,1.9)}{電流検出と保護の基板}
-\node[note] at (20.4,0.9) {%
-  ・止める電流・増幅率・フィルターの値は未定（回路図の「仮」）。\\
-  \ \ コイルの電流を測ってから決める\\
-  ・LM393 の出力は「Low に引く」だけなので、SD の線に直接つなげる。\\
-  \ \ A と B に分けるのは、SD と GPIO10 を互いに影響させないため\\
-  ・MCP6002 と LM393 の電源は 5 V。それぞれに 0.1 µF を付ける\\
-  ・S3 は過電流を受けると停止を覚えておき、RESET するまで動かさない\\
-  ・リレーでコイルを飛ばすとき（6 枚目）は、この保護を必ず付ける};
+\node[note] at (20.4,1.7) {%
+  ・遮断電流・増幅率・フィルターの定数は未定である（図中の「仮」）。\\
+  \ \ コイルの電流を測定してから決定する\\
+  ・LM393 の出力はオープンコレクターで、Low に引く動作だけを行う。\\
+  \ \ このため、SD の線に直接接続できる\\
+  ・A と B の 2 回路に分けるのは、SD と GPIO10 の相互の影響を防ぐ\\
+  \ \ ためである\\
+  ・MCP6002 と LM393 の電源は 5 V とし、それぞれに 0.1 µF を付ける\\
+  ・S3 は過電流を検出すると停止状態を保持し、RESET を受けるまで\\
+  \ \ 動作しない\\
+  ・リレーでコイルをバイパスする場合（6 枚目）は、この保護が必須である};
 
 \end{circuitikz}
 
@@ -409,7 +416,7 @@
 % 6 枚目：コイルとリレー（decisions/013）
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-1.2,5.0)}{6. コイルのつなぎ方と、飛ばすリレー}{コイル 60 個を相ごとに 20 個ずつ直列につなぐ（円のコース）。リレーはコイルと並列に入れ、台車のいないまとまりを飛ばす}
+\sheet{(-1.2,5.0)}{6. コイルの接続とバイパス用リレー}{コイル 60 個を、相ごとに 20 個ずつ直列に接続する（円のコース）。リレーはコイルと並列に接続し、台車のいないまとまりをバイパスする}
 %---- まとまりの枠 ----
 \foreach \i in {1,...,5}{
   \pgfmathsetmacro\xs{3.0+5.2*(\i-1)}
@@ -429,7 +436,7 @@
     \end{scope}
     \node[anchor=south, inner sep=1pt] at (\xs+0.75,\y+1.13) {\sml{CH\ch}};}}
 \draw[line width=1.2pt] (29.0,0) -- (29.0,-6.0) (29.0,-3.0) node[circ]{};
-\node[anchor=west, align=left] at (29.15,-3.0) {\ttl{中性点}\\[-1pt]\sml{スター結線は}\\[-3pt]\sml{1 つだけ}};
+\node[anchor=west, align=left] at (29.15,-3.0) {\ttl{中性点}\\[-1pt]\sml{スター結線は}\\[-3pt]\sml{1 か所}};
 \node[rotate=90, anchor=south] at (-0.75,-3.0) {\lbl{インバーターから}};
 \draw[latex-latex, cF!80!black, line width=0.7pt] (3.0,-7.45) -- node[below, inner sep=2pt]{\sml{60 cm（コイル 12 個：各相 4 個）}} (6.6,-7.45);
 
@@ -439,7 +446,7 @@
   \node[align=center] at (3.7,-2.9) {\ttl{ULN}\\[-2pt]\ttl{2803}};
   \foreach \t/\b/\n in {0.7/-2.75/1, -3.25/-7.2/2}{
     \draw[fill=white, line width=1pt] (7.6,\b) rectangle (13.2,\t);
-    \node[rotate=90, align=center, inner sep=0pt] at (11.8,0.5*\t+0.5*\b) {\ttl{\n\ 枚目（8 個入り）}\\[-1pt]\sml{ジャンパーは全部 Low}};
+    \node[rotate=90, align=center, inner sep=0pt] at (11.8,0.5*\t+0.5*\b) {\ttl{\n\ 枚目（8 個入り）}\\[-1pt]\sml{ジャンパーはすべて Low}};
     \draw[lv] (13.2,\t-0.7) node[left, inner sep=2pt, black]{\sml{DC+}} -- (13.45,\t-0.7) node[right, inner sep=2pt]{\lbl{5 V}};
     \draw[cN] (13.2,\t-2.0) node[left, inner sep=2pt]{\sml{DC$-$}} -- (13.7,\t-2.0) node[ground]{};}
   \foreach \i/\g/\d/\pi/\po/\y in {1/1/A0/1/18/0.1, 2/2/A1/2/17/-1.15, 3/4/A3/3/16/-2.4, 4/11/A4/4/15/-4.65, 5/12/A5/5/14/-5.9}{
@@ -464,8 +471,8 @@
     \draw (0.4,1.9) to[tvsD] (7.6,1.9);
   \end{scope}
   \node[anchor=south, inner sep=2pt] at (2.55,1.0) {\sml{COM}}; \node[anchor=south, inner sep=2pt] at (5.5,1.0) {\sml{NO}};
-  \node[anchor=west, inner sep=2pt] at (8.9,1.9) {\sml{双方向 TVS（P6KE39CA。8 枚目）}}; \node[anchor=west, inner sep=2pt] at (8.9,1.0) {\sml{リレーの接点 CH1（\textbf{NC は使わない}）}}; \node[anchor=west, inner sep=2pt] at (8.9,0) {\sml{コイル（0.9 mm を 70 回、1 個 約 0.21 $\Omega$）}};
-  \board{(-1.2,-1.0)}{(14.6,2.6)}{1 か所のくわしい図（まとまり 1 の U 相）。ほかの 14 か所も同じ}
+  \node[anchor=west, inner sep=2pt] at (8.9,1.9) {\sml{双方向 TVS（P6KE39CA。8 枚目）}}; \node[anchor=west, inner sep=2pt] at (8.9,1.0) {\sml{リレーの接点 CH1（\textbf{NC は使用しない}）}}; \node[anchor=west, inner sep=2pt] at (8.9,0) {\sml{コイル（0.9 mm を 70 回、1 個 約 0.21 $\Omega$）}};
+  \board{(-1.2,-1.0)}{(14.6,2.6)}{1 か所の詳細（まとまり 1 の U 相）。ほかの 14 か所も同様}
 \end{scope}
 
 %---- 例 ----
@@ -476,11 +483,11 @@
     \ifnum\st=1
       \draw[phU, line width=2.2pt] (\xs,0) to[L] (\xs+2.0,0);
       \begin{scope}[line width=0.8pt] \draw[gray] (\xs,0) -- (\xs,1.0) (\xs+2.0,0) -- (\xs+2.0,1.0); \ryopen{\xs}{1.0}{2.0}{gray} \end{scope}
-      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{使う}\\[-1pt]\sml{リレー OFF}};
+      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{使用}\\[-1pt]\sml{リレー OFF}};
     \else
       \draw[gray, line width=0.8pt] (\xs,0) to[L] (\xs+2.0,0);
       \begin{scope}[line width=2.2pt] \draw[phU] (\xs,0) -- (\xs,1.0) (\xs+2.0,0) -- (\xs+2.0,1.0); \ryclose{\xs}{1.0}{2.0}{phU} \end{scope}
-      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{飛ばす}\\[-1pt]\sml{リレー ON}};
+      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{バイパス}\\[-1pt]\sml{リレー ON}};
     \fi
     \draw[phU, line width=2.2pt] (\xs+2.0,0) -- (\xs+2.75,0);
     \node at (\xs+1.0,-1.75) {\sml{まとまり \i}};}
@@ -488,28 +495,28 @@
   \node[chip, fill=cP!10, minimum width=1.9cm, minimum height=0.6cm] (CAR) at (5.75,2.0) {\sml{台車（磁石の列 19 cm）}};
   \draw[-latex, cR, line width=1pt] (CAR.east) -- ++(0.8,0) node[right, inner sep=2pt]{\sml{進む向き}};
   \node[anchor=west] at (14.45,0) {\sml{中性点へ}};
-  \board{(-0.6,-2.2)}{(16.2,2.6)}{例：台車がまとまり 2 と 3 の境目にいるとき（U 相だけ。太い線が電流の通り道）}
+  \board{(-0.6,-2.2)}{(16.2,2.6)}{例：台車がまとまり 2 と 3 の境目にある場合（U 相のみ。太線は電流の経路）}
 \end{scope}
 
 \node[note] at (-1.2,-20.9) {%
-  ・リレーが OFF（電源が入っていない・付けていない）なら、全部のコイルを使う。リレーを付けるのは後でよい\\
-  ・5 つ全部を同時に飛ばさない（U・V・W が中性点で直接つながり、短絡する）。2 つ以上を必ず使うように、プログラムで決める\\
-  ・接点は COM と NO につなぐ。\textbf{NC につなぐと、リレーの電源がないときに全部を飛ばし、短絡する}\\
-  ・リレーを付けるときは、過電流の保護（5 枚目）も必ず付ける\\
-  ・図は相ごとにまとめて描いた。コースの上では U V W U V W … の順に並ぶ};
+  ・リレーが OFF のとき（電源なし・未実装を含む）は、すべてのコイルを使用する。このため、リレーは後から追加できる\\
+  ・5 つのまとまりを同時にバイパスしてはならない（U・V・W が中性点で直接つながり、短絡する）。プログラムは、常に 2 つ以上を使用する\\
+  ・接点は COM と NO に接続する。\textbf{NC に接続すると、リレーの電源がないときに全体がバイパスされ、短絡する}\\
+  ・リレーを使用する場合は、過電流保護（5 枚目）が必須である\\
+  ・図では、相ごとにまとめて示す。実際のコースでは、コイルは U V W U V W … の順に並ぶ};
 \node[note] at (14.8,-20.9) {%
-  ・図の U・V・W は、インバーターの出口の名前。V は W のコイルへ、W は V のコイルへつなぐ（決定 010）\\
-  ・モジュールは 5 V・8 個入りを 2 枚（16 個入り 1 枚でも、CH の番号は同じ）。届いたら、まず調べる（docs の「リレーの確かめ方」）\\
-  ・ジャンパーは 16 か所とも Low 側にする。ULN2803 は Low に引くだけなので、High 側のままでは動かない\\
-  ・リレーが 12〜14 個しかないときは、1 周を 4 つ（75 cm・各相 5 個ずつ）に分ける（決定 013）\\
-  ・最初の試験用レールは、各相 3 個の直列だけ。リレーもまとまりもない（決定 008）};
+  ・図の U・V・W は、インバーターの出力の名称である。V は W 相のコイルに、W は V 相のコイルに接続する（決定 010）\\
+  ・モジュールは 5 V・8 個入りを 2 枚使用する（16 個入り 1 枚でも、CH の番号は同じ）。接続の前に、docs の「リレーの確かめ方」に従って検査する\\
+  ・ジャンパーは 16 か所とも Low 側に設定する。ULN2803 は Low に引く動作だけを行うため、High 側の設定では動作しない\\
+  ・リレーが 12〜14 個の場合は、1 周を 4 つのまとまり（75 cm・各相 5 個）に分ける（決定 013）\\
+  ・最初の試験用レールは各相 3 個の直列で、リレーとまとまりの区分はない（決定 008）};
 \end{circuitikz}
 
 %============================================================================
 % 7 枚目：台車
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-9.8,8.0)}{7. 台車}{センサーを読み、位置と速度を 1 ms ごとに地上へ送る。台車に駆動用の電力は送らない（磁石だけで動く）}
+\sheet{(-9.8,8.0)}{7. 台車}{センサーの値から位置と速度を求め、1 ms ごとに地上へ送信する。推進には永久磁石を使用し、台車への駆動用電力の供給は行わない}
 \draw[fill=white, line width=1pt] (-2.2,-2.6) rectangle (2.2,3.2);
 \node[align=center] at (0.1,0.3) {\ttl{台車の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
 \foreach \y/\t in {2.8/3V3, 2.1/GPIO1, 1.5/GPIO2, 0.9/GPIO4, 0.3/GPIO5, -0.3/GPIO6, -0.9/GPIO7, -1.8/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
@@ -533,17 +540,17 @@
   \draw[cR, -latex, dashed, line width=0.7pt] (-9.0,\yy-0.25) -- (HA.west |- 0,\yy-0.25);}
 \node[anchor=north, align=center] at (-9.25,-1.9) {\sml{レール側の}\\[-3pt]\sml{マーカー磁石}\\[-3pt]\sml{76 mm おき}};
 \node[note] at (-9.6,-4.0) {%
-  ・ホールセンサーは 49E（SS49E）の同じ品を 6 個。1 番が後ろ。磁石は全部同じ向きにする（決定 009）\\
-  ・6 個とも ADC1 のピン（GPIO1〜10）につなぐ。ADC2（GPIO11〜20）は無線と取り合いになるので使わない\\
-  ・最初の試験は、センサーなしでもできる。IMU の基板は 3.3 V を作る IC が載っているので 5V ピンから動かす。AD0 は GND かつながないまま（番地 0x68）にする\\
-  ・S3 を電池から動かすつなぎ方（5V ピンか 3V3 ピンか、昇圧がいるか）は、電池を決めるときに一緒に決める};
+  ・ホールセンサーは、同一品番の 49E（SS49E）を 6 個使用する。1 番を後方とする。マーカー磁石は、すべて同じ向きに取り付ける（決定 009）\\
+  ・6 個とも ADC1 のピン（GPIO1〜10）に接続する。ADC2（GPIO11〜20）は無線と競合するため、使用しない\\
+  ・最初の試験は、センサーなしでも実施できる。IMU の基板は 3.3 V のレギュレーターを搭載しているため、5V ピンから給電する。AD0 は GND に接続するか、未接続とする（アドレス 0x68）\\
+  ・S3 を電池から給電する方法（5V ピンまたは 3V3 ピン、昇圧の要否）は、電池の選定時に決定する};
 \end{circuitikz}
 
 %============================================================================
-% 8 枚目：リレーを切り替えるときの電流と電圧（decisions/013 の「切り替えの瞬間」）
+% 8 枚目：リレーを切り替えるときの電流と電圧（decisions/013 の「切り替え時の電流と電圧」）
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-0.8,6.0)}{8. リレーを切り替える瞬間}{1 相・まとまり 1 つ分。太い線が電流の通り道。数字は計算値（電流 2.5 A。まとまり 1 つは 0.84 Ω・0.58 mH）}
+\sheet{(-0.8,6.0)}{8. リレー切り替え時の電流と電圧}{1 相・まとまり 1 つ分を示す。太線は電流の経路。数値は計算値（電流 2.5 A、まとまり 1 つあたり 0.84 Ω・0.58 mH）}
 % 3 つの場面の下絵：TVS（上）・接点（中）・コイル（下）
 \foreach \i/\xo in {1/0, 2/9.6, 3/19.2}{\begin{scope}[shift={(\xo,0)}]
   \draw[gray] (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) (1.2,1.4) node[circ, gray]{} (6.2,1.4) node[circ, gray]{};
@@ -552,36 +559,36 @@
   \draw[gray] (0,0) -- (1.2,0) node[circ, gray]{} to[L] (6.2,0) node[circ, gray]{} -- (7.4,0);\end{scope}}
 % ① 使っているとき
 \draw[phU, line width=2.2pt] (0,0) -- (1.2,0) to[L] (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
-\node[anchor=north, align=center] at (3.7,-0.7) {\sml{電流はコイルを通る。接点には流れていない}};
-\board{(-0.5,-2.0)}{(8.0,4.0)}{① 使う（接点は開いている）}
+\node[anchor=north, align=center] at (3.7,-0.7) {\sml{電流はコイルを流れ、接点には流れない}};
+\board{(-0.5,-2.0)}{(8.0,4.0)}{① 使用中（接点は開）}
 % ② 飛ばす
 \begin{scope}[shift={(9.6,0)}]
   \ryclose{1.2}{1.4}{5.0}{gray}
   \draw[phU, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,1.4) -- (6.2,1.4) -- (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
   \draw[phW, line width=1.2pt, -latex, rounded corners=5pt] (4.9,0.35) -- (5.85,0.35) -- (5.85,1.05) -- (1.55,1.05) -- (1.55,0.35) -- (2.6,0.35);
-  \node[phW, fill=cF!5, inner sep=1.5pt] at (3.7,0.72) {\sml{コイルに残った電流}};
-  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{残った電流は、コイルと接点を回って、約 0.7 ms で弱まる}\\[-1pt]\sml{\textbf{高い電圧は出ない。電源の短絡でもない}（残りのコイルが入っている）}};
-  \board{(-0.5,-2.0)}{(8.0,4.0)}{② 飛ばす（接点が閉じる瞬間）}
+  \node[phW, fill=cF!5, inner sep=1.5pt] at (3.7,0.72) {\sml{コイルの残留電流}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{残留電流はコイルと接点を循環し、約 0.7 ms で減衰する}\\[-1pt]\sml{\textbf{サージ電圧は発生しない}}\\[-1pt]\sml{残りのコイルが直列に入るため、電源は短絡しない}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{② バイパスの開始（接点が閉じる瞬間）}
 \end{scope}
 % ③ 使うに戻す
 \begin{scope}[shift={(19.2,0)}]
   \draw[cP, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) -- (6.9,0); \draw[cP, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
   \draw[phU, line width=1.2pt, -latex] (1.6,-0.42) -- (5.8,-0.42);
-  \node[cP, fill=cF!5, inner sep=1.5pt, anchor=south] at (3.7,1.82) {\sml{火花（約 14 V）か、TVS（約 40 V）を通る}};
-  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{コイルの電流は急に増えられないので、行き場のない電流が電圧を上げる}\\[-1pt]\sml{火花か TVS を通っている 25〜70 µs の間に、電流が\textbf{コイルへ移る}}};
-  \board{(-0.5,-2.0)}{(8.0,4.0)}{③ 使うに戻す（接点が開く瞬間）← 気をつける所}
+  \node[cP, fill=cF!5, inner sep=1.5pt, anchor=south] at (3.7,1.82) {\sml{火花（約 14 V）・TVS（約 40 V）}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{コイルの電流は急に増加できないため、接点間の電圧が上昇する}\\[-1pt]\sml{火花または TVS に流れる 25〜70 µs の間に、電流が\textbf{コイルへ移る}}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{③ バイパスの解除（接点が開く瞬間）：サージ電圧が発生}
 \end{scope}
 
 %---- 接点の電圧（③） ----
 \begin{scope}[shift={(1.2,-9.0)}, x=0.066cm, y=0.052cm]
   \draw[-latex] (0,0) -- (104,0) node[right, inner sep=2pt]{\sml{時間 [µs]}}; \draw[-latex] (0,0) -- (0,92);
-  \node[anchor=south, inner sep=2pt] at (0,92) {\sml{接点の電圧 [V]}};
+  \node[anchor=south, inner sep=2pt] at (0,92) {\sml{接点間の電圧 [V]}};
   \foreach \t in {0,25,50,75,100}{\draw (\t,0) -- (\t,-1.6) node[below, inner sep=1pt]{\sml{\t}};}
   \foreach \v in {20,40,60,80}{\draw[gray!40, line width=0.4pt] (0,\v) -- (102,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
-  \draw[gray, line width=1.4pt, -latex] (0,0) -- (1.2,90); \node[anchor=west, gray!60!black, inner sep=2pt] at (3,86) {\sml{TVS がなく、火花も出ないと、1,000 V を超える}};
-  \draw[cP, line width=1.8pt] (0,0) -- (0.4,42) -- (24,40) -- (24.6,3) -- (100,3); \node[anchor=west, cP, inner sep=2pt] at (26,46) {\sml{TVS だけが働いたとき（約 25 µs で終わる）}};
-  \draw[phU, line width=1.8pt] (0,0) -- (0.4,14) -- (69,15) -- (69.6,5) -- (100,5); \node[anchor=south west, phU!80!black, inner sep=2pt] at (27,15.5) {\sml{火花が出たとき（約 70 µs で消える）}};
-  \board{(-17,-13)}{(127,108)}{③ の接点の電圧}
+  \draw[gray, line width=1.4pt, -latex] (0,0) -- (1.2,90); \node[anchor=west, gray!60!black, inner sep=2pt] at (3,86) {\sml{TVS も火花もない場合（1,000 V を超える）}};
+  \draw[cP, line width=1.8pt] (0,0) -- (0.4,42) -- (24,40) -- (24.6,3) -- (100,3); \node[anchor=west, cP, inner sep=2pt] at (26,46) {\sml{TVS のみが動作した場合（約 25 µs で終了）}};
+  \draw[phU, line width=1.8pt] (0,0) -- (0.4,14) -- (69,15) -- (69.6,5) -- (100,5); \node[anchor=south west, phU!80!black, inner sep=2pt] at (27,15.5) {\sml{火花が発生した場合（約 70 µs で消滅）}};
+  \board{(-17,-13)}{(127,108)}{③ における接点間の電圧}
 \end{scope}
 %---- 電流の移り方（③） ----
 \begin{scope}[shift={(11.6,-9.0)}, x=0.12cm, y=1.7cm]
@@ -590,32 +597,39 @@
   \foreach \t in {0,10,20,30,40,50}{\draw (\t,0) -- (\t,-0.05) node[below, inner sep=1pt]{\sml{\t}};}
   \foreach \v in {1,2}{\draw[gray!40, line width=0.4pt] (0,\v) -- (51,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
   \draw[cP, line width=1.8pt] (0,2.5) -- (24.2,1.667); \draw[phU, line width=1.8pt] (0,0) -- (24.2,1.667) -- (50,1.667);
-  \node[anchor=west, cP, inner sep=2pt] at (10,2.42) {\sml{線の電流（残りのコイル）}}; \node[anchor=west, phU!80!black, inner sep=2pt] at (14,0.75) {\sml{つなぎ直したコイルの電流}};
-  \node[anchor=south west, inner sep=2pt] at (26,1.7) {\sml{同じ大きさになったら終わり}};
-  \board{(-6,-0.4)}{(62,3.3)}{③ の電流（TVS が働いたとき）}
+  \node[anchor=west, cP, inner sep=2pt] at (10,2.42) {\sml{線路の電流（残りのコイル）}}; \node[anchor=west, phU!80!black, inner sep=2pt] at (14,0.75) {\sml{バイパスを解除したコイルの電流}};
+  \node[anchor=south west, inner sep=2pt] at (26,1.7) {\sml{両者が一致した時点で移行完了}};
+  \board{(-6,-0.4)}{(62,3.3)}{③ における電流（TVS が動作した場合）}
 \end{scope}
 %---- 部品 ----
 \node[note, text=black] at (20.0,-3.7) {%
-  \lbl{\textbf{部品の選び方}}\\[3pt]
-  ・\textbf{TVS は P6KE39CA}（双方向）を、接点ごとに 1 個。COM と NO のすぐそばに付ける\\
-  ・33 V までは何もしない（母線は 30 V まで）。2.5 A なら 40 V 前後で止める\\
-  ・1 回に受け止めるのは最大 1.2 mJ。この品には十分に小さい\\
-  ・\textbf{RC スナバは付けない}。使っている間もずっと PWM がかかり、1 µF では\\
-  \ \ 1 か所 約 3 W の熱が出る。0.1 µF に減らすと、電圧を抑えきれない\\[4pt]
-  \lbl{\textbf{いちばん効くのは、電流を切ってから切り替えること}}\\[3pt]
-  ・電流が 0 なら、火花も電圧も出ない。TVS は、それができないときの備え\\
-  ・設定 \texttt{V\_HOTSWITCH} より遅いときは、プログラムが自動でそうする\\
-  ・4 m/s（約 14 km/h）にする。それより速いときは、流したまま切り替える\\[4pt]
-  \lbl{\textbf{本当に危ないのは次の 2 つ}（TVS では防げない）}\\[3pt]
-  ・まとまりを全部飛ばす → 電源の短絡。プログラムが断る。過電流の保護も要る\\
-  ・台車の下のコイルを飛ばす → 磁石が発電して、30 km/h で約 5 A 流れる};
+  \lbl{\textbf{部品の選定}}\\[3pt]
+  ・TVS には \textbf{P6KE39CA}（双方向）を使用し、接点ごとに 1 個、\\
+  \ \ COM–NO 間の直近に取り付ける\\
+  ・33 V までは動作せず（母線電圧は最大 30 V）、2.5 A 時に電圧を\\
+  \ \ 40 V 前後に制限する\\
+  ・1 回に吸収するエネルギーは最大 1.2 mJ で、許容値に対して十分小さい\\
+  ・\textbf{RC スナバは使用しない}。PWM が常時かかるため、1 µF では 1 か所\\
+  \ \ あたり約 3 W 発熱し、0.1 µF では電圧を抑えきれない\\[4pt]
+  \lbl{\textbf{基本対策：電流を切ってから切り替える}}\\[3pt]
+  ・電流が 0 なら、火花もサージ電圧も発生しない。TVS は、電流を\\
+  \ \ 切れない場合の保護用とする\\
+  ・速度が \texttt{V\_HOTSWITCH} 未満のときは、プログラムが自動で電流を\\
+  \ \ 切ってから切り替える\\
+  ・\texttt{V\_HOTSWITCH} は 4 m/s（約 14 km/h）に設定する。これより速いときは、\\
+  \ \ 通電したまま切り替える\\[4pt]
+  \lbl{\textbf{TVS では防げない危険}}\\[3pt]
+  ・5 つのまとまりをすべてバイパスした場合：電源が短絡する。\\
+  \ \ プログラム側で拒否するが、過電流保護も必要である\\
+  ・台車直下のまとまりをバイパスした場合：磁石による発電で、\\
+  \ \ 30 km/h 時に約 5 A 流れる};
 \end{circuitikz}
 
 %============================================================================
 % 9 枚目：円のコースのコイルの配線（上から見た図。decisions/013・010）
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-9.4,11.2)}{9. 円のコースのコイルの配線と、飛ばすスイッチ}{U・V・W の 3 本が入口から同じ向きに 1 周し、入口のすぐ隣で 1 つにまとまる（中性点）。外側のスイッチが、まとまりを飛ばすリレーの接点（15 個）}
+\sheet{(-9.4,11.2)}{9. 円のコースのコイルの配線とバイパス用スイッチ}{U・V・W の 3 本を入口から同じ向きに 1 周させ、入口に隣接する位置で 1 点に接続する（中性点）。外側のスイッチは、まとまりをバイパスするリレーの接点（15 個）を示す}
 %---- 上から見た図：60 個のコイル。時計回りに 1 番から 60 番。入口は 264 度の所 ----
 \foreach \i in {1,...,5}{
   \pgfmathsetmacro\a{264-72*(\i-1)}
@@ -633,8 +647,8 @@
 \node[anchor=north, align=center] at (-2.1,-9.5) {\sml{\textbf{入口}（インバーターから）}};
 \foreach \a/\c/\r in {277.75/phU/6.05, 271.75/phV/6.35, 265.75/phW/6.65}{\draw[\c, line width=1.5pt] (\a:\r) -- (\a:8.6) -- (0.75,-9.5);}
 \fill (0.75,-9.5) circle (0.12);
-\node[anchor=west, align=left, inner sep=2pt] at (0.95,-9.6) {\ttl{中性点}\\[-1pt]\sml{3 本をつなぐだけ。GND にはつながない}};
-% 飛ばすスイッチ（リレーの接点）：まとまり \i の、相ごとの「入口側」と「出口側」の間に 1 個ずつ。\ph は 相の色/線の半径/スイッチの半径/境目でのずらし/まとまり 1 の始まり/まとまり 5 の終わり
+\node[anchor=west, align=left, inner sep=2pt] at (0.95,-9.6) {\ttl{中性点}\\[-1pt]\sml{3 本を接続する。GND には接続しない}};
+% バイパス用スイッチ（リレーの接点）：まとまり \i の、相ごとの「入口側」と「出口側」の間に 1 個ずつ。\ph は 相の色/線の半径/スイッチの半径/境目でのずらし/まとまり 1 の始まり/まとまり 5 の終わり
 \foreach \c/\r/\q/\d/\b/\e in {phU/6.05/7.35/2.2/262.25/-82.25, phV/6.35/7.75/0/256.25/-88.25, phW/6.65/8.15/-2.2/250.25/-94.25}{
   \foreach \i in {1,...,4}{\pgfmathsetmacro\a{264-72*\i+\d}
     \draw[\c, line width=0.9pt] (\a:\r) -- (\a:\q); \fill[\c] (\a:\r) circle (0.07) (\a:\q) circle (0.07);}
@@ -647,10 +661,10 @@
     \draw[\c, line width=1pt, fill=white] ({\m+1.9}:\q) circle (0.075) ({\m-1.9}:\q) circle (0.075);}}
 \foreach \i/\ch in {1/{CH1〜3}, 2/{CH4〜6}, 3/{CH7〜9}, 4/{CH10〜12}, 5/{CH13〜15}}{
   \pgfmathsetmacro\a{228-72*(\i-1)} \pgfmathsetmacro\t{\i==3 ? 8.85 : 9.2}
-  \node[align=center, cS] at (\a:\t) {\sml{\textbf{\i\ を飛ばす}}\\[-3pt]\sml{\ch}};}
-\node[align=center] at (0.1,0.35) {\ttl{外側のスイッチ ＝ リレーの接点}\\[1pt]\sml{開いている：コイルを通る（使う）}\\[-2pt]\sml{閉じる：コイルを通らない（飛ばす）}\\[-2pt]\sml{同じまとまりの 3 個は、いつも一緒に動く}};
-\draw[-latex, cR, line width=1pt] (208:2.75) arc (208:176:2.75); \node[cR, anchor=west, inner sep=2pt] at (-2.25,-1.15) {\sml{線をたどる向き（時計回り）}};
-\node[align=center, cR] at (0,-3.75) {\sml{1 と 5 の間は}\\[-3pt]\sml{つながない}};
+  \node[align=center, cS] at (\a:\t) {\sml{\textbf{\i\ をバイパス}}\\[-3pt]\sml{\ch}};}
+\node[align=center] at (0.1,0.35) {\ttl{外側のスイッチ：リレーの接点}\\[1pt]\sml{開：電流はコイルを流れる（使用）}\\[-2pt]\sml{閉：電流は接点を流れる（バイパス）}\\[-2pt]\sml{同じまとまりの 3 個は、同時に動作する}};
+\draw[-latex, cR, line width=1pt] (208:2.75) arc (208:176:2.75); \node[cR, anchor=west, inner sep=2pt] at (-2.25,-1.15) {\sml{配線の進む向き（時計回り）}};
+\node[align=center, cR] at (0,-3.75) {\sml{1 と 5 の間は}\\[-3pt]\sml{接続しない}};
 
 %---- 拡大図：1 個ずつのつなぎ方 ----
 \begin{scope}[shift={(13.2,6.2)}]
@@ -669,30 +683,32 @@
     \draw[\c, line width=1.3pt] (-1.5,\y) node[left, inner sep=2pt]{\ttl{\n}} -- (1.6*\j-0.3,\y) (1.6*\j+0.3,\y) -- (1.6*\j+4.5,\y) (1.6*\j+5.1,\y) -- (9.0,\y) (10.2,\y) -- (1.6*\j+10.9,\y) (1.6*\j+11.5,\y) -- (16.2,\y);
     \draw[\c, line width=1.3pt, dotted] (9.0,\y) -- (10.2,\y);}
   \draw[line width=1.3pt] (16.2,-1.4) -- (16.2,-2.4); \fill (16.2,-1.9) circle (0.1); \node[anchor=west] at (16.3,-1.9) {\ttl{中性点}};
-  \board{(-2.3,-3.0)}{(18.0,1.6)}{拡大図：「終」を、3 個先（同じ相）の「始」へつなぐ。これを 20 個ぶんくり返す}
+  \board{(-2.3,-3.0)}{(18.0,1.6)}{拡大図：「終」を、3 個先（同じ相）の「始」に接続し、各相 20 個を直列にする}
 \end{scope}
 
 %---- 説明 ----
 \node[note, text=black] at (11.0,2.1) {%
-  \lbl{\textbf{つなぎ方の決まり}}\\[3pt]
-  ・コイルは 60 個とも\textbf{同じ向きに巻き、同じ面を上}にする。巻き始め（始）と巻き終わり（終）に印を付ける\\
-  ・1 個でも逆につなぐと、そのコイルだけ逆向きに押す。始と終を入れ替えれば直る\\
-  ・コイルの線を約 20 cm 残しておくと、次のコイルまで届き、つなぎ目が 1 か所で済む\\
-  ・この図の U・V・W はコイルの名前。インバーターの出口とは、\textbf{V と W を入れ替えて}つなぐ（V → W のコイル、W → V のコイル。決定 010）\\
-  ・時計回りでも、反時計回りでもよい。番号が増える向きが、台車の「前」になる\\[5pt]
-  \lbl{\textbf{飛ばすスイッチ（リレー）の入れ方}}\\[3pt]
-  ・まとまりの「間」ではなく、\textbf{まとまり 1 つずつに、並列に}入れる。5 つのまとまり × 3 相 ＝ 15 個\\
-  ・まとまり 1 は「入口」と「1・2 の境目」の間、まとまり 5 は「4・5 の境目」と「中性点」の間\\
-  ・\textbf{1 と 5 の間には何も入れない}。隣り合っているが、線の始まりと終わりなので、つなぐと 1 周を全部飛ばして短絡する\\
-  ・リレーへ行く線は 16 本：入口 3 本 ＋ 境目 4 か所 × 3 本 ＋ 中性点 1 本。境目は 12・24・36・48 番の後\\
-  ・境目では、U・V・W とも「終」から次の「始」へ行く線が通っている。その 3 本から 1 本ずつ出す\\
-  ・台車が 5 から 1 へ移るときは、5 と 1 のスイッチを両方開けて（使って）通る。ほかの境目と同じ動き\\
-  ・リレーを後から付けるなら、境目のつなぎ目を端子台にしておくだけでよい\\[5pt]
-  \lbl{\textbf{つないだ後に確かめること}（インバーターへつなぐ前）}\\[3pt]
-  ・中性点をまとめる前：U・V・W の間が導通しない。各相の入口から出口まで 約 4.2 Ω（計算値）\\
-  ・中性点をまとめた後：U–V・V–W・W–U が、3 つとも 約 8.4 Ω\\
-  ・向き（床の磁石を付ける前に）：1 相ずつ 0.5 A（約 2 V）の直流を流し、方位磁針を 20 個のコイルに順に近づける。\\
-  \ \ \textbf{全部同じ極を指せば合格}};
+  \lbl{\textbf{コイルの接続}}\\[3pt]
+  ・コイルは 60 個とも\textbf{同じ向きに巻き、同じ面を上}にして取り付ける。巻き始め（始）と巻き終わり（終）に印を付ける\\
+  ・逆に接続したコイルは、推力が逆向きになる。この場合は、始と終を入れ替える\\
+  ・コイルの引き出し線を約 20 cm 残すと、次のコイルまで直接届き、接続箇所を 1 か所にできる\\
+  ・図の U・V・W は、コイルの相の名称である。インバーターとは \textbf{V と W を入れ替えて}接続する\\
+  \ \ （出力 V は W 相のコイル、出力 W は V 相のコイル。決定 010）\\
+  ・配線の向きは、時計回り・反時計回りのどちらでもよい。コイルの番号が増える向きが、台車の前進方向になる\\[5pt]
+  \lbl{\textbf{バイパス用スイッチ（リレー）の接続}}\\[3pt]
+  ・スイッチは、まとまりの間ではなく、\textbf{各まとまりと並列に}接続する。数は、5 つのまとまり × 3 相 ＝ 15 個である\\
+  ・まとまり 1 のスイッチは「入口」と「1・2 の境目」の間、まとまり 5 のスイッチは「4・5 の境目」と「中性点」の間に接続する\\
+  ・\textbf{まとまり 1 と 5 の間には、何も接続しない}。両者は隣り合うが、配線の始点と終点である。接続すると、1 周全体が\\
+  \ \ バイパスされて短絡する\\
+  ・リレーへの引き出し線は 16 本とする（入口 3 本、境目 4 か所 × 3 本、中性点 1 本）。境目は、コイル 12・24・36・48 番の後である\\
+  ・各境目では、U・V・W の「終」と次の「始」を結ぶ線から、1 本ずつ引き出す\\
+  ・台車がまとまり 5 から 1 へ移動するときは、5 と 1 のスイッチを両方とも開く。動作は、ほかの境目と同じである\\
+  ・リレーを後から追加する場合は、境目の接続部を端子台にしておく\\[5pt]
+  \lbl{\textbf{配線後の検査}（インバーターへの接続前）}\\[3pt]
+  ・中性点の接続前：U・V・W の相互間に導通がないこと。各相の入口から出口までの抵抗が、約 4.2 Ω（計算値）であること\\
+  ・中性点の接続後：U–V・V–W・W–U の抵抗が、いずれも約 8.4 Ω（計算値）であること\\
+  ・巻き方向（床の磁石の取り付け前）：1 相ずつ 0.5 A（約 2 V）の直流を流し、方位磁針を 20 個のコイルに順に近づける。\\
+  \ \ \textbf{すべて同じ極を指すこと}};
 \end{circuitikz}
 
 \end{document}
