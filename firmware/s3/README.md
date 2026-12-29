@@ -428,7 +428,7 @@ python scripts/inv_check.py
 
 ```
 python scripts/vf_check.py       # 約 15 秒。地上だけでよい
-python scripts/ina_check.py      # 約 20 秒。同上。INA226 はなくてもよい
+python scripts/ina_check.py      # 約 20 秒。同上。INA226 はなくてもよい。操作アプリは切断しておく
 python scripts/sync_check.py     # 約 1 分。円のコース。2 台とも USB でつなぐ
 python scripts/relay_check.py    # 約 1 分。円のコースで、台車のいないコイルを飛ばすリレー。同上
 python scripts/ring_check.py     # 約 1 分。円のコースで 30 km/h。同上
