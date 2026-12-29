@@ -16,6 +16,21 @@
 
 全 9 枚をまとめた PDF は [system_circuit.pdf](system_circuit.pdf) である。
 
+## 印刷用の PDF
+印刷する場合は、[system_circuit_print.pdf](system_circuit_print.pdf)（A4・5 ページ）を使用する。9 枚の図と説明文をすべて含む。
+
+| ページ | 図 | 用紙の向き |
+|---|---|---|
+| 1 | 1 全体 | 横 |
+| 2 | 2 電源、3 インバーター | 横 |
+| 3 | 4 制御、5 過電流保護 | 縦 |
+| 4 | 6 コイルとリレー、8 切り替えの瞬間 | 縦 |
+| 5 | 9 コイルの配線、7 台車 | 横 |
+
+- 倍率は「実際のサイズ」（100 %）とし、カラーで印刷する。U・V・W の線は色で区別しているため、白黒では 9 の図を読み取りにくい
+- 最も小さい文字は、A4 で約 5 pt である。大きい文字が必要な場合は、A3 に拡大する（141 %、約 7 pt）
+- 各ページの左下の日付は、PDF を生成した日である
+
 ![全体](1_全体.png)
 
 ## コイルとリレー（6 枚目）
@@ -50,7 +65,7 @@
 - 非常停止スイッチは、押すと閉じる接点である。このため、**配線が断線すると動作しない**。使用の前に毎回、押して停止することを確認する
 
 ## 変更方法
-PDF と PNG は `system_circuit.tex` から生成する。直接編集しない。
+PDF と PNG は `system_circuit.tex` から生成する。直接編集しない。図を変更した場合は、印刷用の PDF も生成し直す。
 
 - ピンを変更した場合は、`firmware/s3` の定義（`src/ground/pwm3.h`・`sections.h`・`console.h`、`src/bridge/main.cpp`、`src/cart/adc.h`・`imu.h`）と 4・6・7 枚目を一致させる
 - 部品を変更した場合は、[材料表](../../docs/材料表.md) も一致させる
@@ -59,7 +74,14 @@ PDF と PNG は `system_circuit.tex` から生成する。直接編集しない�
 
 ```
 python circuit/build.py system      # PDF と PNG を生成する（約 15 秒）
+python circuit/build.py print       # 印刷用の PDF を生成する（約 15 秒）
 ```
+
+印刷用の PDF は、同じ `system_circuit.tex` を文字を大きくして組み、`system_circuit_print.tex` で切り出して並べたものである。
+
+- 文字の倍率は `\printfont{倍率}`、印刷用だけの位置と改行は `\pp{ふだん}{印刷用}` で指定する。どちらも `system_circuit.pdf` には影響しない
+- 切り出す範囲と置く位置は、`system_circuit_print.tex` の `\piece` で指定する
+- `build.py print` は、印刷されない線や文字、切り口にかかる線や文字、余白へのはみ出し、図どうしの重なりを検査する。問題がある場合は、その場所を表示して終了する
 
 ### 準備（PC ごとに 1 回）
 1. LuaLaTeX をインストールする（次のいずれか）

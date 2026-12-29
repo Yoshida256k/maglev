@@ -13,7 +13,7 @@
 | 操作アプリ（`app/web/`。GitHub Pages で公開） | `app/README.md` の「コードの構成」と、該当する `js/` のファイル | `python app/pc/launch_web.py --no-browser` → http://127.0.0.1:8765/ 、`tools/compare_app.mjs`（オシロの画面の変更前後の比較）、`tools/check_drive.mjs`（S3 用の走行の画面の操作） |
 | CAD・図（`cad/`、CadQuery） | `cad/README.md` | `.venv` の Python で `cad/plan2_floor_drive/` の `check_clearance.py`（直線のレールは `check_clearance_straight.py`） |
 | 最初の試験用レール（`cad/test_rail/`、メンバーの CAD ＋台車。テスト用の台車は `disc_cart.py`） | `cad/test_rail/README.md`、`docs/decisions/008_最初の試験用レール.md`・`011_テストは手持ちの丸磁石で走らせる.md` | `.venv` の Python で `check_clearance.py` と `forces.py`（メンバーの STEP が `parts/` に要る。Git にはなく、Releases の `cad-test-rail-2026-12-27` にある。取り方は README） |
-| 回路図（`circuit/`、circuitikz） | `circuit/system/README.md` | `.venv` の Python で `circuit/build.py`。PNG を目で見て、ピンを `firmware/s3` の定義と突き合わせる |
+| 回路図（`circuit/`、circuitikz） | `circuit/system/README.md` | `.venv` の Python で `circuit/build.py`（印刷用の A4・5 ページも作り直される）。PNG を目で見て、ピンを `firmware/s3` の定義と突き合わせる |
 | 実機の試験（電気を入れる順番・合格の目安） | `docs/休み明けの手順書.md` | 命令とピンを `firmware/s3` と突き合わせる |
 | **実機の試験・記録の分析・30 km/h の検討**（`tools/bench.mjs`、`runs/`） | `docs/実機試験の進め方_AI向け.md`（**動かす前に必ず**）、`docs/30km毎時への道.md` | `node tools/bench.mjs calibrate --sim --dry`。実機は、人がそばにいて、非常停止を押して戻してもらったときだけ |
 | 寸法・コイル・電源・部品 | `docs/要求仕様_ハード.md`、`docs/材料表.md` | – |

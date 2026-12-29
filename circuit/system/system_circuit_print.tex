@@ -1,0 +1,95 @@
+% 回路全体の印刷用：system_circuit.tex の 9 枚を、A4 の 5 ページに並べ直す
+% ビルド: python circuit/build.py print
+% 図は system_circuit.tex を印刷用に組んだもの（parts.pdf。\PRINTMODE）から切り出す。図の中身は、ここでは変えない
+\documentclass[multi={tikzpicture}, border=0pt]{standalone}
+\usepackage{luatexja-fontspec}
+\IfFontExistsTF{Noto Sans CJK JP}{\newcommand{\jpfont}{Noto Sans CJK JP}}{\newcommand{\jpfont}{BIZ UDGothic}}
+\setmainjfont{\jpfont}
+\setsansjfont{\jpfont}
+\usepackage{tikz}
+\pdfvariable suppressoptionalinfo 15        % ビルドした PC のフォルダ名などを PDF に残さない
+\definecolor{cF}{HTML}{607D8B}
+
+% 見出し：parts.sheets（system_circuit.tex の \sheet から書き出したもの）を読む
+\newcommand{\zu}[1]{\unskip 図 #1}
+\def\splittitle#1. #2\relax#3{\expandafter\gdef\csname T#1\endcsname{#2}\expandafter\gdef\csname S#1\endcsname{#3}}
+\newcommand{\sheetdef}[2]{\splittitle#1\relax{#2}}
+\input{parts.sheets}
+
+% 単位は mm。原点は左上、y は下向き
+\newenvironment{paper}[3]{\begin{tikzpicture}[x=1mm, y=-1mm, font=\sffamily]
+  \useasboundingbox (0,0) rectangle (#1,#2);
+  \node[anchor=south west, inner sep=0pt, text=cF!80!black, font=\sffamily\fontsize{6}{7}\selectfont] at (7,#2-6) {浮いてるミニ四駆　回路図（印刷用）　\the\year-\ifnum\month<10 0\fi\the\month-\ifnum\day<10 0\fi\the\day};
+  \node[anchor=south east, inner sep=0pt, text=cF!80!black, font=\sffamily\fontsize{6}{7}\selectfont] at (#1-7,#2-6) {#3 / 5 ページ};
+}{\end{tikzpicture}}
+% \titl{x}{y}{幅}{図の番号}{追加の文}。説明文が長い図は、\titl の前に \nextline を書き、説明文を次の行から始める
+\newcommand{\titlegap}{\quad}
+\newcommand{\nextline}{\renewcommand{\titlegap}{\\[1pt]}}
+\newcommand{\titl}[5]{\node[anchor=north west, inner sep=0pt, text width=#3mm, align=left] at (#1,#2)
+  {{\fontsize{11}{12.5}\selectfont\bfseries 図 #4　\csname T#4\endcsname}\titlegap{\fontsize{6.6}{8.4}\selectfont\spaceskip=0pt\relax\csname S#4\endcsname #5\par}};}
+% \piece{x}{y}{図の番号}{左}{上}{右}{下}{倍率}：切り出す範囲は、parts.pdf を 150 dpi の画像にしたときの画素（1 画素 = 0.48 bp）
+\newsavebox{\whole}
+\newcommand{\piece}[8]{\sbox{\whole}{\includegraphics[page=#3]{parts.pdf}}%
+  \edef\vp{\fpeval{#4*0.48} \fpeval{\ht\whole/1bp-#7*0.48} \fpeval{#6*0.48} \fpeval{\ht\whole/1bp-#5*0.48}}%
+  \node[anchor=north west, inner sep=0pt] at (#1,#2) {\scalebox{#8}{\expandafter\cut\expandafter{\vp}{#3}}};}
+\newcommand{\cut}[2]{\includegraphics[page=#2, viewport=#1, clip]{parts.pdf}}
+\newcommand{\sep}[3]{\draw[cF!55, line width=0.4pt] (#1,#2) -- ++(#3,0);}
+
+\begin{document}
+%---- 1 ページ：図 1（横） ----
+\begin{paper}{297}{210}{1}
+  \titl{7}{7}{283}{1}{。図 2・3 は 2 ページ、図 4・5 は 3 ページ、図 6・8 は 4 ページ、図 7・9 は 5 ページにある}
+  \piece{7}{20}{1}{20}{15}{2345}{1432}{0.718}
+\end{paper}
+%---- 2 ページ：図 2・3（横） ----
+\begin{paper}{297}{210}{2}
+  \titl{7}{7}{283}{2}{}
+  \piece{36}{12}{2}{18}{18}{1990}{895}{0.673}
+  \sep{7}{114}{283}
+  \titl{7}{117}{283}{3}{}
+  \piece{7}{124}{3}{20}{15}{2700}{622}{0.6235}
+  \piece{9}{190}{3}{100}{645}{1350}{722}{0.76}
+  \piece{174}{190}{3}{1385}{645}{2275}{722}{0.76}
+\end{paper}
+%---- 3 ページ：図 4・5（縦） ----
+\begin{paper}{210}{297}{3}
+  \titl{7}{7}{196}{4}{}
+  \piece{7}{13}{4}{18}{18}{1868}{1172}{0.625}
+  \piece{7}{137}{4}{55}{1225}{815}{1350}{0.78}
+  \piece{110}{137}{4}{1305}{1225}{2005}{1350}{0.78}
+  \sep{7}{156}{196}
+  \titl{7}{159}{196}{5}{}
+  \piece{7}{168}{5}{18}{18}{1600}{735}{0.73}
+  \piece{7}{259}{5}{160}{755}{975}{872}{0.82}
+  \piece{128}{259}{5}{1048}{755}{1568}{944}{0.82}
+\end{paper}
+%---- 4 ページ：図 6・8（縦） ----
+\begin{paper}{210}{297}{4}
+  \nextline
+  \titl{7}{7}{196}{6}{}
+  \piece{7}{17}{6}{20}{15}{1950}{640}{0.6}
+  \piece{7}{82}{6}{22}{715}{942}{1310}{0.66}
+  \piece{112}{82}{6}{944}{705}{1893}{962}{0.565}
+  \piece{112}{112}{6}{944}{1042}{1950}{1368}{0.53}
+  \piece{7}{150}{6}{22}{1398}{862}{1560}{0.72}
+  \piece{113}{150}{6}{1095}{1398}{1830}{1560}{0.72}
+  \sep{7}{172}{196}
+  \titl{7}{174.5}{196}{8}{}
+  \piece{7}{185}{8}{18}{18}{1680}{410}{0.69}
+  \piece{7}{233}{8}{50}{455}{622}{863}{0.7}
+  \piece{77}{233}{8}{690}{455}{1180}{863}{0.7}
+  \piece{138}{233}{8}{1228}{500}{1770}{915}{0.7}
+\end{paper}
+%---- 5 ページ：図 9・7（横） ----
+\begin{paper}{297}{210}{5}
+  \titl{7}{7}{283}{9}{}
+  \piece{7}{17}{9}{18}{18}{1165}{1165}{0.72}
+  \piece{7}{160}{9}{1212}{72}{2425}{382}{0.68}
+  \piece{151}{17}{9}{1220}{438}{2135}{1003}{0.7}
+  \sep{151}{87}{139}
+  \nextline
+  \titl{151}{90}{139}{7}{}
+  \piece{151}{101}{7}{20}{15}{1125}{588}{0.74}
+  \piece{151}{176}{7}{50}{625}{925}{772}{0.75}
+\end{paper}
+\end{document}
