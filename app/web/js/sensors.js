@@ -25,6 +25,10 @@ export function createSensors(root) {
     <div class="s-group">
       <h3>台車との無線・地上のボード <span class="pill s-out">–</span></h3>
       <div class="s-vals">${num("lag", "台車の値の古さ", "ms")}${num("v", "速度", "km/h")}${num("f", "周波数", "Hz")}${num("m", "強さ m")}${num("mlim", "m の上限")}${num("theta", "電気角", "°")}${num("amps", "電流（計算値）", "A")}${num("us", "計算時間の平均", "µs")}${num("usmax", "計算時間の最大", "µs")}${num("stop", "非常停止スイッチ")}</div>
+    </div>
+    <div class="s-group">
+      <h3>マイコンの温度 <span class="tag">チップの中</span></h3>
+      <div class="s-vals">${num("tcart", "台車", "℃")}${num("tground", "地上", "℃")}${num("tbridge", "通信用", "℃")}</div>
     </div>`;
   const text = (s, t) => { const e = $(s, root); if (e.textContent !== t) e.textContent = t; };
   const pill = (s, t, cls) => { text(s, t); $(s, root).className = `pill ${cls} ${s.slice(1)}`; };
@@ -58,7 +62,11 @@ export function createSensors(root) {
     pill(".s-imu", !ok ? "–" : !imu ? "見つからない" : k.clip === "1" ? "測れる範囲を超えた" : k.ion === "1" ? "使用中" : "正常", !imu ? "" : k.clip === "1" ? "warn" : "on");
     text(".s-rate", imu ? fix(k.rate, 1) : "–");
     text(".s-yaw", imu ? fix(k.yaw, 1) : "–");
-    text(".s-temp", imu ? (+k.temp).toFixed(1) : "–");
+    const deg = (v) => (+v ? (+v).toFixed(1) : "–");             // 0 は、まだ測っていないか、届いていない
+    text(".s-temp", imu ? deg(k.temp) : "–");
+    text(".s-tcart", ok && !old ? deg(k.chip) : "–");
+    text(".s-tground", live ? deg(d.chip_c) : "–");
+    text(".s-tbridge", live ? deg(d.bridge_c) : "–");
     ["ax", "ay", "az"].forEach((n, i) => text(`.s-${n}`, acc[i] === undefined ? "–" : fix(acc[i], 2)));
     text(".s-imunote", !ok ? "" : !imu ? "なくても、ほかの動きは変わりません。" : `${k.ical === "1" ? "" : "未校正なので、向きは止まっていても少しずつずれます。"}${+k.err ? `読み取りの失敗 ${k.err} 回。` : ""}`);
 

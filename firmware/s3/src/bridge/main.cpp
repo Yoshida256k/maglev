@@ -147,6 +147,14 @@ void loop() {
     told = ok;
     ble::send(ok ? "EVT BRIDGE GROUND 1" : "EVT BRIDGE GROUND 0");
   }
+  static uint32_t chipAt = 0;
+  if (millis() - chipAt >= 1000) {  // 自分のチップの温度を地上へ（画面に出すだけ）
+    chipAt = millis();
+    char s[24];
+    float t = temperatureRead();
+    snprintf(s, sizeof(s), "CHIP %.1f", t);
+    if (!isnan(t) && !viaUsb) toGround(s);
+  }
   static uint32_t rssiAt = 0;
   if (ble::ready() && millis() - rssiAt >= 1000) {  // 電波の強さ（画面に出すだけ）
     rssiAt = millis();

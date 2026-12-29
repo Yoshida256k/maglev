@@ -136,6 +136,7 @@ static bool IRAM_ATTR waitFree() {
 }
 
 static const uint32_t SENSORS_US = 100000;
+static std::atomic<int16_t> chip10{0};  // チップの温度 [0.1 ℃]。画面に出すだけ
 
 static void IRAM_ATTR telemetryTask(void *) {
   uint32_t seq = 0, sensorsAt = 0;
@@ -168,6 +169,7 @@ static void IRAM_ATTR telemetryTask(void *) {
       s.h = {proto::VERSION, proto::SENSORS};
       hall::fill(s);
       imu::fill(s);
+      s.chip_10 = chip10;
       if (waitFree() && tx.send(groundMac, &s, sizeof(s))) sensorsAt = now;
       continue;
     }
@@ -286,6 +288,8 @@ void loop() {
 
   if (millis() - lastReport >= 1000) {
     lastReport = millis();
+    float t = temperatureRead();
+    if (!isnan(t)) chip10 = (int16_t)lroundf(t * 10);
     printHeartbeat();
     Serial.printf("[cart] tele sent=%lu skip=%lu send_err=%lu tx_fail=%lu stuck=%lu restart=%lu text_retry=%lu text_lost=%lu text_dup=%lu\n",
                   (unsigned long)teleSent.exchange(0), (unsigned long)teleSkip.exchange(0),
