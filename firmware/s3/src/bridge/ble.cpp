@@ -193,6 +193,13 @@ void poll(void (*onLine)(const char *), void (*onLost)()) {
   pump();
 }
 
+int rssi() {
+  int h = conn;
+  if (h < 0) return 0;
+  BLEConnInfo i = server.getConnInfo(h);
+  return i ? i.getRSSI() : 0;
+}
+
 void printStatus() {
   int h = conn;
   BLEConnInfo i = h >= 0 ? server.getConnInfo(h) : BLEConnInfo();

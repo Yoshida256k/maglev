@@ -147,6 +147,14 @@ void loop() {
     told = ok;
     ble::send(ok ? "EVT BRIDGE GROUND 1" : "EVT BRIDGE GROUND 0");
   }
+  static uint32_t rssiAt = 0;
+  if (ble::ready() && millis() - rssiAt >= 1000) {  // 電波の強さ（画面に出すだけ）
+    rssiAt = millis();
+    char s[32];
+    int r = ble::rssi();
+    snprintf(s, sizeof(s), "EVT BRIDGE RSSI %d", r);
+    if (r) ble::send(s);
+  }
 
   if (!bleOk) led::show(led::RED);
   else if (!ok) led::show(led::YELLOW, led::SLOW);

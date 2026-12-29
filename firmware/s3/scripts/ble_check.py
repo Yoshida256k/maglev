@@ -121,6 +121,9 @@ async def run(g, c, b, relay):
     check("地上とつながっていることが届く", "GROUND 1" in await a.wait("EVT BRIDGE GROUND 1", 4))
     await asyncio.sleep(0.5)
     check("つないでいる間は、ほかからは見えない", await find(4) is None)
+    rs = [(t, int(x.split()[-1])) for t, x in a.lines if x.startswith("EVT BRIDGE RSSI")]   # ここまでで 4 秒以上たっている
+    gaps = [q[0] - p[0] for p, q in zip(rs, rs[1:])]
+    check("電波の強さが、1 秒ごとに届く", len(rs) >= 3 and all(0.7 < x < 1.4 for x in gaps) and all(-100 < v < -5 for _, v in rs), "・".join(str(v) for _, v in rs) + " dBm")
 
     # --- 中継 ---
     r = await a.ask("ID", "OK ID")

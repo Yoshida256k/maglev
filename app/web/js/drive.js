@@ -1,10 +1,11 @@
 // 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
-// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、脱調の見込みは slip.js、自動校正は autocal.js（計算は identify.js、記録は record.js）
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、小さいグラフは trend.js、脱調の見込みは slip.js、自動校正は autocal.js（計算は identify.js、記録は record.js）
 import { $, $$, kv } from "./util.js";
 import { createCourse } from "./course.js";
 import { forecast, RAIL_CART, RING_CART } from "./slip.js";
 import { coilCount, coilCurrent, createSpin, MT_PER_A } from "./field.js";
 import { createSensors } from "./sensors.js";
+import { createTrend } from "./trend.js";
 import { Talk, listRuns, fetchRun, thin, toCsv, isSim, SLOW_COLS } from "./record.js";
 import { autocal, undo, summarize, STAGES, RESULT, ESTOP_S } from "./autocal.js";
 import { outlook } from "./outlook.js";
@@ -15,9 +16,11 @@ const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", pla
 const POLL_MS = 250, POLL_FAST_MS = 100, POLL_BUSY_MS = 40;
 const BEAT_MS = 100;             // 地上への合図。LINK_TIMEOUT（0.5 秒）途切れると、地上が減速して止める
 const SENS_MS = 300;             // センサーの値を聞く間隔（台車は 0.1 秒ごとに送ってくる）
+const SENS_OLD_MS = 1000;        // これより古いセンサーの値は、グラフに描かない
 const STALE_MS = 1000;           // これより長く返事がなければ「応答なし」
 const NO_REPLY_MS = 2500;        // つないでからこの時間、状態が返らなければ別のボードとみなす
 const PREDICT_MS = 300;          // コース図の台車を、最後の返事からこの時間までは速度で進めて描く
+const DRIVING = ["RUN", "DC", "SYNC", "GOTO", "MOVE"];   // グラフに「開始」の印を付ける状態
 const MOVING = ["PRECHARGE", "RUN", "DC", "SYNC", "GOTO", "MOVE", "STOPPING", "RAMPDOWN"];
 
 export function createDrive(root, api) {
@@ -48,12 +51,23 @@ export function createDrive(root, api) {
         <span class="d-num"><b class="d-v">–</b> km/h</span>
         <span class="d-num"><span class="d-lbl">位置</span> <b class="d-x">–</b> mm</span>
         <span class="pill d-radio">無線</span>
+        <span class="d-num d-dbm" title="台車から届いた電波の強さ"></span>
         <span class="pill warn d-sim" hidden>模擬走行</span>
       </div>
       <button class="d-estop">非常停止</button>
     </div>
     <div class="d-alert" role="alert" hidden><div><b class="d-what"></b><p class="d-how"></p></div><button class="btn d-reset">解除</button></div>
-    <div class="d-grid">
+    <div class="d-first">
+      <div class="d-left">
+      <section class="card d-map">
+        <h2>コース <span class="tag d-maptag"></span><span class="d-lookrow only-line">磁界 <span class="seg two d-look"><button data-v="color">カラー</button><button data-v="lines">磁力線</button></span></span></h2>
+        <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
+        <div class="d-foot"><p class="d-power"></p>
+        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>電流が通る所</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p></div>
+      </section>
+      <section class="card d-trend" aria-label="値の移り変わり"></section>
+      </div>
+      <div class="d-ops">
       <section class="card d-place only-line">
         <h2>位置合わせ <span class="tag">台車の先頭（「前」の端）が、レールの何 mm にあるか</span></h2>
         <div class="d-row"><span class="d-name">今の位置</span>
@@ -89,19 +103,15 @@ export function createDrive(root, api) {
       <section class="card d-goto need-pos">
         <h2>位置決め</h2>
         <div class="d-row"><span class="d-name">目標</span>
-          <input type="number" class="d-target" inputmode="decimal" min="0" step="10" aria-label="目標の位置 mm"><span class="unit">mm</span></div>
-        <div class="d-row only-line"><span class="d-name">往復</span><input type="number" class="d-back" min="0" max="100" step="1" aria-label="往復の回数"><span class="unit">回（0 は片道）</span></div>
+          <input type="number" class="d-target" inputmode="decimal" min="0" step="10" aria-label="目標の位置 mm"><span class="unit">mm</span>
+          <span class="d-row only-line"><span class="d-name">往復</span><input type="number" class="d-back" min="0" max="100" step="1" aria-label="往復の回数" title="0 は片道"><span class="unit">回</span></span></div>
         <div class="d-row only-circle"><span class="d-name">回り方</span>
           <div class="seg three d-way"><button data-v="">近いほう</button><button data-v="FWD">前</button><button data-v="REV">後</button></div></div>
         <div class="d-btns"><button class="btn big d-move">運ぶ</button><button class="btn big d-stop">止める</button></div>
       </section>
-      <section class="card d-map">
-        <h2>コース <span class="tag d-maptag"></span></h2>
-        <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
-        <p class="d-power"></p>
-        <div class="d-row only-line"><span class="d-name">磁界</span><div class="seg two d-look"><button data-v="color">カラー</button><button data-v="lines">磁力線</button></div></div>
-        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>電流が通る所</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p>
-      </section>
+      </div>
+    </div>
+    <div class="d-rest">
       <details class="card d-sens"></details>
       <div class="d-more">
         <details class="card d-auto only-line"><summary>自動校正 <span class="tag">約 2 分</span></summary>
@@ -174,7 +184,7 @@ export function createDrive(root, api) {
   const q = (s) => $(s, root);
   const on = (s, f) => $$(s, root).forEach((e) => e.addEventListener("click", () => f(e)));
   const seg = (s, v) => $$(`${s} button`, root).forEach((b) => b.classList.toggle("sel", b.dataset.v === v));
-  const spin = createSpin(), sensors = createSensors(q(".d-sens"));
+  const spin = createSpin(), sensors = createSensors(q(".d-sens")), trend = createTrend(q(".d-trend"), S, save);
   const course = createCourse(q(".d-course"), q(".d-field"), (mm) => {
     if (line()) mm = Math.min(Math.max(mm, Math.ceil(lo())), Math.floor(hi()));
     S[line() && S.mode === "open" ? "mTarget" : "target"] = mm;
@@ -337,7 +347,7 @@ export function createDrive(root, api) {
   // ---------------- 自動校正（手順は autocal.js） ----------------
   const talk = new Talk((c) => { note(`> ${c}`); api.send(c); });
   let trace = [], auto = null, stages = STAGES.map(() => "");              // やり取りの控え、終わった結果、段階ごとの印
-  const note = (l) => { if (!/^> INV (STATUS|REC|SENS)|^< (OK INV state|OK INV SENS|OK INV REC|REC |PRM |\[)/.test(l)) trace.push(`${(performance.now() / 1000).toFixed(3)} ${l}`); if (trace.length > 2000) trace.splice(0, 500); };
+  const note = (l) => { if (!/^> INV (STATUS|REC|SENS)|^< (OK INV state|OK INV SENS|OK INV REC|REC |PRM |EVT BRIDGE RSSI|\[)/.test(l)) trace.push(`${(performance.now() / 1000).toFixed(3)} ${l}`); if (trace.length > 2000) trace.splice(0, 500); };
   const values = () => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, p.v]));
   // 実機では、非常停止スイッチが効くことと、人がそばにいることを、毎回押して確かめる
   const pressed = () => dev.sim === "1" || (+dev.estop_s >= 0 && +dev.estop_s <= ESTOP_S);
@@ -528,6 +538,7 @@ export function createDrive(root, api) {
       askedAt = 0;
       cur = coilCurrent(dev, val);
       spin.sync(dev, cur.lag, devAt);
+      toTrend(prev);
       if (!prev) { seg(".d-dir", S.dir); if (beats()) beat(); else api.toast("地上のプログラムが古いため、アプリの合図が途切れても止まりません。書き込み直してください", true); }
       if (MOVING.includes(st()) !== MOVING.includes(prev)) schedule();
       paint();
@@ -535,6 +546,10 @@ export function createDrive(root, api) {
       sens = kv(msg);
       sensAt = performance.now();
       sensAsked = 0;
+      if (+sens.age_ms < SENS_OLD_MS) {
+        const imu = sens.imu === "1", v = sens.hread === "1" ? sens.v.split(",") : [], a = imu ? sens.acc.split(",") : [];
+        trend.add(sensAt, { h1: v[0], h2: v[1], h3: v[2], h4: v[3], h5: v[4], h6: v[5], ax: a[0], ay: a[1], az: a[2], temp: imu ? sens.temp : null });
+      }
       paintSensors();
     } else if (/^(OK|EVT) INV CHANNEL ch=/.test(msg)) {
       onChannel(kv(msg));
@@ -564,6 +579,8 @@ export function createDrive(root, api) {
       paint();
     } else if (msg.startsWith("CART ")) {
       onCart(msg.slice(5));
+    } else if (msg.startsWith("EVT BRIDGE RSSI")) {
+      trend.add(performance.now(), { bt: +msg.slice(16) || null });
     } else if (msg.startsWith("EVT BRIDGE GROUND")) {
       const back = noGround;
       noGround = msg.endsWith("0");
@@ -587,6 +604,23 @@ export function createDrive(root, api) {
     }
   }
 
+  // グラフに、地上の値を足す。台車の位置が分からない間の速度や、動かしていない間の目標は「値なし」
+  function toTrend(prev) {
+    const s = st(), ok = !cartProblem(), going = ["SYNC", "GOTO", "MOVE", "STOPPING"].includes(s);
+    trend.output(devAt, dev.sd === "1");
+    if (prev && prev !== s) {
+      if (s === "FAULT") trend.mark(devAt, "bad");
+      else if (DRIVING.includes(s) && !DRIVING.includes(prev)) trend.mark(devAt, "go");
+      else if (["OFF", "IDLE"].includes(s) && MOVING.includes(prev) && prev !== "PRECHARGE") trend.mark(devAt, "stop");
+    }
+    trend.ref({ amps: val("I_COIL_MAX", 2.5), gap: val("RADIO_TIMEOUT", 20) });
+    trend.need(["rssi", "gap_ms"].filter((n) => dev[n] === undefined));
+    trend.add(devAt, {
+      v: ok ? dev.v * 3.6 : null, vref: going ? dev.vref * 3.6 : null, amps: Math.abs(cur.amp), us: dev.ctrl_us, usmax: dev.ctrl_max_us,
+      rssi: +dev.rssi || null, gap: +dev.gap_ms < 99999 ? dev.gap_ms : null, chip: +dev.chip_c || null,
+    });
+  }
+
   // ---------------- 表示 ----------------
   const text = (s, t) => { const e = q(s); if (e.textContent !== t) e.textContent = t; };
   const pill = (s, t, cls) => { text(s, t); q(s).className = `pill ${cls} ${s.slice(1)}`; };
@@ -601,6 +635,7 @@ export function createDrive(root, api) {
     const age = +dev.age_ms, lost = !(age <= val("RADIO_TIMEOUT", 20));
     pill(".d-radio", !live ? "無線 –" : lost ? "無線 切れ" : dev.pos === "1" ? "無線 OK" : "位置なし", !live ? "" : lost ? "bad" : dev.pos === "1" ? "on" : "warn");
     q(".d-sim").hidden = dev.sim !== "1";
+    text(".d-dbm", live && !stale && +dev.rssi ? `${Math.round(+dev.rssi)} dBm` : "");
 
     // 上の知らせ: 別のボード > 応答なし > 異常 > スイッチが押されている
     let what = "", how = "";
@@ -641,7 +676,7 @@ export function createDrive(root, api) {
     q(".d-def").disabled = !live || !(off || state === "IDLE");
     $$(".d-param input", root).forEach((i) => (i.disabled = !live || !(off || state === "IDLE")));
     q(".d-dirty").hidden = !unsaved;
-    text(".d-hint", !live || stale || state === "FAULT" ? "" : cartProblem() || past);
+    text(".d-run .d-hint", !live || stale || state === "FAULT" ? "" : (!line() && cartProblem()) || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
     paintAuto();
@@ -731,10 +766,10 @@ export function createDrive(root, api) {
     }, run ? POLL_BUSY_MS : MOVING.includes(st()) ? POLL_FAST_MS : POLL_MS);
   }
 
-  // センサーの値の問い合わせ。表示を開いている間だけ
+  // センサーの値の問い合わせ。「センサーと状態」を開いているか、グラフに出している間だけ
   function askSensors() {
     const now = performance.now();
-    if (!S.sens || wrong || dev.sens_ms === undefined || document.hidden || (sensAsked && now - sensAsked < STALE_MS)) return paintSensors();
+    if (!(S.sens || trend.sensors()) || wrong || dev.sens_ms === undefined || document.hidden || (sensAsked && now - sensAsked < STALE_MS)) return paintSensors();
     sensAsked = now;
     api.send("INV SENS");
   }
@@ -766,6 +801,7 @@ export function createDrive(root, api) {
     api.send("INV GET");
     H = {}; hAt = hallWait = 0;
     sens = null; sensAt = sensAsked = 0; cur = { amp: 0, lag: 0, over: false };
+    trend.reset(); trend.start();
     schedule();
     clearInterval(beatTimer);
     beatTimer = setInterval(beat, BEAT_MS);
@@ -780,6 +816,7 @@ export function createDrive(root, api) {
     clearInterval(beatTimer);
     clearInterval(sensTimer);
     cancelAnimationFrame(raf);
+    trend.stop();
     root.hidden = true;
   }
 

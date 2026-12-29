@@ -44,6 +44,10 @@ static bool haveTele = false;
 static uint32_t jumps = 0;         // 位置が、速度から考えられないほど飛んだ回数
 static portMUX_TYPE mux = portMUX_INITIALIZER_UNLOCKED;
 
+// ---- 画面に出す、電波の強さと受信の間隔（INV STATUS のたびに 0 に戻す。mux で守る） ----
+static int32_t rssiSum = 0;
+static uint32_t rssiN = 0, linkGap = 0;
+
 // ---- 時計合わせ：最近の PING のうち、往復が最短だったものを使う（受信コールバックだけが触る） ----
 static const int SYNC_N = 16;
 static uint32_t syncRtt[SYNC_N];
@@ -114,6 +118,7 @@ static void onTelemetry(const proto::Telemetry &t, uint32_t now) {
   uint32_t gap = now - lastRxUs;
   addTo(win, gap, haveGap, lost, lat, haveLat);
   addTo(total, gap, haveGap, lost, lat, haveLat);
+  if (haveGap && gap > linkGap) linkGap = gap;
   if (haveLat) {
     int i = lat < 0 ? 0 : lat / HIST_US;
     hist[i > HIST_N ? HIST_N : i]++;
@@ -183,6 +188,12 @@ static void onRecv(const esp_now_recv_info_t *info, const uint8_t *data, int len
     proto::Telemetry t;
     memcpy(&t, data, sizeof(t));
     onTelemetry(t, now);
+    if (info->rx_ctrl) {
+      portENTER_CRITICAL(&mux);
+      rssiSum += info->rx_ctrl->rssi;
+      rssiN++;
+      portEXIT_CRITICAL(&mux);
+    }
   } else if (proto::valid(data, len, proto::PONG, sizeof(proto::Ping))) {
     proto::Ping p;
     memcpy(&p, data, sizeof(p));
@@ -461,6 +472,18 @@ Cart IRAM_ATTR cart() {
   c.v = t.vel_mm_s * 1e-3f;
   c.x = totalMm(t) + t.vel_mm_s * (dt * 1e-6f);
   return c;
+}
+
+Link takeLink() {
+  portENTER_CRITICAL(&mux);
+  uint32_t n = rssiN, gap = linkGap, rx = lastRxUs, now = micros();
+  int32_t sum = rssiSum;
+  bool have = haveLast;
+  rssiSum = 0;
+  rssiN = linkGap = 0;
+  portEXIT_CRITICAL(&mux);
+  if (have && now - rx > gap) gap = now - rx;  // 途切れている最中なら、今までの長さ
+  return {n ? (float)sum / n : 0, have ? fminf(gap / 1000.0f, 99999) : 99999};
 }
 
 bool sendText(const char *s) {

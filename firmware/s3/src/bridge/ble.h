@@ -15,6 +15,7 @@ void poll(void (*onLine)(const char *line), void (*onLost)());  // loop() から
 bool ready();                      // 暗証番号の合った相手がつながっている
 void send(const char *line);       // 1 行送る（改行は付ける）。混んでいたら、その行ごと捨てる
 void setKey(uint32_t key);         // 6 桁の数字
+int rssi();                       // 操作アプリから届く電波の強さ [dBm]。分からなければ 0
 void printStatus();
 
 }  // namespace ble
