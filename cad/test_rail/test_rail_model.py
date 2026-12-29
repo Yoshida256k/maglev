@@ -360,6 +360,12 @@ def sensor_weight():
     return sensor_stand().val().Volume() / 1000 * 1.24 + 4.0
 
 
+def export_member():
+    """メンバーの部品のうち、STL が要るもの。形も向きも変えない（T 字の部品は、磁石のくぼみが上のまま印刷できる）"""
+    for name, s in (("guide_half_a", guides()["start"][0]), ("guide_half_b", guides()["start"][1]), ("sokutei_x7", load("sokutei")[0])):
+        cq.exporters.export(cq.Workplane(s), os.path.join(OUT, f"{name}.stl"), tolerance=0.03, angularTolerance=0.15)
+
+
 if __name__ == "__main__":
     sys.stdout.reconfigure(encoding="utf-8")
     os.makedirs(OUT, exist_ok=True)
@@ -370,8 +376,7 @@ if __name__ == "__main__":
         for ext in ("stl", "step"):
             cq.exporters.export(s, os.path.join(OUT, f"{name}.{ext}"), tolerance=0.05)
         print(f"{name}: {b.xlen:.1f} × {b.ylen:.1f} × {b.zlen:.1f} mm、{s.val().Volume() / 1000:.1f} cm3")
-    for name, s in (("guide_half_a", guides()["start"][0]), ("guide_half_b", guides()["start"][1])):
-        cq.exporters.export(cq.Workplane(s), os.path.join(OUT, f"{name}.stl"), tolerance=0.05)
+    export_member()
     w = weights()
     print("重さの見込み：" + "、".join(f"{k} {v:.0f} g" for k, v in w.items()) + f"。合計 {sum(w.values()):.0f} g（位置センサーを付けると ＋{sensor_weight():.0f} g）")
     build().save(os.path.join(OUT, "test_rail.step"))
