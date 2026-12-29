@@ -240,7 +240,8 @@ async def run(g, c, b, relay):
     await a.c.disconnect()
     ok = g.wait("state=OFF", 4, n) or usb(g, "INV STATUS", "state=OFF")
     check("Bluetooth が切れると、地上が止める", bool(ok), f"出力を切るまで {(time.perf_counter() - t0) * 1000:.0f} ms")
-    dev = await find()
+    # ブラウザーでアプリを開いていると、Windows が電波のつながりを離さず、探しても見つからないことがある。そのときは、さっきの相手につなぐ
+    dev = await find() or dev
     a = App(dev)
     check("切れた後、つなぎ直せる", await a.open(key) == "OK KEY")
     d = await a.state("OFF")

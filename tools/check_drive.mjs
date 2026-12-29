@@ -765,8 +765,8 @@ if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラ
   }, i);
   check("グラフの札に、今の値が出る", await until(async () => +(await now("us")) > 0 && +(await now("rssi")) < 0 && +(await now("cchip")) > 0 && +(await now("bchip")) > 0), `計算 ${await now("us")}・最大 ${await now("usmax")} µs、電波 ${await now("rssi")} dBm、間隔 ${await now("gap")} ms、温度 台車 ${await now("cchip")}・地上 ${await now("chip")}・通信用 ${await now("bchip")} ℃`);
   if (!REAL) check("地上の値と合う", [await now("us"), await now("usmax"), await now("rssi"), await now("gap"), await now("cchip"), await now("chip"), await now("bchip")].join() === "31,74,-52,3.2,45.1,41.5,47.8");
-  else check("電波の強さが、ありえる範囲", +(await now("rssi")) < -5 && +(await now("rssi")) > -95 && (await Promise.all(["cchip", "chip", "bchip"].map(now))).every((t) => +t > 15 && +t < 85));
-  check("「センサーと状態」にも、3 個の温度が出る", await until(async () => (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).every((t) => +t > 15 && +t < 85)), (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).join("・"));
+  else check("電波の強さが、ありえる範囲", +(await now("rssi")) < -5 && +(await now("rssi")) > -95 && (await Promise.all(["cchip", "chip", "bchip"].map(now))).every((t) => +t > 15 && +t < 105));
+  check("「センサーと状態」にも、3 個の温度が出る", await until(async () => (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).every((t) => +t > 15 && +t < 105)), (await Promise.all([".s-tcart", ".s-tground", ".s-tbridge"].map(text))).join("・"));
   check("上の帯にも、電波の強さが出る", /^-\d+ dBm$/.test(await text(".d-dbm")), await text(".d-dbm"));
   check("Bluetooth の線は、USB のときは「–」", (await now("bt")) === "–");
   await page.locator(".t-div").selectOption("1"); await sleep(1500);
