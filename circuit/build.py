@@ -15,7 +15,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 # フォルダ: (.tex の名前, PNG の名前（ページの順）, 解像度 [dpi])
 DOCS = {
-    "system": ("system_circuit", ["1_全体", "2_電源", "3_インバーター", "4_制御", "5_過電流保護", "6_コイルとリレー", "7_台車"], 150),
+    "system": ("system_circuit", ["1_全体", "2_電源", "3_インバーター", "4_制御", "5_過電流保護", "6_コイルとリレー", "7_台車", "8_切り替えの瞬間"], 150),
     "inverter": ("inverter_circuit", ["inverter_circuit"], 300),
 }
 
