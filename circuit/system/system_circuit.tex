@@ -1,4 +1,4 @@
-% 浮いてるミニ四駆：回路全体（8 枚。1 枚が 1 つの circuitikz 環境）
+% 浮いてるミニ四駆：回路全体（9 枚。1 枚が 1 つの circuitikz 環境）
 % ビルド: python circuit/build.py system
 % ピンの番号は firmware/s3 の定義（pwm3.h・sections.h・console.h・cart/adc.h・cart/imu.h・bridge/main.cpp）、部品は docs/材料表.md に合わせる
 \documentclass[multi={circuitikz}, border=10pt]{standalone}
@@ -68,7 +68,7 @@
 % 1 枚目：全体
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-1.2,9.4)}{1. 全体}{破線の枠が 1 枚の基板、または 1 つの装置。くわしい回路は 2〜8 枚目}
+\sheet{(-1.2,9.4)}{1. 全体}{破線の枠が 1 枚の基板、または 1 つの装置。くわしい回路は 2〜9 枚目}
 
 %---- 電源 ----
 \draw[ac] (0,1) to[sV, l=\lbl{AC 100 V}] (0,5) to[fuse, l=\lbl{F1（3 A）}] (2.6,5) to[L, l_=\lbl{スライダック}] (2.6,1) -- (0,1);
@@ -609,6 +609,80 @@
   \lbl{\textbf{本当に危ないのは次の 2 つ}（TVS では防げない）}\\[3pt]
   ・まとまりを全部飛ばす → 電源の短絡。プログラムが断る。過電流の保護も要る\\
   ・台車の下のコイルを飛ばす → 磁石が発電して、30 km/h で約 5 A 流れる};
+\end{circuitikz}
+
+%============================================================================
+% 9 枚目：円のコースのコイルの配線（上から見た図。decisions/013・010）
+%============================================================================
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-8.6,9.6)}{9. 円のコースのコイルの配線}{U・V・W の 3 本が入口から同じ向きに 1 周し、入口のすぐ隣で 1 つにまとまる（中性点）。線は床の下を通す}
+%---- 上から見た図：60 個のコイル。時計回りに 1 番から 60 番。入口は 264 度の所 ----
+\foreach \i in {1,...,5}{
+  \pgfmathsetmacro\a{264-72*(\i-1)}
+  \begin{scope}[on background layer]\fill[cF!10] ({\a-1}:4.55) arc ({\a-1}:{\a-71}:4.55) -- ({\a-71}:5.75) arc ({\a-71}:{\a-1}:5.75) -- cycle;\end{scope}
+  \node[align=center] at ({\a-36}:3.55) {\ttl{まとまり \i}\\[-1pt]\sml{コイル 12 個}};}
+\foreach \k in {0,...,59}{
+  \pgfmathtruncatemacro\p{mod(\k,3)} \pgfmathsetmacro\a{261-6*\k}
+  \ifcase\p \def\c{phU}\def\r{6.05}\or \def\c{phV}\def\r{6.35}\or \def\c{phW}\def\r{6.65}\fi
+  \draw[\c, line width=1.3pt, fill=\c!18] (\a:5.15) circle (0.235);
+  \draw[\c, line width=0.9pt] ($(\a:5.15)+({\a+50}:0.235)$) -- ({\a+1.25}:\r) ($(\a:5.15)+({\a-50}:0.235)$) -- ({\a-1.25}:\r);
+  \ifnum\k<57 \draw[\c, line width=0.9pt] ({\a-1.25}:\r) arc ({\a-1.25}:{\a-16.75}:\r);\fi}
+% 入口（左下）と中性点（右）。1〜3 番の始めと、58〜60 番の終わり
+\foreach \k/\c/\r/\x/\n in {0/phU/6.05/-2.05/U, 1/phV/6.35/-2.45/V, 2/phW/6.65/-2.85/W}{
+  \pgfmathsetmacro\a{262.25-6*\k}
+  \draw[\c, line width=1.5pt, latex-] (\a:\r) -- (\x,-8.3) node[below, inner sep=2pt]{\ttl{\n}};}
+\node[anchor=north] at (-2.45,-8.75) {\sml{\textbf{入口}（インバーターから）}};
+\foreach \k/\c/\r in {57/phU/6.05, 58/phV/6.35, 59/phW/6.65}{
+  \pgfmathsetmacro\a{261-6*\k-1.25+360}
+  \draw[\c, line width=1.5pt] (\a:\r) -- (0.6,-7.75);}
+\fill (0.6,-7.75) circle (0.12);
+\node[anchor=north west, align=left, inner sep=2pt] at (0.7,-7.75) {\ttl{中性点}\\[-1pt]\sml{3 本をつなぐだけ。GND にはつながない}};
+% まとまりの境目：リレーへ行く線
+\foreach \i in {1,...,4}{
+  \pgfmathsetmacro\a{264-72*\i}
+  \foreach \c/\r/\d in {phU/6.05/0.9, phV/6.35/0, phW/6.65/-0.9}{\draw[cS, line width=0.8pt] ({\a+\d}:\r) -- ({\a+\d}:7.15); \fill[cS] ({\a+\d}:\r) circle (0.06);}
+  \node[cS] at (\a:7.65) {\sml{3 本}};}
+\node[cS, align=center] at (0,0.35) {\ttl{青：リレーへ行く線}\\[-1pt]\sml{境目 4 か所で 3 本ずつ}};
+\draw[-latex, cR, line width=1pt] (200:2.3) arc (200:120:2.3); \node[cR, align=center] at (0,-0.75) {\sml{線をたどる向き（時計回り）}};
+
+%---- 拡大図：1 個ずつのつなぎ方 ----
+\begin{scope}[shift={(11.6,5.0)}]
+  \foreach \j/\k/\p in {0/1/0, 1/2/1, 2/3/2, 3/4/0, 4/5/1, 5/6/2, 7/58/0, 8/59/1, 9/60/2}{
+    \ifcase\p \def\c{phU}\def\n{U}\or \def\c{phV}\def\n{V}\or \def\c{phW}\def\n{W}\fi
+    \draw[\c, line width=1.8pt, fill=\c!15] (1.6*\j,0) circle (0.62); \draw[\c, fill=white, line width=1pt] (1.6*\j,0) circle (0.24);
+    \node[anchor=south] at (1.6*\j,0.68) {\sml{\k 番 \n}};
+    \node[anchor=north east, inner sep=0.5pt] at (1.6*\j-0.36,-0.52) {\sml{始}}; \node[anchor=north west, inner sep=0.5pt] at (1.6*\j+0.36,-0.52) {\sml{終}};}
+  \node at (9.6,0) {\ttl{…}};
+  % 縦の線（ほかの相の線は半円で越える）
+  \foreach \j in {0,3,7}{\foreach \d in {-0.3,0.3}{\draw[phU, line width=1.3pt] (1.6*\j+\d,-0.55) -- (1.6*\j+\d,-1.4);}}
+  \foreach \j in {1,4,8}{\foreach \d in {-0.3,0.3}{\draw[phV, line width=1.3pt] (1.6*\j+\d,-0.55) \hopdown(1.6*\j+\d,-1.4) -- (1.6*\j+\d,-1.9);}}
+  \foreach \j in {2,5,9}{\foreach \d in {-0.3,0.3}{\draw[phW, line width=1.3pt] (1.6*\j+\d,-0.55) \hopdown(1.6*\j+\d,-1.4) \hopdown(1.6*\j+\d,-1.9) -- (1.6*\j+\d,-2.4);}}
+  % 横の線：入口 → 始、終 → 3 個先の始、最後の終 → 中性点
+  \foreach \c/\y/\j/\n in {phU/-1.4/0/U, phV/-1.9/1/V, phW/-2.4/2/W}{
+    \draw[\c, line width=1.3pt] (-1.5,\y) node[left, inner sep=2pt]{\ttl{\n}} -- (1.6*\j-0.3,\y) (1.6*\j+0.3,\y) -- (1.6*\j+4.5,\y) (1.6*\j+5.1,\y) -- (9.0,\y) (10.2,\y) -- (1.6*\j+10.9,\y) (1.6*\j+11.5,\y) -- (16.2,\y);
+    \draw[\c, line width=1.3pt, dotted] (9.0,\y) -- (10.2,\y);}
+  \draw[line width=1.3pt] (16.2,-1.4) -- (16.2,-2.4); \fill (16.2,-1.9) circle (0.1); \node[anchor=west] at (16.3,-1.9) {\ttl{中性点}};
+  \board{(-2.3,-3.0)}{(18.0,1.6)}{拡大図：「終」を、3 個先（同じ相）の「始」へつなぐ。これを 20 個ぶんくり返す}
+\end{scope}
+
+%---- 説明 ----
+\node[note, text=black] at (9.4,0.9) {%
+  \lbl{\textbf{つなぎ方の決まり}}\\[3pt]
+  ・コイルは 60 個とも\textbf{同じ向きに巻き、同じ面を上}にする。巻き始め（始）と巻き終わり（終）に印を付ける\\
+  ・1 個でも逆につなぐと、そのコイルだけ逆向きに押す。始と終を入れ替えれば直る\\
+  ・コイルの線を約 20 cm 残しておくと、次のコイルまで届き、つなぎ目が 1 か所で済む\\
+  ・この図の U・V・W はコイルの名前。インバーターの出口とは、\textbf{V と W を入れ替えて}つなぐ（V → W のコイル、W → V のコイル。決定 010）\\
+  ・時計回りでも、反時計回りでもよい。番号が増える向きが、台車の「前」になる\\[5pt]
+  \lbl{\textbf{リレーへ行く線は、全部で 16 本}}\\[3pt]
+  ・入口 3 本 ＋ 境目 4 か所 × 3 本 ＋ 中性点 1 本。境目は 12・24・36・48 番の後\\
+  ・境目では、U・V・W とも「終」から次の「始」へ行く線が通っている。その 3 本から 1 本ずつ出す\\
+  ・リレーの接点は、同じ相の「まとまりの入口」と「出口」の間に入れる（6 枚目）\\
+  ・リレーを後から付けるなら、境目のつなぎ目を端子台にしておくだけでよい\\[5pt]
+  \lbl{\textbf{つないだ後に確かめること}（インバーターへつなぐ前）}\\[3pt]
+  ・中性点をまとめる前：U・V・W の間が導通しない。各相の入口から出口まで 約 4.2 Ω（計算値）\\
+  ・中性点をまとめた後：U–V・V–W・W–U が、3 つとも 約 8.4 Ω\\
+  ・向き（床の磁石を付ける前に）：1 相ずつ 0.5 A（約 2 V）の直流を流し、方位磁針を 20 個のコイルに順に近づける。\\
+  \ \ \textbf{全部同じ極を指せば合格}};
 \end{circuitikz}
 
 \end{document}
