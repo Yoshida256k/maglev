@@ -125,9 +125,10 @@ def main():
         check(f"{n} つ：RELAY NONE で、全部使う", relays() == 0)
         every = (1 << n) - 1
         pairs = {every & ~(1 << i | 1 << (i + 1) % n) for i in range(n)}   # 隣り合う 2 つを使い、残りを飛ばす
-        for kmh, way, name in ((3, "FWD", "遅いとき（電流を切ってから切り替える）"), (12, "FWD", "速いとき（通電したまま切り替える）"), (8, "REV", "後へ")):
+        for kmh, way, hot, name in ((3, "FWD", 1, "遅いとき（電流を切ってから切り替える）"), (12, "FWD", 1, "速いとき（通電したまま切り替える）"), (8, "REV", 1, "後へ"),
+                                    (12, "FWD", 4, "V_HOTSWITCH = 4（12 km/h でも、電流を切ってから切り替える）")):
             def lap():
-                off(), st(f"DIR {way}"), start()
+                off(V_HOTSWITCH=hot), st(f"DIR {way}"), start()
                 r = cruise(kmh, 1.8, 4.2 if kmh < 5 else 1.8)
                 end, back = stop(1 if way == "FWD" else -1)
                 return end, r, back
@@ -141,7 +142,7 @@ def main():
             if kmh == 8:
                 check("　リレーなしより、低い電圧で同じ速さが出る", m < 0.85 * m_all, f"振幅 {m_all:.3f} → {m:.3f}")
             check("　止めると IDLE。逆向きへの行きすぎは 0.15 m/s 未満", end["state"] == "IDLE" and back < 0.15, f"{end['state']} {end['fault']}、{back:.3f} m/s")
-        off()
+        off(V_HOTSWITCH=1)
         st("DIR FWD")
 
     # --- 使えない設定・異常・位置決め ---

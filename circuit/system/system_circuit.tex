@@ -1,4 +1,4 @@
-% 浮いてるミニ四駆：回路全体（7 枚。1 枚が 1 つの circuitikz 環境）
+% 浮いてるミニ四駆：回路全体（8 枚。1 枚が 1 つの circuitikz 環境）
 % ビルド: python circuit/build.py system
 % ピンの番号は firmware/s3 の定義（pwm3.h・sections.h・console.h・cart/adc.h・cart/imu.h・bridge/main.cpp）、部品は docs/材料表.md に合わせる
 \documentclass[multi={circuitikz}, border=10pt]{standalone}
@@ -68,7 +68,7 @@
 % 1 枚目：全体
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-1.2,9.4)}{1. 全体}{破線の枠が 1 枚の基板、または 1 つの装置。くわしい回路は 2〜7 枚目}
+\sheet{(-1.2,9.4)}{1. 全体}{破線の枠が 1 枚の基板、または 1 つの装置。くわしい回路は 2〜8 枚目}
 
 %---- 電源 ----
 \draw[ac] (0,1) to[sV, l=\lbl{AC 100 V}] (0,5) to[fuse, l=\lbl{F1（3 A）}] (2.6,5) to[L, l_=\lbl{スライダック}] (2.6,1) -- (0,1);
@@ -464,7 +464,7 @@
     \draw (0.4,1.9) to[tvsD] (7.6,1.9);
   \end{scope}
   \node[anchor=south, inner sep=2pt] at (2.55,1.0) {\sml{COM}}; \node[anchor=south, inner sep=2pt] at (5.5,1.0) {\sml{NO}};
-  \node[anchor=west, inner sep=2pt] at (8.9,1.9) {\sml{双方向 TVS（50 V）}}; \node[anchor=west, inner sep=2pt] at (8.9,1.0) {\sml{リレーの接点 CH1（\textbf{NC は使わない}）}}; \node[anchor=west, inner sep=2pt] at (8.9,0) {\sml{コイル（0.9 mm を 70 回、1 個 約 0.21 $\Omega$）}};
+  \node[anchor=west, inner sep=2pt] at (8.9,1.9) {\sml{双方向 TVS（P6KE39CA。8 枚目）}}; \node[anchor=west, inner sep=2pt] at (8.9,1.0) {\sml{リレーの接点 CH1（\textbf{NC は使わない}）}}; \node[anchor=west, inner sep=2pt] at (8.9,0) {\sml{コイル（0.9 mm を 70 回、1 個 約 0.21 $\Omega$）}};
   \board{(-1.2,-1.0)}{(14.6,2.6)}{1 か所のくわしい図（まとまり 1 の U 相）。ほかの 14 か所も同じ}
 \end{scope}
 
@@ -538,4 +538,77 @@
   ・最初の試験は、センサーなしでもできる。IMU の基板は 3.3 V を作る IC が載っているので 5V ピンから動かす。AD0 は GND かつながないまま（番地 0x68）にする\\
   ・S3 を電池から動かすつなぎ方（5V ピンか 3V3 ピンか、昇圧がいるか）は、電池を決めるときに一緒に決める};
 \end{circuitikz}
+
+%============================================================================
+% 8 枚目：リレーを切り替えるときの電流と電圧（decisions/013 の「切り替えの瞬間」）
+%============================================================================
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-0.8,6.0)}{8. リレーを切り替える瞬間}{1 相・まとまり 1 つ分。太い線が電流の通り道。数字は計算値（電流 2.5 A。まとまり 1 つは 0.84 Ω・0.58 mH）}
+% 3 つの場面の下絵：TVS（上）・接点（中）・コイル（下）
+\foreach \i/\xo in {1/0, 2/9.6, 3/19.2}{\begin{scope}[shift={(\xo,0)}]
+  \draw[gray] (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) (1.2,1.4) node[circ, gray]{} (6.2,1.4) node[circ, gray]{};
+  \node[anchor=south, inner sep=2pt] at (3.7,3.0) {\sml{TVS}};
+  \ifnum\i=2\else\ryopen{1.2}{1.4}{5.0}{gray}\fi
+  \draw[gray] (0,0) -- (1.2,0) node[circ, gray]{} to[L] (6.2,0) node[circ, gray]{} -- (7.4,0);\end{scope}}
+% ① 使っているとき
+\draw[phU, line width=2.2pt] (0,0) -- (1.2,0) to[L] (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+\node[anchor=north, align=center] at (3.7,-0.7) {\sml{電流はコイルを通る。接点には流れていない}};
+\board{(-0.5,-2.0)}{(8.0,4.0)}{① 使う（接点は開いている）}
+% ② 飛ばす
+\begin{scope}[shift={(9.6,0)}]
+  \ryclose{1.2}{1.4}{5.0}{gray}
+  \draw[phU, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,1.4) -- (6.2,1.4) -- (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+  \draw[phW, line width=1.2pt, -latex, rounded corners=5pt] (4.9,0.35) -- (5.85,0.35) -- (5.85,1.05) -- (1.55,1.05) -- (1.55,0.35) -- (2.6,0.35);
+  \node[phW, fill=cF!5, inner sep=1.5pt] at (3.7,0.72) {\sml{コイルに残った電流}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{残った電流は、コイルと接点を回って、約 0.7 ms で弱まる}\\[-1pt]\sml{\textbf{高い電圧は出ない。電源の短絡でもない}（残りのコイルが入っている）}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{② 飛ばす（接点が閉じる瞬間）}
+\end{scope}
+% ③ 使うに戻す
+\begin{scope}[shift={(19.2,0)}]
+  \draw[cP, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) -- (6.9,0); \draw[cP, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+  \draw[phU, line width=1.2pt, -latex] (1.6,-0.42) -- (5.8,-0.42);
+  \node[cP, fill=cF!5, inner sep=1.5pt, anchor=south] at (3.7,1.82) {\sml{火花（約 14 V）か、TVS（約 40 V）を通る}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{コイルの電流は急に増えられないので、行き場のない電流が電圧を上げる}\\[-1pt]\sml{火花か TVS を通っている 25〜70 µs の間に、電流が\textbf{コイルへ移る}}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{③ 使うに戻す（接点が開く瞬間）← 気をつける所}
+\end{scope}
+
+%---- 接点の電圧（③） ----
+\begin{scope}[shift={(1.2,-9.0)}, x=0.066cm, y=0.052cm]
+  \draw[-latex] (0,0) -- (104,0) node[right, inner sep=2pt]{\sml{時間 [µs]}}; \draw[-latex] (0,0) -- (0,92);
+  \node[anchor=south, inner sep=2pt] at (0,92) {\sml{接点の電圧 [V]}};
+  \foreach \t in {0,25,50,75,100}{\draw (\t,0) -- (\t,-1.6) node[below, inner sep=1pt]{\sml{\t}};}
+  \foreach \v in {20,40,60,80}{\draw[gray!40, line width=0.4pt] (0,\v) -- (102,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
+  \draw[gray, line width=1.4pt, -latex] (0,0) -- (1.2,90); \node[anchor=west, gray!60!black, inner sep=2pt] at (3,86) {\sml{TVS がなく、火花も出ないと、1,000 V を超える}};
+  \draw[cP, line width=1.8pt] (0,0) -- (0.4,42) -- (24,40) -- (24.6,3) -- (100,3); \node[anchor=west, cP, inner sep=2pt] at (26,46) {\sml{TVS だけが働いたとき（約 25 µs で終わる）}};
+  \draw[phU, line width=1.8pt] (0,0) -- (0.4,14) -- (69,15) -- (69.6,5) -- (100,5); \node[anchor=south west, phU!80!black, inner sep=2pt] at (27,15.5) {\sml{火花が出たとき（約 70 µs で消える）}};
+  \board{(-17,-13)}{(127,108)}{③ の接点の電圧}
+\end{scope}
+%---- 電流の移り方（③） ----
+\begin{scope}[shift={(11.6,-9.0)}, x=0.12cm, y=1.7cm]
+  \draw[-latex] (0,0) -- (52,0) node[right, inner sep=2pt]{\sml{時間 [µs]}}; \draw[-latex] (0,0) -- (0,2.82);
+  \node[anchor=south, inner sep=2pt] at (0,2.82) {\sml{電流 [A]}};
+  \foreach \t in {0,10,20,30,40,50}{\draw (\t,0) -- (\t,-0.05) node[below, inner sep=1pt]{\sml{\t}};}
+  \foreach \v in {1,2}{\draw[gray!40, line width=0.4pt] (0,\v) -- (51,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
+  \draw[cP, line width=1.8pt] (0,2.5) -- (24.2,1.667); \draw[phU, line width=1.8pt] (0,0) -- (24.2,1.667) -- (50,1.667);
+  \node[anchor=west, cP, inner sep=2pt] at (10,2.42) {\sml{線の電流（残りのコイル）}}; \node[anchor=west, phU!80!black, inner sep=2pt] at (14,0.75) {\sml{つなぎ直したコイルの電流}};
+  \node[anchor=south west, inner sep=2pt] at (26,1.7) {\sml{同じ大きさになったら終わり}};
+  \board{(-6,-0.4)}{(62,3.3)}{③ の電流（TVS が働いたとき）}
+\end{scope}
+%---- 部品 ----
+\node[note, text=black] at (20.0,-3.7) {%
+  \lbl{\textbf{部品の選び方}}\\[3pt]
+  ・\textbf{TVS は P6KE39CA}（双方向）を、接点ごとに 1 個。COM と NO のすぐそばに付ける\\
+  ・33 V までは何もしない（母線は 30 V まで）。2.5 A なら 40 V 前後で止める\\
+  ・1 回に受け止めるのは最大 1.2 mJ。この品には十分に小さい\\
+  ・\textbf{RC スナバは付けない}。使っている間もずっと PWM がかかり、1 µF では\\
+  \ \ 1 か所 約 3 W の熱が出る。0.1 µF に減らすと、電圧を抑えきれない\\[4pt]
+  \lbl{\textbf{いちばん効くのは、電流を切ってから切り替えること}}\\[3pt]
+  ・電流が 0 なら、火花も電圧も出ない。TVS は、それができないときの備え\\
+  ・設定 \texttt{V\_HOTSWITCH} より遅いときは、プログラムが自動でそうする\\
+  ・4 m/s（約 14 km/h）にする。それより速いときは、流したまま切り替える\\[4pt]
+  \lbl{\textbf{本当に危ないのは次の 2 つ}（TVS では防げない）}\\[3pt]
+  ・まとまりを全部飛ばす → 電源の短絡。プログラムが断る。過電流の保護も要る\\
+  ・台車の下のコイルを飛ばす → 磁石が発電して、30 km/h で約 5 A 流れる};
+\end{circuitikz}
+
 \end{document}
