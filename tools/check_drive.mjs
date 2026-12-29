@@ -557,7 +557,7 @@ await click(".d-simon"); await until(async () => !(await page.locator(".d-simon"
 // 6. 円に切り替える
 await click(".d-set summary");
 // 円は、決定 013 の形（5 つのまとまりを全部直列。70 回巻き）で確かめる
-for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.6 }), L_TRACK_MM: 3000, N_SEC: 5, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.84, L_COIL: 0.58, V_DROP: 0, KP_V: 0.3, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
+for (const [k, v] of Object.entries({ ...(REAL && { KE: 0.6 }), L_TRACK_MM: 3000, N_SEC: 5, TAU_MM: 37.5, L_CART_MM: 187.5, R_COIL: 0.84, L_COIL: 0.58, V_DROP: 0, KP_V: 0.6, KI_V: 1.5, ACC_MAX: 3, COURSE: 0 })) await fill(`.d-param[data-name="${k}"] input`, v);
 check("設定で円に切り替える", await until(async () => !(await page.locator(".drive.line").count())) && await page.locator(".d-run").isVisible() && !(await page.locator(".d-place").isVisible()));
 check("円のコース図に、コイルが 60 個出る", await until(async () => (await coils()).length === 60) && !(await page.locator(".d-field").isVisible()) && !(await page.locator(".d-look").isVisible()));
 await click(".d-set summary");
