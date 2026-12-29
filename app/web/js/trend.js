@@ -23,6 +23,9 @@ export const KINDS = {
   gap: { name: "受信の間隔", unit: "ms", lines: [["gap", "最大"]], ref: "止める基準", zero: true, span: 20, rows: 5, digits: 1, need: "gap_ms" },
   temp: { name: "温度", unit: "℃", lines: [["cchip", "台車"], ["chip", "地上"], ["bchip", "通信用"]], span: 4, digits: 1, hold: 2500 },   // マイコン 3 個の、チップの中
   imut: { name: "IMU の温度", unit: "℃", lines: [["temp", "台車の IMU"]], span: 4, digits: 1, hold: 2500 },
+  bi: { name: "母線の電流", unit: "A", lines: [["ibus", "平均"], ["ibusmax", "最大"]], zero: true, span: 1, digits: 2, need: "ina" },   // INA226 で測った値
+  bv: { name: "母線の電圧", unit: "V", lines: [["vbus", "測定"], ["vdc", "設定 VDC"]], zero: true, span: 10, digits: 2, need: "ina" },
+  bp: { name: "電力", unit: "W", lines: [["pbus", "母線"]], zero: true, span: 4, digits: 1, need: "ina" },
   hall: { name: "ホールセンサー", unit: "mV", lines: [1, 2, 3, 4, 5, 6].map((n) => [`h${n}`, `${n}`]), span: 400, digits: 0, hold: 2500, colors: RAMP },
   acc: { name: "加速度", unit: "g", lines: [["ax", "X"], ["ay", "Y"], ["az", "Z"]], zero: true, span: 2, digits: 2, hold: 2500 },
 };

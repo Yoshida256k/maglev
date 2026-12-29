@@ -286,7 +286,7 @@ details.sub { margin-top: 12px; } details.sub summary { color: var(--dim); font-
 .d-simwarn { color: var(--inv); }
 .d-param { display: grid; grid-template-columns: minmax(0, 1fr) 110px 4.6em; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px solid var(--line); }
 .d-param b { font: 600 14px ui-monospace, Consolas, monospace; } .d-param small { display: block; color: var(--dim); font-size: 12px; }
-.d-param.changed b { color: var(--inv); }
+.d-param.changed b { color: var(--inv); } .d-param.pick { grid-template-columns: minmax(0, 1fr) minmax(150px, auto); } .d-param select { min-height: 48px; font-size: 15px; } .d-shunt { padding: 8px 0; border-bottom: 1px solid var(--line); } .d-shunt .d-name { width: auto; } .d-range { margin: 0; font-size: 13px; }
 .drive #log { height: 260px; }
 .d-course { display: block; width: 100%; max-height: max(190px, calc(100vh - 580px)); cursor: pointer; touch-action: manipulation; }
 .c-sec, .c-cart { fill: none; } .c-sec { stroke: #4b4f57; stroke-width: 10; } .c-sec.on { stroke: var(--ok); }

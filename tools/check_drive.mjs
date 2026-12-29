@@ -58,9 +58,12 @@ async function fakeBoards() {
   };
   const sensAge = () => (Date.now() < c.mute ? Date.now() - c.muteAt : 40);
   const volts = () => [0, 1, 2, 3, 4, 5].map((k) => Math.round(1650 + 180 * Math.cos((c.x / c.wave - k / 6) * 2 * Math.PI))).join();
+  // 母線（INA226）：シャントの電圧 1.304 mV（50 A のシャントと R010 の並列で 1 A）と 24.6 V。設定で電流の値が変わる
+  const bus = () => { const e = prm.SHUNT_A ? 75 / prm.SHUNT_A : 0, o = prm.R_INA, r = e && o ? e * o / (e + o) : e || o, i = g.noIna || !r ? 0 : 1.3043 / r * prm.I_BUS_CAL, v = g.noIna ? 0 : 24.6;
+    return `ina=${+!g.noIna} ibus=${i.toFixed(3)} ibus_max=${(i * 1.2).toFixed(3)} vbus=${v.toFixed(2)} pbus=${(i * v).toFixed(2)}`; };
   const status = () => { const w = wave(); say(`OK INV state=${g.st} f=${w.f.toFixed(3)} ftgt=${g.ft} m=${w.m.toFixed(4)} mtgt=${g.mt} mlim=0.1000 theta=${w.th.toFixed(1)} dir=${g.dir} ` +
     `sd=${["OFF", "FAULT"].includes(g.st) ? 0 : 1} estop=0 fault=${g.fault} pos=${pos()} x=${(line1() ? c.x : ((c.x % 3000) + 3000) % 3000).toFixed(2)} lap=${line1() ? 0 : Math.floor(c.x / 3000)} ` +
-    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1} ctrl_us=31 ctrl_max_us=74 rssi=${age() > 20 ? "0.0" : "-52.4"} gap_ms=${age() > 20 ? "300.0" : "3.2"} chip_c=41.5 bridge_c=47.8`}`); };
+    `v=${c.v.toFixed(3)} vref=${g.ve} xtgt=${g.xt} age_ms=${age()} sim=${g.sim} relay=${skipped()} relay_late=0 est=${g.est} xest=${g.xe.toFixed(1)} legs=${g.legs} xlo=${lo()} xhi=${hi()}${g.old ? "" : ` link=${link()} sens_ms=${sensAge()} estop_s=${g.pressed ? Math.round((Date.now() - g.pressed) / 1000) : -1} ctrl_us=31 ctrl_max_us=74 rssi=${age() > 20 ? "0.0" : "-52.4"} gap_ms=${age() > 20 ? "300.0" : "3.2"} chip_c=41.5 bridge_c=47.8 ${bus()}`}`); };
   const off = (st) => { g.st = st; g.f = g.m = g.ft = g.mt = 0; g.arrived = g.ve = g.legs = 0; };
   const trip = (why) => { off("FAULT"); g.fault = why; say(`EVT INV FAULT ${why}`); status(); };
   const err = (s) => (say(`ERR INV ${s}`), true);
@@ -216,6 +219,7 @@ async function fakeBoards() {
   dev.cart.back = (v) => { c.back = v; };     // 台車が逆へ動く
   dev.ground.lose = (v) => { g.lose = v; };   // 台車への命令が届かない
   dev.ground.noImu = (v) => { c.noImu = v; };
+  dev.ground.noIna = (v) => { g.noIna = v; };
   dev.cart.car = () => c.car;
   dev.cart.oldSim = (v) => { c.oldSim = v; };
   return dev;
@@ -773,6 +777,36 @@ if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラ
   const p0 = await px(2);
   check("線を描く。出力が OFF の間は塗らない", p0.yellow > 40 && p0.blue > 40 && !p0.on, JSON.stringify(p0));
 
+  // 母線の電流・電圧・電力（INA226）と、シャントの選択
+  const par = (n) => `.d-param[data-name="${n}"]`, sent = (re) => until(async () => tx.some((l) => re.test(l)));
+  if (REAL) check("INA226 がなくても、ほかは動く", await until(async () => /^(INA226 なし|測定中)$/.test(await text(".s-ina"))), await text(".s-ina"));
+  else {
+    check("母線の電流・電圧・電力が出る", await until(async () => (await text(".s-ina")) === "測定中") && [await text(".s-ibus"), await text(".s-vbus"), await text(".s-pbus")].join() === "1.00,24.60,24.6", [await text(".s-ibus"), await text(".s-vbus"), await text(".s-pbus")].join());
+    await page.locator(`${win(4)} .t-kind`).selectOption("bp");
+    check("電力をグラフに出せる", await until(async () => (await now("pbus")) === "24.6"));
+    await page.locator(`${win(4)} .t-kind`).selectOption("gap");
+    await click(".d-set summary");
+    check("シャントは、よくある大きさから選ぶ", (await page.locator(`${par("SHUNT_A")} option`).allTextContents()).join().includes("20 A / 75 mV,30 A / 75 mV") && await page.inputValue(`${par("SHUNT_A")} select`) === "50" && /±63 A/.test(await text(".d-range")), await text(".d-range"));
+    tx.length = 0;
+    await page.locator(`${par("SHUNT_A")} select`).selectOption("20");
+    check("選ぶと、ボードに送って、電流の値と範囲が変わる", await sent(/^INV SET SHUNT_A 20$/) && await until(async () => (await text(".s-ibus")) === "0.48") && /±30 A/.test(await text(".d-range")), `${await text(".s-ibus")} A、${await text(".d-range")}`);
+    await page.locator(`${par("SHUNT_A")} select`).selectOption("50"); await until(async () => (await text(".s-ibus")) === "1.00"); await sleep(2300);
+    await page.locator(".d-shunt").scrollIntoViewIfNeeded(); await shot("設定_シャント_1280x800");
+    tx.length = 0;
+    await fill(".d-ireal", 1.2); await click(".d-ical");
+    check("実際の電流を入れると、係数を合わせる", await sent(/^INV SET I_BUS_CAL 1\.2000$/) && await until(async () => (await text(".s-ibus")) === "1.20"), tx.join());
+    tx.length = 0; await sleep(2300);
+    await fill(".d-ireal", 9); await click(".d-ical");
+    check("かけ離れた値では、合わせない", await toast(/違いすぎます/) && !tx.some((l) => /I_BUS_CAL/.test(l)));
+    await fill(`${par("VDC")} input`, 20);
+    check("VDC が実際と違うと知らせる", await until(async () => /設定の VDC（20 V）と違う/.test(await text(".s-inanote"))));
+    boards.ground.noIna(true);
+    check("INA226 がなければ、値を出さない", await until(async () => (await text(".s-ina")) === "INA226 なし") && (await text(".s-vbus")) === "–");
+    boards.ground.noIna(false);
+    await click(".d-def"); await until(async () => (await page.inputValue(`${par("VDC")} input`)) === "24");
+    await click(".d-set summary");
+  }
+
   // 動かすと、塗りと印が付く
   await click(".d-test summary");
   await page.locator(".d-simon").check(); await until(async () => await page.locator(".d-sim").isVisible()); await sleep(300);
@@ -850,7 +884,7 @@ if (!PART || PART === "view") {   // 15. 最初の 1 画面と、小さいグラ
   await click("#connect"); await until(() => page.locator(".inst").isVisible());
   if (!REAL) {
     boards.ground.old(true); await connect("ground"); await isState(OFF);
-    check("古い地上のプログラムでは、足りない窓だけ知らせる", await until(async () => (await page.locator(".t-win canvas").evaluateAll((e) => e.map((x) => x.dataset.note))).filter((t) => /書き込みが必要/.test(t)).length === 2) && await isState(OFF));
+    check("古い地上のプログラムでは、足りない窓だけ知らせる", await until(async () => (await page.locator(".t-win canvas").evaluateAll((e) => e.map((x) => x.dataset.note))).filter((t) => /書き込みが必要/.test(t)).length === 2 && /書き込みが必要/.test(await text(".s-inanote"))) && await isState(OFF));
     boards.ground.old(false); await click("#connect");
   }
 }

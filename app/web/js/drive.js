@@ -9,7 +9,7 @@ import { createTrend } from "./trend.js";
 import { Talk, listRuns, fetchRun, thin, toCsv, isSim, SLOW_COLS } from "./record.js";
 import { autocal, undo, summarize, STAGES, RESULT, ESTOP_S } from "./autocal.js";
 import { outlook } from "./outlook.js";
-import { STATES, FAULTS, BOARDS, PARAM_GROUPS, errorText, cartErrorText, forecastText } from "./drivetext.js";
+import { STATES, FAULTS, BOARDS, PARAM_GROUPS, CHOICES, errorText, cartErrorText, forecastText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
 const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true, mass: 300 };
@@ -25,7 +25,7 @@ const MOVING = ["PRECHARGE", "RUN", "DC", "SYNC", "GOTO", "MOVE", "STOPPING", "R
 
 export function createDrive(root, api) {
   // api: { send(cmd), connected(), toast(msg, err) }
-  let S = { ...DEFAULT };
+  let S = { ...DEFAULT }, busNow = [];          // busNow：母線の電流の、最近の値（合わせ込みに使う）
   try { S = { ...S, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") }; } catch {}
   const save = () => { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} };
 
@@ -485,11 +485,12 @@ export function createDrive(root, api) {
         const p = P[name], row = document.createElement("label");
         row.className = "d-param";
         row.dataset.name = name;
-        row.innerHTML = `<span><b></b><small></small></span><input type="number" step="any" inputmode="decimal"><span class="unit"></span>`;
+        row.innerHTML = `<span><b></b><small></small></span>${CHOICES[name] ? `<select></select>` : `<input type="number" step="any" inputmode="decimal"><span class="unit"></span>`}`;
+        row.classList.toggle("pick", !!CHOICES[name]);
         $("b", row).textContent = name;
         $("small", row).textContent = `${text}${text ? "　" : ""}（${p.min}〜${p.max}、既定 ${p.def}）`;
-        $(".unit", row).textContent = p.unit === "-" ? "" : p.unit;
-        $("input", row).addEventListener("change", (e) => {
+        if (!CHOICES[name]) $(".unit", row).textContent = p.unit === "-" ? "" : p.unit === "mohm" ? "mΩ" : p.unit;
+        $("input, select", row).addEventListener("change", (e) => {
           const v = parseFloat(e.target.value);
           if (isFinite(v)) api.send(`INV SET ${name} ${v}`);
           else showParam(name);
@@ -497,12 +498,41 @@ export function createDrive(root, api) {
         host.append(row);
         showParam(name);
       }
+      if (P.SHUNT_A && title.includes("INA226")) buildShunt(host);
     }
+  }
+  // 測れる範囲と、電流の合わせ込み。分かっている電流を流し、その値を入れると、係数を決める
+  function buildShunt(host) {
+    const e = document.createElement("div");
+    e.className = "d-shunt";
+    e.innerHTML = `<p class="d-range"></p>
+      <div class="d-row"><span class="d-name">実際の電流</span><input type="number" class="d-ireal" inputmode="decimal" min="0" step="any" aria-label="テスターなどで測った、実際の電流 A"><span class="unit">A</span><button class="btn d-ical">合わせる</button></div>
+      <p class="note">出力を切り、安定化電源でシャントに 1〜2 A を流して（電流の上限を 0 A にしてから電源を入れ、少しずつ上げる）、テスターの値を入れて押す。シャントや線を替えたら、やり直す。残すときは「保存」を押す。</p>`;
+    host.append(e);
+    $(".d-ical", e).addEventListener("click", () => {
+      const real = parseFloat($(".d-ireal", e).value), seen = busNow.length ? busNow.reduce((a, b) => a + b, 0) / busNow.length : 0;
+      if (dev.ina !== "1") return api.toast("INA226 が見つかりません。配線と電源を確かめてください", true);
+      if (!(real >= 0.5) || Math.abs(seen) < 0.2) return api.toast("0.5 A 以上（できれば 1〜2 A）を流してから、実際の電流を入れてください", true);
+      if (seen < 0) return api.toast("電流の向きが逆です。INA226 の IN+ と IN− を入れ替えてください", true);
+      const k = val("I_BUS_CAL", 1) * real / seen;
+      if (!(k >= 0.5 && k <= 2)) return api.toast(`測った値（${seen.toFixed(2)} A）と違いすぎます。シャントの選び方と配線を確かめてください`, true);
+      busNow = [];
+      api.send(`INV SET I_BUS_CAL ${k.toFixed(4)}`);
+    });
+    paintShunt();
+  }
+  function paintShunt() {
+    const e = q(".d-range");
+    if (!e) return;
+    const ext = val("SHUNT_A", 0) > 0 ? 75 / val("SHUNT_A", 0) : 0, own = val("R_INA", 0), r = ext && own ? ext * own / (ext + own) : ext || own, k = val("I_BUS_CAL", 1);
+    text(".d-range", !r ? "シャントもモジュールの抵抗もないので、電流は測れない" : `測れる範囲 約 ±${(81.92 / r * k).toFixed(0)} A、1 目盛り ${(2.5 / r * k).toFixed(1)} mA（合わせた抵抗 ${r.toFixed(2)} mΩ）${ext && own ? `。モジュールの側にも、電流の最大 約 ${(ext / (ext + own) * 100).toFixed(0)} % が流れる` : ""}`);
   }
   function showParam(name) {
     const row = q(`.d-param[data-name="${name}"]`);
     if (!row) return;
-    $("input", row).value = P[name].v;
+    const now = $("input, select", row), list = CHOICES[name];
+    if (list) now.replaceChildren(...[...list, ...(list.some(([v]) => v === P[name].v) ? [] : [[P[name].v, `${P[name].v} A / 75 mV`]])].map(([v, t]) => new Option(t, v)));   // 一覧にない値も、そのまま見せる
+    now.value = P[name].v;
     row.classList.toggle("changed", P[name].v !== P[name].def);
   }
   function onParam(msg) {
@@ -512,6 +542,7 @@ export function createDrive(root, api) {
     showParam(m[1]);
   }
   function paramsChanged() {
+    paintShunt();
     const sec = val("L_TRACK_MM", 687) / Math.max(1, Math.round(val("N_SEC", 1)));
     const len = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000), coils = coilCount(len, val("TAU_MM", 57));
     course.layout(line() ? { line: true, len, sec, coils, lo: lo(), hi: hi() } : { line: false, len, sec, coils });
@@ -614,10 +645,13 @@ export function createDrive(root, api) {
       else if (["OFF", "IDLE"].includes(s) && MOVING.includes(prev) && prev !== "PRECHARGE") trend.mark(devAt, "stop");
     }
     trend.ref({ amps: val("I_COIL_MAX", 2.5), gap: val("RADIO_TIMEOUT", 20) });
-    trend.need(["rssi", "gap_ms"].filter((n) => dev[n] === undefined));
+    const bus = dev.ina === "1";
+    if (bus) busNow = [...busNow, +dev.ibus].slice(-8); else busNow = [];
+    trend.need(["rssi", "gap_ms", "ina"].filter((n) => dev[n] === undefined));
     trend.add(devAt, {
       v: ok ? dev.v * 3.6 : null, vref: going ? dev.vref * 3.6 : null, amps: Math.abs(cur.amp), us: dev.ctrl_us, usmax: dev.ctrl_max_us,
       rssi: +dev.rssi || null, gap: +dev.gap_ms < 99999 ? dev.gap_ms : null, chip: +dev.chip_c || null, bchip: +dev.bridge_c || null,
+      ibus: bus ? dev.ibus : null, ibusmax: bus ? dev.ibus_max : null, vbus: bus ? dev.vbus : null, vdc: bus ? val("VDC", 24) : null, pbus: bus ? dev.pbus : null,
     });
   }
 
@@ -674,7 +708,7 @@ export function createDrive(root, api) {
     q(".d-simon").disabled = state !== "OFF";
     q(".d-save").disabled = !live || !off;
     q(".d-def").disabled = !live || !(off || state === "IDLE");
-    $$(".d-param input", root).forEach((i) => (i.disabled = !live || !(off || state === "IDLE")));
+    $$(".d-param input, .d-param select, .d-ical", root).forEach((i) => (i.disabled = !live || !(off || state === "IDLE")));
     q(".d-dirty").hidden = !unsaved;
     text(".d-run .d-hint", !live || stale || state === "FAULT" ? "" : (!line() && cartProblem()) || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
@@ -686,7 +720,7 @@ export function createDrive(root, api) {
   }
   function paintSensors() {
     if (!S.sens) return text(".s-age", "");
-    if (active) sensors.paint({ k: sens, gone: performance.now() - sensAt, d: dev, live: !!st() && !wrong && performance.now() - devAt < STALE_MS, cur, radioMs: val("RADIO_TIMEOUT", 20), known: dev.sens_ms !== undefined });
+    if (active) sensors.paint({ k: sens, gone: performance.now() - sensAt, d: dev, live: !!st() && !wrong && performance.now() - devAt < STALE_MS, cur, radioMs: val("RADIO_TIMEOUT", 20), known: dev.sens_ms !== undefined, vdc: val("VDC", 24) });
   }
 
   // ---------------- 脱調の見込み（位置を見ない運転だけ） ----------------
