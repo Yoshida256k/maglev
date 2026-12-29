@@ -342,7 +342,7 @@
   \draw[sig, -latex] (2.6,6.95-0.75*\i) -- (5.4,6.95-0.75*\i) node[right, inner sep=2pt]{\sml{まとまり \i}};}
 \draw[cS] (7.3,6.4) -- (7.5,6.4) -- (7.5,3.0) -- (7.3,3.0);
 \node[right, align=left] at (7.6,4.7) {\lbl{ULN2803 へ（6 枚目）}\\[-1pt]\sml{High で、該当するまとまりをバイパス}\\[-1pt]\sml{リレーを使用しない場合は、未接続とする}\\[-1pt]\kari{ピンの割り当ては仮}};
-\node[left, align=right, inner sep=2pt] at (2.6,1.6) {\sml{GPIO13・14・17・21・38 は空き}};
+\node[left, align=right, inner sep=2pt] at (2.6,1.6) {\sml{GPIO17・21・38 は空き。13・14 は 5 枚目}};
 % UART
 \foreach \y/\t/\d in {-2.8/GPIO43/TX1, -3.8/GPIO44/RX0, -4.8/GND/}{
   \node[left, inner sep=2pt] at (2.6,\y) {\sml{\t}}; \node[above right, inner sep=1.5pt] at (2.6,\y) {\sml{\d}};}
@@ -372,15 +372,26 @@
 \end{circuitikz}
 
 %============================================================================
-% 5 枚目：過電流保護
+% 5 枚目：過電流保護と、母線の電流・電圧の測定（decisions/014）
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-2.6,4.2)}{5. 過電流保護}{電流が設定値を超えたときに、プログラムを介さずに出力を停止する}
+\sheet{(-2.6,4.2)}{5. 過電流保護}{電流が設定値を超えたときに、プログラムを介さずに出力を停止する。INA226 は、母線の電流・電圧・電力の監視用}
 %---- 電流検出 ----
-\draw[dcn] (0.6,0.6) -- (3.0,0.6) to[R, l=\lbl{シャント\ 10 A・75 mV}] (5.2,0.6) -- (8.2,0.6);
+\draw[dcn] (0.6,0.6) -- (3.0,0.6) to[R, l=\lbl{シャント\ 20 A・75 mV}] (5.2,0.6) -- (8.2,0.6);
 \draw[dcn, -latex] (1.4,0.6) -- (0.2,0.6) node[left, align=right]{\lbl{N（−）}\\[-2pt]\sml{電源の基板}};
 \draw[dcn] (8.2,0.6) -- (8.6,0.6) node[right, align=left]{\lbl{インバーターの基板の N から}};
 \draw[cN] (2.4,0.6) node[circ]{} -- (2.4,-0.2) node[ground]{};
+%---- 母線の電流・電圧の測定 ----
+\draw[fill=white, line width=1pt] (2.1,-5.6) rectangle (4.9,-2.2);
+\node at (3.75,-3.6) {\ttl{INA226}};
+\draw (2.8,0.6) node[circ, cN]{} -- (2.8,-2.2) node[below, inner sep=2pt]{\sml{IN$-$}};
+\draw (5.4,0.6) node[circ, cN]{} -- (5.4,-1.5) -- (4.3,-1.5) -- (4.3,-2.2) node[below, inner sep=2pt]{\sml{IN$+$}};
+\foreach \y/\t in {-3.1/VBUS, -3.8/VCC, -4.5/SDA, -5.2/SCL}{\node[right, inner sep=2pt] at (2.1,\y) {\sml{\t}};}
+\draw[dcp, line width=0.8pt, latex-] (2.1,-3.1) -- (0.2,-3.1) node[left, inner sep=2pt]{\lbl{P（+24 V）}};
+\draw[lv, latex-] (2.1,-3.8) -- (0.2,-3.8) node[left, inner sep=2pt]{\lbl{3.3 V}};
+\draw[sig, latex-latex] (2.1,-4.5) -- (0.2,-4.5) node[left, inner sep=2pt]{\sml{GPIO13}\ \kari{仮}};
+\draw[sig, latex-] (2.1,-5.2) -- (0.2,-5.2) node[left, inner sep=2pt]{\sml{GPIO14}\ \kari{仮}};
+\draw[cN] (3.75,-5.6) node[above, inner sep=2pt, black]{\sml{GND}} -- (3.75,-5.9) node[ground]{};
 \draw (10.0,-3.5) node[op amp, noinv input up] (A) {};
 \node at (10.05,-3.5) {\sml{MCP6002}};
 \draw (5.8,0.6) node[circ, cN]{} |- (A.+ -| 5.9,0) to[R, l=\kari{仮}] (7.8,0 |- A.+) -- (A.+);
@@ -409,6 +420,11 @@
   ・S3 は過電流を検出すると停止状態を保持し、RESET を受けるまで\\
   \ \ 動作しない\\
   ・リレーでコイルをバイパスする場合（6 枚目）は、この保護が必須である};
+\node[note] at (1.0,-10.1) {%
+  ・INA226 は監視用である。測定値は母線の平均であり、過電流保護の代わりにはならない（決定 014）\\
+  ・モジュールに付いている抵抗（R010）は取り外す。残すと、測定用の細い線にも大きな電流が流れる\\
+  ・シャントの大きいねじに主回路の太い線、小さいねじに INA226 と MCP6002 への細い線を接続する\\
+  ・VBUS に入力できる電圧は 36 V までである（母線電圧は最大 30 V）};
 
 \end{circuitikz}
 
