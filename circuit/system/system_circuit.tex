@@ -615,7 +615,7 @@
 % 9 枚目：円のコースのコイルの配線（上から見た図。decisions/013・010）
 %============================================================================
 \begin{circuitikz}[line width=0.8pt, font=\sffamily]
-\sheet{(-8.6,9.6)}{9. 円のコースのコイルの配線}{U・V・W の 3 本が入口から同じ向きに 1 周し、入口のすぐ隣で 1 つにまとまる（中性点）。線は床の下を通す}
+\sheet{(-9.4,11.2)}{9. 円のコースのコイルの配線と、飛ばすスイッチ}{U・V・W の 3 本が入口から同じ向きに 1 周し、入口のすぐ隣で 1 つにまとまる（中性点）。外側のスイッチが、まとまりを飛ばすリレーの接点（15 個）}
 %---- 上から見た図：60 個のコイル。時計回りに 1 番から 60 番。入口は 264 度の所 ----
 \foreach \i in {1,...,5}{
   \pgfmathsetmacro\a{264-72*(\i-1)}
@@ -627,26 +627,33 @@
   \draw[\c, line width=1.3pt, fill=\c!18] (\a:5.15) circle (0.235);
   \draw[\c, line width=0.9pt] ($(\a:5.15)+({\a+50}:0.235)$) -- ({\a+1.25}:\r) ($(\a:5.15)+({\a-50}:0.235)$) -- ({\a-1.25}:\r);
   \ifnum\k<57 \draw[\c, line width=0.9pt] ({\a-1.25}:\r) arc ({\a-1.25}:{\a-16.75}:\r);\fi}
-% 入口（左下）と中性点（右）。1〜3 番の始めと、58〜60 番の終わり
-\foreach \k/\c/\r/\x/\n in {0/phU/6.05/-2.05/U, 1/phV/6.35/-2.45/V, 2/phW/6.65/-2.85/W}{
-  \pgfmathsetmacro\a{262.25-6*\k}
-  \draw[\c, line width=1.5pt, latex-] (\a:\r) -- (\x,-8.3) node[below, inner sep=2pt]{\ttl{\n}};}
-\node[anchor=north] at (-2.45,-8.75) {\sml{\textbf{入口}（インバーターから）}};
-\foreach \k/\c/\r in {57/phU/6.05, 58/phV/6.35, 59/phW/6.65}{
-  \pgfmathsetmacro\a{261-6*\k-1.25+360}
-  \draw[\c, line width=1.5pt] (\a:\r) -- (0.6,-7.75);}
-\fill (0.6,-7.75) circle (0.12);
-\node[anchor=north west, align=left, inner sep=2pt] at (0.7,-7.75) {\ttl{中性点}\\[-1pt]\sml{3 本をつなぐだけ。GND にはつながない}};
-% まとまりの境目：リレーへ行く線
-\foreach \i in {1,...,4}{
-  \pgfmathsetmacro\a{264-72*\i}
-  \foreach \c/\r/\d in {phU/6.05/0.9, phV/6.35/0, phW/6.65/-0.9}{\draw[cS, line width=0.8pt] ({\a+\d}:\r) -- ({\a+\d}:7.15); \fill[cS] ({\a+\d}:\r) circle (0.06);}
-  \node[cS] at (\a:7.65) {\sml{3 本}};}
-\node[cS, align=center] at (0,0.35) {\ttl{青：リレーへ行く線}\\[-1pt]\sml{境目 4 か所で 3 本ずつ}};
-\draw[-latex, cR, line width=1pt] (200:2.3) arc (200:120:2.3); \node[cR, align=center] at (0,-0.75) {\sml{線をたどる向き（時計回り）}};
+% 入口（1〜3 番の始）と中性点（58〜60 番の終）
+\foreach \a/\c/\r/\n in {262.25/phU/6.05/U, 256.25/phV/6.35/V, 250.25/phW/6.65/W}{
+  \draw[\c, line width=1.5pt, latex-] (\a:\r) -- (\a:9.0); \node[\c] at (\a:9.3) {\ttl{\n}};}
+\node[anchor=north, align=center] at (-2.1,-9.5) {\sml{\textbf{入口}（インバーターから）}};
+\foreach \a/\c/\r in {277.75/phU/6.05, 271.75/phV/6.35, 265.75/phW/6.65}{\draw[\c, line width=1.5pt] (\a:\r) -- (\a:8.6) -- (0.75,-9.5);}
+\fill (0.75,-9.5) circle (0.12);
+\node[anchor=west, align=left, inner sep=2pt] at (0.95,-9.6) {\ttl{中性点}\\[-1pt]\sml{3 本をつなぐだけ。GND にはつながない}};
+% 飛ばすスイッチ（リレーの接点）：まとまり \i の、相ごとの「入口側」と「出口側」の間に 1 個ずつ。\ph は 相の色/線の半径/スイッチの半径/境目でのずらし/まとまり 1 の始まり/まとまり 5 の終わり
+\foreach \c/\r/\q/\d/\b/\e in {phU/6.05/7.35/2.2/262.25/-82.25, phV/6.35/7.75/0/256.25/-88.25, phW/6.65/8.15/-2.2/250.25/-94.25}{
+  \foreach \i in {1,...,4}{\pgfmathsetmacro\a{264-72*\i+\d}
+    \draw[\c, line width=0.9pt] (\a:\r) -- (\a:\q); \fill[\c] (\a:\r) circle (0.07) (\a:\q) circle (0.07);}
+  \fill[\c] (\b:\q) circle (0.07) (\e:\q) circle (0.07);
+  \foreach \i in {1,...,5}{
+    \pgfmathsetmacro\m{228-72*(\i-1)}
+    \pgfmathsetmacro\x{\i==1 ? \b : 264-72*(\i-1)+\d} \pgfmathsetmacro\y{\i==5 ? \e : 264-72*\i+\d}
+    \draw[\c, line width=1.2pt] (\x:\q) arc (\x:{\m+1.9}:\q) ({\m-1.9}:\q) arc ({\m-1.9}:\y:\q);
+    \draw[\c, line width=1.6pt] ({\m+1.9}:\q) -- ({\m-1.2}:{\q+0.24});
+    \draw[\c, line width=1pt, fill=white] ({\m+1.9}:\q) circle (0.075) ({\m-1.9}:\q) circle (0.075);}}
+\foreach \i/\ch in {1/{CH1〜3}, 2/{CH4〜6}, 3/{CH7〜9}, 4/{CH10〜12}, 5/{CH13〜15}}{
+  \pgfmathsetmacro\a{228-72*(\i-1)} \pgfmathsetmacro\t{\i==3 ? 8.85 : 9.2}
+  \node[align=center, cS] at (\a:\t) {\sml{\textbf{\i\ を飛ばす}}\\[-3pt]\sml{\ch}};}
+\node[align=center] at (0.1,0.35) {\ttl{外側のスイッチ ＝ リレーの接点}\\[1pt]\sml{開いている：コイルを通る（使う）}\\[-2pt]\sml{閉じる：コイルを通らない（飛ばす）}\\[-2pt]\sml{同じまとまりの 3 個は、いつも一緒に動く}};
+\draw[-latex, cR, line width=1pt] (208:2.75) arc (208:176:2.75); \node[cR, anchor=west, inner sep=2pt] at (-2.25,-1.15) {\sml{線をたどる向き（時計回り）}};
+\node[align=center, cR] at (0,-3.75) {\sml{1 と 5 の間は}\\[-3pt]\sml{つながない}};
 
 %---- 拡大図：1 個ずつのつなぎ方 ----
-\begin{scope}[shift={(11.6,5.0)}]
+\begin{scope}[shift={(13.2,6.2)}]
   \foreach \j/\k/\p in {0/1/0, 1/2/1, 2/3/2, 3/4/0, 4/5/1, 5/6/2, 7/58/0, 8/59/1, 9/60/2}{
     \ifcase\p \def\c{phU}\def\n{U}\or \def\c{phV}\def\n{V}\or \def\c{phW}\def\n{W}\fi
     \draw[\c, line width=1.8pt, fill=\c!15] (1.6*\j,0) circle (0.62); \draw[\c, fill=white, line width=1pt] (1.6*\j,0) circle (0.24);
@@ -666,17 +673,20 @@
 \end{scope}
 
 %---- 説明 ----
-\node[note, text=black] at (9.4,0.9) {%
+\node[note, text=black] at (11.0,2.1) {%
   \lbl{\textbf{つなぎ方の決まり}}\\[3pt]
   ・コイルは 60 個とも\textbf{同じ向きに巻き、同じ面を上}にする。巻き始め（始）と巻き終わり（終）に印を付ける\\
   ・1 個でも逆につなぐと、そのコイルだけ逆向きに押す。始と終を入れ替えれば直る\\
   ・コイルの線を約 20 cm 残しておくと、次のコイルまで届き、つなぎ目が 1 か所で済む\\
   ・この図の U・V・W はコイルの名前。インバーターの出口とは、\textbf{V と W を入れ替えて}つなぐ（V → W のコイル、W → V のコイル。決定 010）\\
   ・時計回りでも、反時計回りでもよい。番号が増える向きが、台車の「前」になる\\[5pt]
-  \lbl{\textbf{リレーへ行く線は、全部で 16 本}}\\[3pt]
-  ・入口 3 本 ＋ 境目 4 か所 × 3 本 ＋ 中性点 1 本。境目は 12・24・36・48 番の後\\
+  \lbl{\textbf{飛ばすスイッチ（リレー）の入れ方}}\\[3pt]
+  ・まとまりの「間」ではなく、\textbf{まとまり 1 つずつに、並列に}入れる。5 つのまとまり × 3 相 ＝ 15 個\\
+  ・まとまり 1 は「入口」と「1・2 の境目」の間、まとまり 5 は「4・5 の境目」と「中性点」の間\\
+  ・\textbf{1 と 5 の間には何も入れない}。隣り合っているが、線の始まりと終わりなので、つなぐと 1 周を全部飛ばして短絡する\\
+  ・リレーへ行く線は 16 本：入口 3 本 ＋ 境目 4 か所 × 3 本 ＋ 中性点 1 本。境目は 12・24・36・48 番の後\\
   ・境目では、U・V・W とも「終」から次の「始」へ行く線が通っている。その 3 本から 1 本ずつ出す\\
-  ・リレーの接点は、同じ相の「まとまりの入口」と「出口」の間に入れる（6 枚目）\\
+  ・台車が 5 から 1 へ移るときは、5 と 1 のスイッチを両方開けて（使って）通る。ほかの境目と同じ動き\\
   ・リレーを後から付けるなら、境目のつなぎ目を端子台にしておくだけでよい\\[5pt]
   \lbl{\textbf{つないだ後に確かめること}（インバーターへつなぐ前）}\\[3pt]
   ・中性点をまとめる前：U・V・W の間が導通しない。各相の入口から出口まで 約 4.2 Ω（計算値）\\
