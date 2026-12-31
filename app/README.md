@@ -4,7 +4,7 @@ USB か Bluetooth（地上の ESP32-S3 だけ）でつないだボードを操�
 
 | つなぐボード | 画面 |
 |---|---|
-| YD-RP2040（[firmware/](../firmware/)） | オシロ風の画面（信号源・インバータ） |
+| YD-RP2040（[firmware/](../firmware/rp2040/)） | オシロ風の画面（信号源・インバータ） |
 | 地上の ESP32-S3（[firmware/s3/](../firmware/s3/README.md)） | 走行の画面 |
 
 - スマホ・PC のブラウザ: https://yoshida256k.github.io/maglev/ （`web/` をリポジトリ直下の `.github/workflows/pages.yml` で公開。Android は WebUSB、PC は Web Serial）
@@ -134,64 +134,9 @@ USB か Bluetooth（地上の ESP32-S3 だけ）でつないだボードを操�
 - **「センサーあり」の走行・位置決めには出しません**。測った台車の位置に合わせて磁界を作るので、台車が遅れれば磁界も待ち、脱調しないためです。力が足りないと、速さが上がらないか、止まります。ただし、位置を 28 mm 以上間違えて読むと、力が弱くなったり逆向きになったりします（逆走や位置の飛びを見つけると止まる）
 - 円のコースでは、「試験」の「周波数で回す」に出します。台車の値は、模擬の台車のものです
 
-## コードの構成（`web/`）
+## オシロの画面の動作
 
-ビルド不要の HTML / CSS / ES Modules。`index.html`（画面の骨組み）、`style.css`（見た目）、`sw.js`（オフライン用）と、`js/` の次のファイル。
-
-| ファイル | 役割 |
-|---|---|
-| `app.js` | 入口。接続、受信の振り分け、描画のタイミング、前面パネル |
-| `transport.js` | Bluetooth（Web Bluetooth。非常停止は、送信を待っている分を捨てて先に送る）と、USB 通信（PC は Web Serial、Android は WebUSB で CDC-ACM を直接制御）。RP2040 は DTR を ON、S3 は DTR・RTS とも OFF（リセットに使われる線なので） |
-| `drive.js` | 走行の画面（S3 用）。操作の手順、状態の問い合わせ、設定 |
-| `course.js`、`field.js` | コース図（直線・円）、コイルの電流と磁界の計算、磁界の図（カラー・磁力線） |
-| `slip.js` | 脱調の見込みの計算。台車の動き方は `firmware/s3/src/cart/sim.cpp`、磁界の動かし方は地上の `openloop.cpp`・`inverter.cpp` と同じ。**そちらを変えたら、ここも直す** |
-| `autocal.js`、`identify.js` | 自動校正の手順と、記録から特性を求める計算。画面には触らず、`tools/bench.mjs` も使う。台車の動き方は `sim.cpp`、制御は地上の `motion.cpp` と同じ式。**そちらを変えたら、ここも直す** |
-| `record.js`、`outlook.js` | 運転の記録の読み出しとファイル（形は地上の `rec.h`）、30 km/h の見通し |
-| `trend.js` | 小さいグラフ。値は `drive.js` が渡す。描き直しは 0.1 秒に 1 回まで |
-| `sensors.js`、`drivetext.js` | 「センサーと状態」の表示、状態・異常・エラー・パラメータの日本語 |
-| `generators.js` | Gen1（CH1）/ Gen2（CH2）の操作カードと `PWM` / `WAVE` コマンド |
-| `inverter.js` | インバータの操作カード、`INV` コマンド、状態の予測、音声の再生 |
-| `audio.js` | 音声ファイルの変換とバイナリフレーム |
-| `sim.js` | ファームウェアと同じ計算（PWM・波形・インバータの制約） |
-| `signals.js` → `measure.js` → `capture.js` | 表示する信号の数式 → 自動測定と FFT → トリガ・時間軸を決めて 1 画面分を計算 |
-| `scope.js`、`readouts.js` | 波形の描画、ステータスバーとサイドバー |
-| `menus.js`、`menudefs.js` | ソフトキーの部品、各メニューの中身 |
-| `state.js`、`util.js` | 画面の設定値と保存、共通の小さな関数 |
-
-### 直すときの決まり
-- `web/` を変えたら `sw.js` の `VERSION` を上げる。ファイルを足したら `sw.js` の `FILES` にも足す（忘れるとオフラインで起動しない）
-- キャッシュ名の接頭辞 `maglev-fgen-`、localStorage のキー `fgen-ui-v1`（画面設定）・`fgen-inv-v1`（インバータ設定）・`fgen-drive-v1`（走行の画面）・`fgen-bt-key`（Bluetooth の暗証番号）、`manifest.webmanifest` の `id` は変えない（利用者の設定が消える・別アプリ扱いになる）
-- `sim.js` の `INV` 定数と `calcInverter()` は、`firmware/src/inverter.cpp` と同じ値・計算にする（表示と送信前の確認に使う）
-- 応答の形式（[内部仕様.md](../firmware/内部仕様.md) の「通信」）を変えるときは、ファームウェアとアプリを同時に直す
-
-- S3 の状態・`FAULT`・`ERR`・パラメータを足したら、`drivetext.js` に日本語を足す
-
-### 走行の画面の確認
-`tools/check_drive.mjs` は、ブラウザで走行の画面を実際に操作し、走行・位置決め・異常・設定・画面の大きさを、直線と円の両方で確かめる（約 1 分。Node.js と Playwright が必要）。
-
-```
-node tools/check_drive.mjs           # 偽のボードで（機材はいらない）。無線でつなぐ操作も、偽の Bluetooth で確かめる
-node tools/check_drive.mjs --part bt # Bluetooth の分だけ（数秒）。USB の分だけは --part usb、画面の並びとグラフの分だけは --part view
-node tools/check_drive.mjs --real    # USB につないだ 3 台の S3 で（台車は模擬走行。インバーターは外す。地上は再起動される）
-```
-
-`tools/check_autocal.mjs` は、自動校正を地上と台車のボードで確かめる（台車は模擬走行。インバーターは外す。約 5 分）。
-
-```
-node tools/check_autocal.mjs --part 1   # 値の違う台車 3 通りで、求めた値が合うか（約 4 分）
-node tools/check_autocal.mjs --part 2   # 途中の中止・無線の途切れなどで止まり、設定が元に戻るか（約 1.5 分）
-```
-
-### 変更前後の比較（オシロの画面）
-`tools/compare_app.mjs` は、偽のボードにつないだ状態で約 420 個の操作をさせ、画面・波形・保存データ・送信コマンドを 2 つの版で比べる（約 1 分。Node.js と Playwright が必要）。オフライン起動も確かめる。
-
-```
-git worktree add ../maglev-main main
-node tools/compare_app.mjs ../maglev-main/app/web app/web            # 全部
-node tools/compare_app.mjs ../maglev-main/app/web app/web inv,audio  # 場面を選ぶ
-```
-
-見た目や動作をわざと変えたときは、変えた場面だけに違いが出ることを確かめる。
+コードの構成と、直すときの決まりは [CLAUDE.md](CLAUDE.md) にあります。
 
 ### インバータの動作
 - 状態の問い合わせ（`INV STATUS`）: 運転・加減速中は 120 ms、それ以外は 300 ms ごと。応答の合間は、ファームウェアと同じランプ規則で予測して表示する

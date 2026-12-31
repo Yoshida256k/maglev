@@ -15,7 +15,7 @@ SET = dict(VDC=24, R_COIL=1.07, L_COIL=1.2, V_DROP=0, I_COIL_MAX=2.5, I_INV_MAX=
 
 
 def limit(f, p=SET, sections=1):
-    """要求仕様 3.3 の式に、素子で減る電圧 V_DROP を足したもの。ファームウェアとは別に計算して比べる。
+    """V/f 制限の元の式に、素子で減る電圧 V_DROP を足したもの。ファームウェアとは別に計算して比べる。
     sections：直列につないで使っているまとまりの数（既定の試験用レールは、全体で 1）"""
     x = 2 * math.pi * abs(f) * p["L_COIL"] * 1e-3 * sections
     i = min(p["I_COIL_MAX"], p["I_INV_MAX"])

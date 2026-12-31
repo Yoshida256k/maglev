@@ -9,7 +9,6 @@ CadQuery で作ったコースと台車のモデルです。図（PNG）と STEP
 | **[`test_rail/`](test_rail/README.md)** | 最初の試験で使うレール（メンバーの CAD、687 mm）と、テスト用の台車 | **今、作っているもの**。印刷の依頼書もここ |
 | `plan2_floor_drive/` | 本番の設計：円周 3.0 m のコース、台車、基板一式 | 試験の結果を見て直す |
 | `common/` | 形状・描画・基板・日本語フォントの、共通の部品 | 上の 2 つが使う |
-| [`archive/`](archive/README.md) | 第一案（側面駆動）と、比較資料を作ったもの | 使わない（記録） |
 
 ![最初の試験用レール](test_rail/images/t_overall.png)
 

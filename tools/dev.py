@@ -7,7 +7,7 @@
     python tools/dev.py check boards --no-power inv sync     動かすものを指定する
     python tools/dev.py boards                      3 台の今の状態
     python tools/dev.py flash ground cart bridge    ビルド・書き込み・動いている版の確認
-    python tools/dev.py ship "題名" --body-file f   push → PR → 手元でマージ → 確認 → 後片付け
+    python tools/dev.py ship "題名" --body-file f   check に合格した中身だけを、push → PR → 手元でマージ → 後片付け
     python tools/dev.py published                   公開中の操作アプリが、main と同じか
 
 合格した確認は 1 行、不合格は詳しく出す。全部の出力は .dev/logs/ に残る（Git の対象外）。
@@ -160,14 +160,28 @@ def jobs_fw(files, full):
 AREAS = {"docs": (jobs_docs, r".*"), "circuit": (jobs_circuit, r"circuit/"), "app": (jobs_app, r"app/web/|tools/.*\.mjs|tools/package"), "cad": (jobs_cad, r"cad/.*\.(py|txt)$"), "fw": (jobs_fw, r"firmware/")}
 
 
+def tree():
+    """今のファイル全部（コミット前のものも）の中身を表す番号。ふだんの index には触らない"""
+    idx = DEV / "index"
+    idx.parent.mkdir(exist_ok=True)
+    env = {**ENV, "GIT_INDEX_FILE": str(idx)}
+    for a in (["read-tree", "HEAD"], ["add", "-A"], ["write-tree"]):
+        r = subprocess.run(["git", *a], cwd=ROOT, env=env, capture_output=True, text=True, encoding="utf-8")
+        if r.returncode:
+            return ""
+    return r.stdout.strip()
+
+
 def check(names, full):
-    files = changed()
+    files, before = changed(), tree()
     picked = names or [a for a, (_, p) in AREAS.items() if a == "docs" or any(re.match(p, f) for f in files)]
     jobs = [j for a in picked for j in AREAS[a][0](files, full or bool(names))]
     print(f"変えたファイル {len(files)} 個。確認：{'、'.join(picked)}（{len(jobs)} 件）", flush=True)
     with ThreadPoolExecutor(5) as ex:
         res = list(ex.map(Job.run, jobs))
     print("全部合格" if all(res) else f"不合格 {res.count(False)} 件")
+    if not names:                                  # ship が、この中身で合格したことを確かめるための記録
+        (DEV / "passed.txt").write_text(before if all(res) and before == tree() else "", encoding="utf-8")
     if any(f.startswith("firmware/s3/src/") or f.startswith("firmware/s3/lib/") for f in files):
         print("S3 のプログラムが変わっている。ボードでの確認も要る：flash の後に check boards --no-power")
     return all(res)
@@ -223,7 +237,7 @@ def flash(envs):
 
 
 # ---------------- PR・公開 ----------------
-def ship(title, body_file, skip):
+def ship(title, body_file):
     branch = git("branch", "--show-current")
     if branch in ("main", ""):
         sys.exit("main では使えない。先にブランチを作る：git switch -c <名前>")
@@ -238,7 +252,8 @@ def ship(title, body_file, skip):
     git("fetch", "-q", "origin")
     if git("rev-list", "--count", "HEAD..origin/main") != "0":
         sys.exit("main が進んでいる。git merge origin/main をして、確認からやり直す")
-    if not skip and not check([], False):
+    passed = DEV / "passed.txt"                    # 同じ中身で check に合格していれば、繰り返さない。飛ばす方法は作らない
+    if not (passed.exists() and passed.read_text(encoding="utf-8") == git("rev-parse", "HEAD^{tree}")) and not check([], False):
         sys.exit("確認に合格していないので、マージしない")
     git("push", "-q", "-u", "origin", branch)
     body = Path(body_file).read_text(encoding="utf-8") if body_file else git("log", "origin/main..HEAD", "--reverse", "--format=- %s")
@@ -324,7 +339,6 @@ def main():
     ap.add_argument("--all", action="store_true")
     ap.add_argument("--no-power", action="store_true", help="母線とゲートドライバーがつながっていないと、人に確かめた")
     ap.add_argument("--body-file")
-    ap.add_argument("--checked", action="store_true", help="ship の前の確認を省く（直前に check で合格したとき）")
     a = ap.parse_intermixed_args()
     if a.cmd == "check" and "boards" in a.args:
         ok = check_boards([x for x in a.args if x != "boards"], a.no_power)
@@ -343,7 +357,7 @@ def main():
     elif a.cmd == "ship":
         if len(a.args) != 1:
             sys.exit('題名を 1 つ指定する：python tools/dev.py ship "題名"')
-        ok = ship(a.args[0], a.body_file, a.checked)
+        ok = ship(a.args[0], a.body_file)
     else:
         ok = {"doctor": doctor, "published": published, "_sw": check_sw}[a.cmd]()
     sys.exit(0 if ok else 1)

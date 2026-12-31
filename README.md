@@ -28,42 +28,31 @@
 
 円のコースに基板を置いた図は [cad/README.md](cad/README.md) にあります。
 
-## フォルダ構成
+## どこに何があるか
 
-```
-docs/                 文書
-  要求仕様.md            何を作るか（概要・安全・試験・未決定事項）。ハードとファームの詳細は 要求仕様_ハード.md / 要求仕様_ファーム.md
-  実装状況.md            要求仕様のうち、今どこまでできているか
-  材料表.md              必要な材料の一覧（数量・単価の目安・買う順番）
-  CADの改善点.md         メンバーの CAD を次に作るときに直したい所
-  実機試験の進め方_AI向け.md  AI が実機の試験を手伝うときの決まりと、記録の読み方
-  30km毎時への道.md      目標の速さに何が要り、何が足りないか
-  休み明けの手順書.md    初めて電気を入れてから台車が動くまでの手順（つなぐ順番・合格の目安・中止する条件）
-  decisions/            決めたこと・保留中のことの記録（1 件 1 ファイル）
-  archive/              古い資料（旧方式の位置検出、第一案と第二案の比較資料など）
-firmware/             インバーター信号源（YD-RP2040）のファームウェア（PlatformIO）
-  s3/                   ESP32-S3（地上・台車・通信用）のファームウェア
-app/                  操作アプリ（スマホ・PC 共通の PWA と PC 起動用）
-cad/                  CAD モデル（CadQuery）と図
-  test_rail/            今作っているもの：最初の試験用レール（メンバーの CAD ＋ 台車とストッパー）、印刷の依頼書、浮く力・推力の計算
-  plan2_floor_drive/    本番の設計：床下駆動（円のコース・直線のレール・基板一式）
-  common/               共通の形状・描画の関数、基板と電源の形、日本語フォントの選択
-  archive/              使わなくなったもの（第一案、比較資料の作成）
-circuit/              回路図（circuitikz のソース・PDF・PNG。build.py で作る）
-  system/               回路全体（9 枚と、印刷用の A4・5 ページ）
-tools/                アプリを確かめるスクリプトと、実機の試験の道具（bench.mjs：自動校正、記録、見通し）
-runs/                 試験の記録（1 回 1 フォルダ）
-```
+| 場所 | 中身 |
+|---|---|
+| **[docs/設計.md](docs/設計.md)** | **今の設計の全体**。寸法、電源と保護、安全の条件、できていること、決定の一覧 |
+| [docs/休み明けの手順書.md](docs/休み明けの手順書.md) | 初めて電気を入れてから、台車が動くまでの手順 |
+| [docs/材料表.md](docs/材料表.md)、[docs/リレーの確かめ方.md](docs/リレーの確かめ方.md) | 必要な材料、リレーの検査 |
+| [docs/30km毎時への道.md](docs/30km毎時への道.md)、[docs/CADの改善点.md](docs/CADの改善点.md) | 目標の速さに要るもの、次の CAD で直したい所 |
+| [cad/test_rail](cad/test_rail/README.md) | 試験用レールと台車の組み立て、印刷の依頼 |
+| [cad/plan2_floor_drive](cad/README.md) | 本番の円のコース（仮の寸法） |
+| [circuit/system](circuit/system/README.md) | 回路図 9 枚と、印刷用の PDF |
+| [firmware/s3](firmware/s3/README.md) | 地上・台車・通信用の ESP32-S3 のプログラム |
+| [firmware/rp2040](firmware/rp2040/README.md) | 測定用のファンクションジェネレータ |
+| [app](app/README.md) | 操作アプリの使い方 |
+| `tools/`、[runs/](runs/README.md) | 確認の道具、試験の記録 |
+
+使わなくなった資料（第一案の CAD、要求仕様 v0.4、旧方式の位置検出など）は、タグ [before-cleanup-2026-12-31](https://github.com/Yoshida256k/maglev/tree/before-cleanup-2026-12-31) にあります。
 
 ## リンク
 
 - 操作アプリ（PWA）: https://yoshida256k.github.io/maglev/ （使い方は [app/README.md](app/README.md)）
-- ファームウェアの配線・コマンド: [firmware/README.md](firmware/README.md)
-- CAD の中身と、図を作り直す方法: [cad/README.md](cad/README.md)
-- STEP ファイル（Fusion 360 などで開ける）: [Releases](https://github.com/Yoshida256k/maglev/releases)
+- 印刷用の STL と、STEP（Fusion 360 などで開ける）: [Releases](https://github.com/Yoshida256k/maglev/releases)
 
 ## 開発の進め方
 
-- 主に AI（Claude Code）で開発しています。AI 向けの決まりは [CLAUDE.md](CLAUDE.md) にあります
-- 変更はブランチで作り、Pull Request で確認してから `main` に入れます
+- 主に AI（Claude Code）で開発しています。エージェント向けの案内は [CLAUDE.md](CLAUDE.md) にあります
+- 変更はブランチで作り、`python tools/dev.py check` に合格してから、Pull Request で `main` に入れます
 - STEP ファイル（数十 MB）は Git に入れず、決まった版を GitHub の Releases に置きます
