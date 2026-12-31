@@ -1,0 +1,34 @@
+%============================================================================
+% 7 枚目：台車
+%============================================================================
+\printfont{1.2}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-9.8,8.0)}{7. 台車}{センサーの値から位置と速度を求め、1 ms ごとに地上へ送信する。推進には永久磁石を使用し、台車への駆動用電力の供給は行わない}
+\draw[fill=white, line width=1pt] (-2.2,-2.6) rectangle (2.2,3.2);
+\node[align=center] at (0.1,0.3) {\ttl{台車の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
+\foreach \y/\t in {2.8/3V3, 2.1/GPIO1, 1.5/GPIO2, 0.9/GPIO4, 0.3/GPIO5, -0.3/GPIO6, -0.9/GPIO7, -1.8/GND}{\node[right, inner sep=2pt] at (-2.2,\y) {\sml{\t}};}
+\foreach \y/\t in {2.4/5V, 1.7/GPIO9, 1.1/GPIO8, -1.2/5V, -2.1/GND}{\node[left, inner sep=2pt] at (2.2,\y) {\sml{\t}};}
+\node[chip, minimum width=2.7cm, minimum height=5.0cm] (HA) at (-6.2,0.6) {\lbl{ホールセンサー}\\[-1pt]\lbl{の基板（6 個）}\\[2pt]\sml{12.7 mm おき}\\[-1pt]\sml{49E ×6}};
+\draw[lv] (-2.2,2.8) -- (HA.east |- 0,2.8);
+\foreach \y/\n in {2.1/1, 1.5/2, 0.9/3, 0.3/4, -0.3/5, -0.9/6}{\draw[sig, -latex] (HA.east |- 0,\y) -- node[above, pos=0.3, inner sep=1pt]{\sml{\n 番}} (-2.2,\y);}
+\draw[cN] (HA.east |- 0,-1.8) -- (-2.2,-1.8) (-3.4,-1.8) node[circ]{} -- ++(0,-0.2) node[ground]{};
+\node[chip, minimum width=2.8cm, minimum height=1.7cm] (IMU) at (6.4,1.9) {\lbl{IMU}\\[-1pt]\sml{MPU6050 の基板}\\[-1pt]\kari{型番は仮}};
+\draw[lv] (2.2,2.4) -- (IMU.west |- 0,2.4);
+\draw[sig, latex-latex] (2.2,1.7) -- node[above, inner sep=1pt]{\sml{SDA}} (IMU.west |- 0,1.7);
+\draw[sig, -latex] (2.2,1.1) -- node[above, inner sep=1pt]{\sml{SCL}} (IMU.west |- 0,1.1);
+\draw[cN] (IMU.south) -- ++(0,-0.1) node[ground]{};
+\node[chip, minimum width=2.8cm, minimum height=1.7cm] (BAT) at (6.4,-1.6) {\lbl{リチウム電池 1 セル}\\[-1pt]\lbl{＋充電回路}\\[-1pt]\kari{未定}};
+\draw[lv, latex-] (2.2,-1.2) -- (BAT.west |- 0,-1.2);
+\draw[cN] (2.2,-2.1) -- (BAT.west |- 0,-2.1);
+\board{(-8.0,-3.2)}{(8.3,4.1)}{台車}
+\node[chip] (G) at (0,6.0) {\lbl{地上の S3（\zu{4}）}};
+\draw[radio] (0,3.2) -- node[right, pos=0.65]{\sml{ESP-NOW（2.4 GHz）}} (G.south);
+\foreach \yy in {2.9, 0.85, -1.2}{\draw[fill=cP!55] (-9.6,\yy) rectangle ++(0.5,-0.5) node[midway, white]{\sml{N}};
+  \draw[cR, -latex, dashed, line width=0.7pt] (-9.0,\yy-0.25) -- (HA.west |- 0,\yy-0.25);}
+\node[anchor=north, align=center] at (-9.25,-1.9) {\sml{レール側の}\\[-3pt]\sml{マーカー磁石}\\[-3pt]\sml{76 mm おき}};
+\node[note] at (-9.6,-4.0) {%
+  ・ホールセンサーは、同一品番の 49E（SS49E）を 6 個使用する。1 番を後方とする。\pp{}{\\ \ \ }マーカー磁石は、すべて同じ向きに取り付ける（決定 009）\\
+  ・6 個とも ADC1 のピン（GPIO1〜10）に接続する。ADC2（GPIO11〜20）は無線と競合するため、使用しない\\
+  ・最初の試験は、センサーなしでも実施できる。\pp{}{\\ \ \ }IMU の基板は 3.3 V のレギュレーターを搭載しているため、5V ピンから給電する。\pp{}{\\ \ \ }AD0 は GND に接続するか、未接続とする（アドレス 0x68）\\
+  ・S3 を電池から給電する方法（5V ピンまたは 3V3 ピン、昇圧の要否）は、電池の選定時に決定する};
+\end{circuitikz}

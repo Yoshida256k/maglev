@@ -1,0 +1,63 @@
+%============================================================================
+% 4 枚目：制御
+%============================================================================
+\printfont{1.2}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-15.4,10.2)}{4. 制御}{地上の S3 と通信用の S3 の接続。ピンの横の D2・A0 などは、基板上の表記を示す}
+\draw[fill=white, line width=1pt] (-2.6,-7.4) rectangle (2.6,7.0);
+\node[align=center] at (0,-1.6) {\ttl{地上の S3}\\[-1pt]\sml{Waveshare}\\[-3pt]\sml{ESP32-S3-Nano}};
+\foreach \y/\g/\d in {6.2/GPIO5/D2, 5.3/GPIO6/D3, 4.4/GPIO7/D4, 2.6/GPIO8/D5, -1.4/GPIO9/D6, -4.2/GPIO10/D7, -5.6/GND/}{
+  \node[right, inner sep=2pt] at (-2.6,\y) {\sml{\g}}; \node[above left, inner sep=1.5pt] at (-2.6,\y) {\sml{\d}};}
+\foreach \y/\p in {6.2/U, 5.3/V, 4.4/W}{\draw[sig, -latex] (-2.6,\y) -- (-13.0,\y) node[left, align=right, inner sep=2pt]{\pp{\sml{\p 相の PWM（IR2302 の 2 番）}}{\sml{\p 相の PWM}\\[-3pt]\sml{（IR2302 の 2 番）}}};}
+% SD
+\draw[sig, line width=1.3pt] (-2.6,2.6) -- (-4.2,2.6) node[circ]{} to[R, l_=\sml{1 k$\Omega$}] (-6.4,2.6);
+\draw[sig, line width=1.3pt, -latex] (-6.4,2.6) -- (-13.0,2.6) node[left, align=right, inner sep=2pt]{\pp{\sml{SD（IR2302 ×3 の 3 番）}}{\sml{SD}\\[-3pt]\sml{（IR2302 ×3 の 3 番）}}};
+\draw (-4.2,2.6) to[R, l=\sml{10 k$\Omega$}] (-4.2,0.6) node[ground]{};
+\draw[sig, line width=1.3pt] (-11.6,2.6) node[circ]{} -- (-11.6,0.9);
+\draw[sig, -latex, line width=1.3pt] (-13.0,0.9) node[left, align=right, inner sep=2pt]{\pp{\sml{過電流で Low（LM393 の A）}}{\sml{過電流で Low}\\[-3pt]\sml{（LM393 の A）}}} -- (-11.6,0.9);
+% 非常停止
+\draw[sig, line width=1.3pt] (-9.8,2.6) node[circ]{} -- (-9.8,1.6) to[nos] (-9.8,0.2);
+\draw[cN] (-9.8,0.2) node[ground]{};
+\draw[sig, -latex] (-8.2,-1.4) -- (-2.6,-1.4);
+\draw[sig] (-8.2,-1.4) to[nos] (-8.2,-2.8);
+\draw[cN] (-8.2,-2.8) node[ground]{};
+\draw[cF, dashed, line width=0.7pt] (-9.6,0.9) -- (-8.75,0.9) -- (-8.75,-2.1) -- (-8.0,-2.1);
+\board{(-10.6,-3.5)}{(-7.2,2.0)}{}
+\node[anchor=north, align=center] at (\pp{-8.9}{-9.3},-3.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{ロック付き。押すと接点が閉じる}\\[-3pt]\sml{2 接点の品を使用する}};
+% 過電流
+\draw[sig, -latex] (-13.0,-5.0) node[left, align=right, inner sep=2pt]{\pp{\sml{過電流の検出信号（LM393 の B）}}{\sml{過電流の検出信号}\\[-3pt]\sml{（LM393 の B）}}} -- (-6.0,-5.0) |- (-2.6,-4.2);
+\draw[cN] (-2.6,-5.6) -- (-3.4,-5.6) node[ground]{};
+% リレー
+\foreach \i/\g/\d in {1/1/A0, 2/2/A1, 3/4/A3, 4/11/A4, 5/12/A5}{
+  \node[left, inner sep=2pt] at (2.6,6.95-0.75*\i) {\sml{GPIO\g}}; \node[above right, inner sep=1.5pt] at (2.6,6.95-0.75*\i) {\sml{\d}};
+  \draw[sig, -latex] (2.6,6.95-0.75*\i) -- (5.4,6.95-0.75*\i) node[right, inner sep=2pt]{\sml{まとまり \i}};}
+\draw[cS] (7.3,6.4) -- (7.5,6.4) -- (7.5,3.0) -- (7.3,3.0);
+\node[right, align=left] at (7.6,4.7) {\lbl{ULN2803 へ（\zu{6}）}\\[-1pt]\sml{High で、該当するまとまりをバイパス}\\[-1pt]\sml{リレーを使用しない場合は、未接続とする}\\[-1pt]\kari{ピンの割り当ては仮}};
+\node[left, align=right, inner sep=2pt] at (2.6,1.6) {\pp{\sml{GPIO17・21・38 は空き。13・14 は \zu{5}}}{\sml{GPIO17・21・38 は空き}\\[-3pt]\sml{GPIO13・14 は\zu{5}}}};
+% UART
+\foreach \y/\t/\d in {-2.8/GPIO43/TX1, -3.8/GPIO44/RX0, -4.8/GND/}{
+  \node[left, inner sep=2pt] at (2.6,\y) {\sml{\t}}; \node[above right, inner sep=1.5pt] at (2.6,\y) {\sml{\d}};}
+\draw[fill=white, line width=1pt] (8.0,-5.6) rectangle (12.0,-2.0);
+\node[align=center] at (10.4,-3.8) {\ttl{通信用の S3}\\[-1pt]\sml{ESP32-S3}\\[-3pt]\sml{Super Mini}};
+\foreach \y/\t in {-2.8/4, -3.8/5, -4.8/GND}{\node[right, inner sep=2pt] at (8.0,\y) {\sml{\t}};}
+\draw[sig, -latex] (2.6,-2.8) -- (8.0,-2.8);
+\draw[sig, latex-] (2.6,-3.8) -- (8.0,-3.8);
+\draw[cN] (2.6,-4.8) -- (8.0,-4.8);
+\node[above, inner sep=1pt, cS] at (5.6,-2.8) {\sml{UART 921,600 bps}};
+\draw (12.0,-3.8) node[above right, inner sep=1.5pt]{\sml{5V}} -- (13.2,-3.8) to[C, l=\sml{パスコン}] (13.2,-5.2) -- (12.0,-5.2) node[above right, inner sep=1.5pt]{\sml{GND}};
+\draw[sig, latex-latex] (2.6,-6.4) node[left, inner sep=2pt, black]{\sml{USB}} -- (\pp{8.0}{4.2},-6.4) node[right, align=left, inner sep=2pt, black]{\pp{\lbl{PC・スマホ（書き込み・操作。現在はここから給電）}}{\lbl{PC・スマホ（書き込み・操作。}\\[-2pt]\lbl{現在はここから給電）}}};
+\board{(-7.0,-8.0)}{(15.2,7.9)}{制御の基板}
+\node[chip, fill=cS!8, minimum height=1.8cm] (TAB) at \pp{(19.2,-2.8)}{(11.2,-10.0)} {\ttl{タブレット・スマホ}\\[-1pt]\sml{操作アプリ}};
+\pp{\draw[radio] (12.0,-2.8) -- node[above, pos=0.75]{\sml{Bluetooth}} (TAB.west);}{\draw[radio] (11.2,-5.6) -- node[right, pos=0.8]{\sml{Bluetooth}} (TAB.north);}
+\node[chip] (CART) at (0,-10.0) {\lbl{台車の S3（\zu{7}）}};
+\draw[radio] (0,-7.4) -- node[right, pos=0.6]{\sml{ESP-NOW}} (CART.north);
+\node[note] at (-15.2,\pp{-11.0}{-12.0}) {%
+  ・SD は Low で停止する。S3 が起動していないときも、10 k$\Omega$ のプルダウン抵抗で Low に保つ。\\
+  \ \ この抵抗は 1 k$\Omega$ より S3 側に接続する（逆側では、分圧により High の電圧が低下する）\\
+  ・1 k$\Omega$ は、過電流保護または非常停止が SD を Low に引いたときに、High を出力している\pp{ }{\\ \ \ }S3 に流れる電流を制限する\\
+  ・非常停止と過電流保護は、プログラムを介さずに SD を直接 Low にする。\pp{}{\\ \ \ }GPIO9・10 は、停止を S3 に通知する入力である（S3 の内部で 3.3 V にプルアップする）};
+\node[note] at (\pp{4.6}{6.0},\pp{-11.0}{-12.0}) {%
+  ・S3 を基板の 5 V から給電する方法は未定である。USB と同時に接続したときの逆流と、\\
+  \ \ 地上の S3 の電源ピンに入力できる電圧を、使用する品の資料で確認してから決定する\\
+  ・GPIO3（A2）と GPIO18（D9）は使用しない\pp{}{\\ \ \ }（GPIO3 は起動時の設定用、GPIO18 は起動時に High を出力することがある）};
+\end{circuitikz}

@@ -1,0 +1,79 @@
+%============================================================================
+% 8 枚目：リレーを切り替えるときの電流と電圧（decisions/013 の「切り替え時の電流と電圧」）
+%============================================================================
+\printfont{1.1}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-0.8,6.0)}{8. リレー切り替え時の電流と電圧}{1 相・まとまり 1 つ分を示す。太線は電流の経路。数値は計算値（電流 2.5 A、まとまり 1 つあたり 0.84 Ω・0.58 mH）}
+% 3 つの場面の下絵：TVS（上）・接点（中）・コイル（下）
+\foreach \i/\xo in {1/0, 2/9.6, 3/19.2}{\begin{scope}[shift={(\xo,0)}]
+  \draw[gray] (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) (1.2,1.4) node[circ, gray]{} (6.2,1.4) node[circ, gray]{};
+  \node[anchor=south, inner sep=2pt] at (3.7,3.0) {\sml{TVS}};
+  \ifnum\i=2\else\ryopen{1.2}{1.4}{5.0}{gray}\fi
+  \draw[gray] (0,0) -- (1.2,0) node[circ, gray]{} to[L] (6.2,0) node[circ, gray]{} -- (7.4,0);\end{scope}}
+% ① 使っているとき
+\draw[phU, line width=2.2pt] (0,0) -- (1.2,0) to[L] (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+\node[anchor=north, align=center] at (3.7,-0.7) {\sml{電流はコイルを流れ、接点には流れない}};
+\board{(-0.5,-2.0)}{(8.0,4.0)}{① 使用中（接点は開）}
+% ② 飛ばす
+\begin{scope}[shift={(9.6,0)}]
+  \ryclose{1.2}{1.4}{5.0}{gray}
+  \draw[phU, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,1.4) -- (6.2,1.4) -- (6.2,0) -- (6.9,0); \draw[phU, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+  \draw[phW, line width=1.2pt, -latex, rounded corners=5pt] (4.9,0.35) -- (5.85,0.35) -- (5.85,1.05) -- (1.55,1.05) -- (1.55,0.35) -- (2.6,0.35);
+  \node[phW, fill=cF!5, inner sep=1.5pt] at (3.7,0.72) {\sml{コイルの残留電流}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{残留電流はコイルと接点を循環し、約 0.7 ms で減衰する}\\[-1pt]\sml{\textbf{サージ電圧は発生しない}}\\[-1pt]\sml{残りのコイルが直列に入るため、電源は短絡しない}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{② バイパスの開始（接点が閉じる瞬間）}
+\end{scope}
+% ③ 使うに戻す
+\begin{scope}[shift={(19.2,0)}]
+  \draw[cP, line width=2.2pt] (0,0) -- (1.2,0) -- (1.2,2.7) to[tvsD] (6.2,2.7) -- (6.2,0) -- (6.9,0); \draw[cP, line width=2.2pt, -latex] (6.9,0) -- (7.5,0);
+  \draw[phU, line width=1.2pt, -latex] (1.6,-0.42) -- (5.8,-0.42);
+  \node[cP, fill=cF!5, inner sep=1.5pt, anchor=south] at (3.7,1.82) {\sml{火花（約 14 V）・TVS（約 40 V）}};
+  \node[anchor=north, align=center] at (3.7,-0.7) {\sml{コイルの電流は急に増加できないため、接点間の電圧が上昇する}\\[-1pt]\sml{火花または TVS に流れる 25〜70 µs の間に、電流が\textbf{コイルへ移る}}};
+  \board{(-0.5,-2.0)}{(8.0,4.0)}{③ バイパスの解除（接点が開く瞬間）：サージ電圧が発生}
+\end{scope}
+
+%---- 接点の電圧（③） ----
+\begin{scope}[shift={(1.2,-9.0)}, x=0.066cm, y=0.052cm]
+  \draw[-latex] (0,0) -- (104,0) node[right, inner sep=2pt]{\sml{時間 [µs]}}; \draw[-latex] (0,0) -- (0,92);
+  \node[anchor=south, inner sep=2pt] at (0,92) {\sml{接点間の電圧 [V]}};
+  \foreach \t in {0,25,50,75,100}{\draw (\t,0) -- (\t,-1.6) node[below, inner sep=1pt]{\sml{\t}};}
+  \foreach \v in {20,40,60,80}{\draw[gray!40, line width=0.4pt] (0,\v) -- (102,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
+  \draw[gray, line width=1.4pt, -latex] (0,0) -- (1.2,90); \node[anchor=west, gray!60!black, inner sep=2pt] at (3,86) {\sml{TVS も火花もない場合（1,000 V を超える）}};
+  \draw[cP, line width=1.8pt] (0,0) -- (0.4,42) -- (24,40) -- (24.6,3) -- (100,3); \node[anchor=west, cP, inner sep=2pt] at (26,46) {\sml{TVS のみが動作した場合（約 25 µs で終了）}};
+  \draw[phU, line width=1.8pt] (0,0) -- (0.4,14) -- (69,15) -- (69.6,5) -- (100,5); \node[anchor=south west, phU!80!black, inner sep=2pt] at (27,15.5) {\sml{火花が発生した場合（約 70 µs で消滅）}};
+  \board{(-17,-13)}{(127,108)}{③ における接点間の電圧}
+\end{scope}
+%---- 電流の移り方（③） ----
+\begin{scope}[shift={(11.6,-9.0)}, x=0.12cm, y=1.7cm]
+  \draw[-latex] (0,0) -- (52,0) node[right, inner sep=2pt]{\sml{時間 [µs]}}; \draw[-latex] (0,0) -- (0,2.82);
+  \node[anchor=south, inner sep=2pt] at (0,2.82) {\sml{電流 [A]}};
+  \foreach \t in {0,10,20,30,40,50}{\draw (\t,0) -- (\t,-0.05) node[below, inner sep=1pt]{\sml{\t}};}
+  \foreach \v in {1,2}{\draw[gray!40, line width=0.4pt] (0,\v) -- (51,\v); \node[left, inner sep=2pt] at (0,\v) {\sml{\v}};}
+  \draw[cP, line width=1.8pt] (0,2.5) -- (24.2,1.667); \draw[phU, line width=1.8pt] (0,0) -- (24.2,1.667) -- (50,1.667);
+  \node[anchor=west, cP, inner sep=2pt] at (10,2.42) {\sml{線路の電流（残りのコイル）}}; \node[anchor=west, phU!80!black, inner sep=2pt] at (14,0.75) {\sml{バイパスを解除したコイルの電流}};
+  \node[anchor=south west, inner sep=2pt] at (26,1.7) {\sml{両者が一致した時点で移行完了}};
+  \board{(-6,-0.4)}{(62,3.3)}{③ における電流（TVS が動作した場合）}
+\end{scope}
+%---- 部品 ----
+\node[note, text=black] at (20.0,-3.7) {%
+  \lbl{\textbf{部品の選定}}\\[3pt]
+  ・TVS には \textbf{P6KE39CA}（双方向）を使用し、接点ごとに 1 個、\\
+  \ \ COM–NO 間の直近に取り付ける\\
+  ・33 V までは動作せず（母線電圧は最大 30 V）、2.5 A 時に電圧を\\
+  \ \ 40 V 前後に制限する\\
+  ・1 回に吸収するエネルギーは最大 1.2 mJ で、許容値に対して十分小さい\\
+  ・\textbf{RC スナバは使用しない}。PWM が常時かかるため、1 µF では 1 か所\\
+  \ \ あたり約 3 W 発熱し、0.1 µF では電圧を抑えきれない\\[4pt]
+  \lbl{\textbf{基本対策：電流を切ってから切り替える}}\\[3pt]
+  ・電流が 0 なら、火花もサージ電圧も発生しない。TVS は、電流を\\
+  \ \ 切れない場合の保護用とする\\
+  ・速度が \texttt{V\_HOTSWITCH} 未満のときは、プログラムが自動で電流を\\
+  \ \ 切ってから切り替える\\
+  ・\texttt{V\_HOTSWITCH} は 4 m/s（約 14 km/h）に設定する。これより速いときは、\\
+  \ \ 通電したまま切り替える\\[4pt]
+  \lbl{\textbf{TVS では防げない危険}}\\[3pt]
+  ・5 つのまとまりをすべてバイパスした場合：電源が短絡する。\\
+  \ \ プログラム側で拒否するが、過電流保護も必要である\\
+  ・台車直下のまとまりをバイパスした場合：磁石による発電で、\\
+  \ \ 30 km/h 時に約 5 A 流れる};
+\end{circuitikz}
