@@ -1,9 +1,9 @@
 {
   // VS Code で「ファイル → ファイルでワークスペースを開く」からこのファイルを開く。
-  // PlatformIO は platformio.ini があるフォルダをプロジェクトとして認識するため、firmware を別フォルダとして加えている
+  // PlatformIO は platformio.ini があるフォルダをプロジェクトとして認識するため、firmware の 2 つを別フォルダとして加えている
   "folders": [
     { "name": "maglev", "path": "." },
-    { "name": "firmware（RP2040・PlatformIO）", "path": "firmware" },
+    { "name": "firmware/rp2040（ファンクションジェネレータ）", "path": "firmware/rp2040" },
     { "name": "firmware/s3（ESP32-S3 地上・台車）", "path": "firmware/s3" }
   ],
   "settings": {

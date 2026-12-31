@@ -12,6 +12,18 @@ def dist(parts, a, b):
     return round(parts[a].distance(parts[b]), 2)
 
 
+def nearest(a, b):
+    """部品の集まり a と b の、最も近い距離 [mm]。外形の箱どうしの距離で遠い組を除き、必要な組だけ正確に測る"""
+    ba, bb = ({k: v.BoundingBox() for k, v in s.items()} for s in (a, b))
+    apart = lambda p, q: sum(max(getattr(p, f"{i}min") - getattr(q, f"{i}max"), getattr(q, f"{i}min") - getattr(p, f"{i}max"), 0) ** 2 for i in "xyz") ** 0.5
+    best = float("inf")
+    for low, i, j in sorted((apart(ba[i], bb[j]), i, j) for i in a for j in b):
+        if low >= best:                    # これより後の組は、箱どうしでもこれより遠い
+            break
+        best = min(best, a[i].distance(b[j]))
+    return best
+
+
 def _near(a, b):
     return all(getattr(a, f"{i}min") < getattr(b, f"{i}max") and getattr(b, f"{i}min") < getattr(a, f"{i}max") for i in "xyz")
 

@@ -86,7 +86,7 @@ python circuit/build.py print       # 印刷用の PDF を生成する（約 15 
 ### 準備（PC ごとに 1 回）
 1. LuaLaTeX をインストールする（次のいずれか）
    - Windows：[TinyTeX](https://github.com/rstudio/tinytex-releases/releases)（管理者権限は不要。`TinyTeX-1-windows` の exe を `%APPDATA%` に展開すると、`build.py` が自動で検出する。削除する場合は、フォルダーを削除する）
-   - TeX Live・MacTeX、または Ubuntu / Debian のパッケージ（[circuit/inverter/README.md](../inverter/README.md)）
+   - TeX Live・MacTeX、または Ubuntu / Debian のパッケージ（`sudo apt-get install -y texlive-pictures texlive-latex-extra texlive-lang-japanese texlive-luatex fonts-noto-cjk`）
 2. TinyTeX の場合は、不足するパッケージを追加する（`%APPDATA%\TinyTeX\bin\windows` にある `tlmgr`）
    ```
    tlmgr update --self

@@ -5,14 +5,13 @@
 //
 // 各操作のあとの DOM・配置とスタイル・波形の画素・localStorage・ボードへの送信内容を比べる。違えば操作名を表示して終了コード 1。
 // あわせて、変更後のアプリがオフライン（sw.js の FILES）でも起動するかを確かめる。
-// 実機の代わりに、下の fakeBoard() がファームウェアの応答をまねる。必要なもの: Node.js、playwright
-import { createRequire } from "node:module";
+// 実機の代わりに、下の fakeBoard() がファームウェアの応答をまねる。必要なもの: Node.js、tools で npm ci。ふだんは python tools/dev.py check app から動かす
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import path from "node:path";
+import { launch } from "./browser.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 const MIME = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".png": "image/png",
                ".svg": "image/svg+xml", ".webmanifest": "application/manifest+json" };
 
@@ -327,7 +326,7 @@ async function offline(browser, dir) {
 
 const [before, after, only] = process.argv.slice(2);
 if (!before || !after) { console.error("使い方: node tools/compare_app.mjs <変更前の web> <変更後の web>"); process.exit(2); }
-const browser = await chromium.launch();
+const browser = await launch();
 let bad = 0, total = 0;
 const PARTS = ["menu1", "menu2", "ch", "scope", "link", "inv", "audio", "phone", "store"].filter((p) => !only || only.split(",").includes(p));
 const run = async (part) => {

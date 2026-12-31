@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "description": "操作アプリの確認（check_drive.mjs・compare_app.mjs）に使う。ブラウザは、入っている Chrome を使う",
+  "devDependencies": { "playwright": "1.66.1" }
+}

@@ -1,4 +1,4 @@
-// 運転のパラメータ（要求仕様_ファーム 3.12）。INV SET / GET / SAVE / DEFAULTS で読み書きする。
+// 運転のパラメータ。INV SET / GET / SAVE / DEFAULTS で読み書きする。
 // 単位は名前の右のとおり。範囲の外は受け付けない。【要確定】の値も、ここで変えれば再ビルドはいらない。
 #pragma once
 
@@ -54,7 +54,7 @@
 
 namespace prm {  // 制御で 1 ms ごとに使うので、値は単精度
 
-// 振幅の絶対上限。SD の確認（README の「確かめ方 2」）は済。コイルをつないで電流を確かめるまで 0.3 のままにする。要求仕様では 0.8
+// 振幅の絶対上限。SD の確認（docs/確かめ方.md の「確かめ方 2」）は済。コイルをつないで電流を確かめるまで 0.3 のままにする。設計では 0.8 まで上げる見込み
 constexpr float M_CEIL = 0.3f;
 
 #define X(name, def, lo, hi, unit) extern float name;

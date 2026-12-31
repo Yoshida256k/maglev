@@ -1,4 +1,4 @@
-"""試験用レールの干渉とすき間の確認。台車を真ん中と両端、浮く高さの下限・上限、左右の壁に寄せた位置で調べる（約 1 分）
+"""試験用レールの干渉とすき間の確認。台車を真ん中と両端、浮く高さの下限・上限、左右の壁に寄せた位置で調べる（約 40 秒）
 
     python check_clearance.py            # 角形の駆動磁石の台車
     python check_clearance.py --disc 2   # 丸磁石だけのテスト用の台車（推進用は 2 枚重ね。3 も）
@@ -7,7 +7,7 @@ import argparse
 import sys
 import cadquery as cq
 import test_rail_model as m
-from clearance import dist, parts_of, report
+from clearance import dist, nearest, parts_of, report
 
 sys.stdout.reconfigure(encoding="utf-8")
 bad = 0
@@ -29,12 +29,13 @@ def cart(x, z, y=0.0, electronics=False):
 
 bad += report({**F, **cart(m.LEN / 2, m.FLY, 0, True)})
 C = cart(m.LEN / 2, m.FLY)
-near = lambda a, b: min((dist({"a": u, "b": v}, "a", "b"), i, j) for i, u in C.items() if i.startswith(a) for j, v in F.items() if j.startswith(b))
+pick = lambda parts, head: {k: v for k, v in parts.items() if k.startswith(head)}
+near = lambda a, b: round(nearest(pick(C, a), pick(F, b)), 2)
 gaps = {"駆動磁石 → 巻線": near("magnet", "winding"), "浮上磁石 → 床の磁石": near("lev", "floor"), "ローラー → ガイドの縁": near("roller", "guide"),
         "ローラー → レールの面": near("roller", "rail"), "シャーシ → ガイド": near("cart_chassis", "guide"),
         "ホールセンサー → T 字の磁石（感じる所まではこれ＋0.4）": near("cart_sensor_hall", "tee_mag"), "センサーの台 → T 字の部品": near("cart_sensor", "tee")}
 for k, v in gaps.items():
-    print(f"  {k}: {v[0]} mm")
+    print(f"  {k}: {v} mm")
 
 print("== 台車の部品どうし")
 E = cart(m.LEN / 2, m.FLY, 0, True)
@@ -51,7 +52,7 @@ for n, i in enumerate(names):
 plate = "cart_cover_mid" if DISC else "cart_tray_plate"
 print("  センサーの台 → 基板の台:", dist({"a": E["cart_sensor_stand"], "b": E[plate]}, "a", "b"), "mm")
 if DISC:
-    d = lambda a, b: min(E[i].distance(E[j]) for i in E for j in E if i.startswith(a) and j.startswith(b))
+    d = lambda a, b: nearest(pick(E, a), pick(E, b))
     print(f"  推進用の磁石（かさ上げ）→ 押さえ板: {d('cart_riser' if DISC == 2 else 'magnet', 'cart_cover'):.2f} mm、磁石 → シャーシ: {d('magnet', 'cart_chassis'):.2f} mm、前の半分 → 後ろの半分: {d('cart_chassis_front', 'cart_chassis_rear'):.2f} mm")
 print("== 台車を動かしたとき（食い込みの体積）")
 END = 30.0

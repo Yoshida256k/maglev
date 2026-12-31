@@ -6,15 +6,14 @@
 //   --shots <フォルダ>                            画面の画像を残す
 //
 // --real は firmware/s3/ports.local.ini の MAC からポートを探す。モニターは閉じ、インバーターは外しておくこと。
-// 必要なもの: Node.js、playwright（--real では PlatformIO も）
-import { createRequire } from "node:module";
+// 必要なもの: Node.js、tools で npm ci（--real では PlatformIO も）。ふだんは python tools/dev.py check app から動かす
 import { createServer } from "node:http";
 import { readFile, mkdir } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { realBoard } from "./board.mjs";
+import { launch } from "./browser.mjs";
 
-const { chromium } = createRequire(import.meta.url)("playwright");
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const REAL = process.argv.includes("--real");
 const SHOTS = process.argv.includes("--shots") ? process.argv[process.argv.indexOf("--shots") + 1] : "";
@@ -281,7 +280,7 @@ const srv = createServer(async (req, res) => {
 await new Promise((r) => srv.listen(0, r));
 
 const boards = REAL ? { ground: realBoard("ground"), cart: realBoard("cart"), bridge: realBoard("bridge") } : await fakeBoards();
-const browser = await chromium.launch();
+const browser = await launch();
 const page = await browser.newPage({ viewport: { width: 1280, height: 800 } });
 const tx = [], errors = [], dialogs = [];
 let sensTx = 0;       // INV SENS を送った回数

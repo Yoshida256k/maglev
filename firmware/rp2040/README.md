@@ -1,9 +1,9 @@
-# firmware — YD-RP2040 簡易ファンクションジェネレータ / インバータ信号源
+# firmware/rp2040 — YD-RP2040 簡易ファンクションジェネレータ / インバータ信号源
 
 - PlatformIO（arduino-pico、200 MHz）。`src/` がソース、`platformio.ini` がビルド設定
-- 操作アプリは [app/](../app/)（使い方はそちらの README）
+- 操作アプリは [app/](../../app/)（使い方はそちらの README）
 - 状態遷移・PWM の計算・安全機能・応答の形式など、コードを直すときの資料: [内部仕様.md](内部仕様.md)
-- 今後、インバーター部分は ESP32-S3 へ移植する（[decisions/002](../docs/decisions/002_位置検出方式.md)）
+- リニアモーターの制御は [ESP32-S3 版](../s3/README.md)に移した。この版は、測定用のファンクションジェネレータと、単相・音声の出力のために残している（[decisions/002](../../docs/decisions/002_位置検出方式.md)）
 
 ## 配線表
 
@@ -88,6 +88,6 @@
 ## 新しい PC での準備
 1. Git・Python 3・VS Code を入れ、VS Code に拡張機能「PlatformIO IDE」を入れる
 2. `git clone https://github.com/Yoshida256k/maglev.git`
-3. VS Code で maglev 直下の `maglev.code-workspace` を開く（PlatformIO が firmware をプロジェクトとして認識する）
+3. VS Code で maglev 直下の `maglev.code-workspace` を開く（PlatformIO が `firmware/rp2040` をプロジェクトとして認識する）
 4. PlatformIO の Build / Upload、またはこのフォルダで `pio run`（初回はツール類を自動でダウンロードする）
-5. 操作アプリの準備は [app/README.md](../app/README.md)
+5. 操作アプリの準備は [app/README.md](../../app/README.md)

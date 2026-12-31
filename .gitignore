@@ -6,3 +6,6 @@ Thumbs.db
 .venv/
 *.step
 cad/test_rail/out/
+node_modules/
+# tools/dev.py の記録・ビルド・比べる元
+.dev/
