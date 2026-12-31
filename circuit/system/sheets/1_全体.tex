@@ -1,0 +1,139 @@
+%============================================================================
+% 1 枚目：全体
+%============================================================================
+\printfont{1.1}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-1.2,9.4)}{1. 全体}{破線の枠は、1 枚の基板または 1 つの装置を示す。詳細は \zu{2〜9}に示す}
+
+%---- 電源 ----
+\draw[ac] (0,1) to[sV, l=\lbl{AC 100 V}] (0,5) to[fuse, l=\lbl{F1（3 A）}] (2.6,5) to[L, l_=\lbl{スライダック}] (2.6,1) -- (0,1);
+\draw[ac] (5.0,3.0) node[transformer core, scale=0.9] (T) {};
+\draw[ac, -latex] (3.9,3.6) -- (2.95,3.6);
+\draw[ac] (3.9,3.6) |- (T.A1) (2.6,1) -| (T.A2);
+\node[above, align=center, cAC] at (T.north) {\lbl{絶縁トランス}\\[-2pt]\sml{二次 AC 18 V 前後}};
+\node[chip, minimum width=1.4cm, minimum height=2.6cm] (BR) at (8.3,3.0) {\lbl{整流}\\[-1pt]\sml{ブリッジ}};
+\draw[ac] (T.B1) -- (T.B1 -| BR.west) (T.B2) -- (T.B2 -| BR.west);
+\draw[dcp] (BR.north) |- (9.6,6) -- (11.0,6) to[fuse, l=\lbl{F2（10 A）}] (13.0,6);
+\draw[dcn] (BR.south) |- (13.0,0);
+\draw (10.3,6) node[circ, cP]{} to[eC, l=\lbl{平滑}] (10.3,0) node[circ]{};
+\draw (12.2,0) node[circ]{} to[rmeter, t=V] (12.2,4.4) -| (11.0,6) node[circ, cP]{};
+\node[chip, minimum width=1.9cm] (REG) at (8.6,-1.9) {\lbl{7815}};
+\node[chip, minimum width=1.9cm] (DCDC) at (11.6,-1.9) {\lbl{DC-DC}};
+\draw[dcp] (9.4,6) node[circ]{} \hopdown(9.4,0) -- (9.4,-0.8) node[circ]{} -| (REG.north) (9.4,-0.8) -| (DCDC.north);
+\draw[lv, -latex] (REG.south) -- ++(0,-0.4) node[right, inner sep=2pt]{\sml{15 V}};
+\draw[lv, -latex] (DCDC.south) -- ++(0,-0.4) node[right, inner sep=2pt]{\sml{5 V}};
+\board{(7.0,-3.2)}{(13.4,7.2)}{電源の基板}
+
+%---- 過電流 ----
+\draw[dcn] (13.0,0) -- (14.8,0) to[R, l=\lbl{シャント}] (16.8,0) -- (19.2,0);
+\node[chip, minimum width=1.9cm] (AMP) at (15.8,-1.7) {\lbl{増幅 MCP6002}\\[-1pt]\lbl{比較 LM393}};
+\draw[cN] (14.6,0) node[circ]{} |- ($(AMP.west)+(0,0.2)$);
+\draw[cN] (17.0,0) node[circ]{} |- ($(AMP.east)+(0,0.2)$);
+\board{(13.8,-3.2)}{(17.4,1.2)}{電流検出と保護の基板}
+\draw[dcp] (13.0,6) -- (19.2,6);
+
+%---- インバーター ----
+\foreach \x/\ph/\c in {19.2/U/phU, 21.9/V/phV, 24.6/W/phW}{
+  \draw (\x,6) -- (\x,5.8) node[nigbt, anchor=C] (QH\ph) {};
+  \draw (QH\ph.E) -- ++(0.7,0) to[D*] ($(QH\ph.C)+(0.7,0)$) -- (QH\ph.C);
+  \draw (\x,1.9) node[nigbt, anchor=C] (QL\ph) {};
+  \draw (QL\ph.E) -- ++(0.7,0) to[D*] ($(QL\ph.C)+(0.7,0)$) -- (QL\ph.C);
+  \draw (QL\ph.E) -- (\x,0) (QH\ph.E) -- (QL\ph.C);
+  \node[left, inner sep=1pt] at (QH\ph.G) {\sml{\ph\textsubscript{H}}};
+  \node[left, inner sep=1pt] at (QL\ph.G) {\sml{\ph\textsubscript{L}}};
+  \node[chip, minimum width=2.1cm] (D\ph) at (\x,-1.7) {\lbl{IR2302}\\[-1pt]\sml{出力 → \ph\textsubscript{H}・\ph\textsubscript{L}}};
+}
+\draw[dcp] (19.2,6) node[circ]{} -- (21.9,6) node[circ]{} -- (24.6,6);
+\draw[dcn] (19.2,0) node[circ]{} -- (21.9,0) node[circ]{} -- (24.6,0);
+\node[anchor=south west, inner sep=1pt] at (18.2,-0.95) {\kari{IR2302 の電源は 15 V}};
+\board{(17.75,-3.2)}{(26.0,7.2)}{インバーターの基板}
+
+% 出力（ほかの相の脚は、つながずに越える）
+\draw[phU, line width=1.1pt] (19.2,3.6) node[circ]{} -- (28.4,3.6);
+\draw[phV, line width=1.1pt] (21.9,3.0) node[circ]{} -- (31.0,3.0);
+\draw[phW, line width=1.1pt] (24.6,2.4) node[circ]{} -- (33.6,2.4);
+\foreach \x/\y in {21.9/3.6, 24.6/3.6, 24.6/3.0}{\fill[cF!5] (\x-0.09,\y-0.09) rectangle (\x+0.09,\y+0.09);}
+\foreach \x/\y/\c in {21.9/3.6/phU, 24.6/3.6/phU, 24.6/3.0/phV}{
+  \draw[\c, line width=1.1pt] (\x-0.12,\y) arc (180:0:0.12);
+  \draw (\x,\y-0.09) -- (\x,\y+0.09);}
+
+%---- リレーとコース（コイルは相ごとに全部直列。リレーはコイルと並列） ----
+\node[chip, minimum width=5.4cm] (ULN) at (31.4,5.7) {\lbl{ULN2803 → リレーモジュール（8 個入り × 2 枚）}\\[-1pt]\sml{台車のいないまとまりを、3 相同時にバイパス}};
+\foreach \sx/\ph/\y in {28.4/phU/3.6, 31.0/phV/3.0, 33.6/phW/2.4}{
+  \ifdim\y pt=3.6pt \draw[phU] (\sx,3.6) \hopdown(\sx,3.0) \hopdown(\sx,2.4) -- (\sx,1.6);\fi
+  \ifdim\y pt=3.0pt \draw[phV] (\sx,3.0) \hopdown(\sx,2.4) -- (\sx,1.6);\fi
+  \ifdim\y pt=2.4pt \draw[phW] (\sx,2.4) -- (\sx,1.6);\fi
+  \foreach \t in {1.6,-0.4,-3.6}{
+    \draw[\ph] (\sx,\t) node[circ]{} to[L] (\sx,\t-1.6) node[circ]{};
+    \draw[\ph] (\sx,\t) -- (\sx+0.95,\t) to[nos] (\sx+0.95,\t-1.6) -- (\sx,\t-1.6);}
+  \draw[\ph] (\sx,0) -- (\sx,-0.4) (\sx,-2.0) -- (\sx,-2.4) (\sx,-3.2) -- (\sx,-3.6);
+  \draw[\ph, dashed] (\sx,-2.4) -- (\sx,-3.2);
+  \draw (\sx,-5.2) -- (\sx,-5.7);}
+\draw (28.4,-5.7) -- (33.6,-5.7) (31.0,-5.7) node[circ]{};
+\node[anchor=north] at (31.0,-5.75) {\sml{中性点（1 か所）}};
+\foreach \y/\k in {0.8/1, -1.2/2, -4.4/5}{\node[rotate=90, inner sep=1pt] at (27.65,\y) {\sml{まとまり \k}};}
+\node[inner sep=1pt] at (29.75,-2.8) {\sml{3・4 も同様}};
+\board{(27.2,4.9)}{(35.6,7.2)}{リレーの基板}
+\board{(27.2,-6.9)}{(35.6,4.05)}{コース（コイル 60 個、バイパス用リレーの接点 15 個）}
+
+%---- 制御 ----
+\node[chip, minimum width=8.9cm, minimum height=2.6cm] (GS) at (22.35,-10.2) {\ttl{地上の S3}\\[-1pt]\lbl{Waveshare ESP32-S3-Nano}};
+\node[chip, minimum width=3.2cm, minimum height=2.6cm] (BS) at (30.6,-10.2) {\ttl{通信用の S3}\\[-1pt]\lbl{Super Mini}};
+\foreach \x in {18.8,21.5,24.2}{\node[below, inner sep=2pt] at (\x,-8.9) {\sml{\ifdim\x pt<19pt GPIO5\else\ifdim\x pt<22pt GPIO6\else GPIO7\fi\fi}};}
+\draw[sig, -latex] (18.8,-8.9) \hopup(18.8,-4.4) -- (18.8,0 |- DU.south);
+\draw[sig, -latex] (21.5,-8.9) \hopup(21.5,-4.4) -- (21.5,0 |- DV.south);
+\draw[sig, -latex] (24.2,-8.9) \hopup(24.2,-4.4) -- (24.2,0 |- DW.south);
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (18.8,-6.6) {\sml{U 相の PWM}};
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (21.5,-6.6) {\sml{V 相の PWM}};
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (24.2,-6.6) {\sml{W 相の PWM}};
+\draw[sig, line width=1.3pt] (11.6,-4.4) -- (25.0,-4.4);
+\foreach \x/\d in {19.6/DU, 22.3/DV, 25.0/DW}{\draw[sig, line width=1.3pt, -latex] (\x,-4.4) -- (\x,0 |- \d.south);}
+\fill[cS] (19.6,-4.4) circle (0.07) (22.3,-4.4) circle (0.07) (20.3,-4.4) circle (0.07) (15.4,-4.4) circle (0.07);
+\draw[sig, line width=1.3pt] (20.3,-8.9) node[below, inner sep=2pt, black]{\sml{GPIO8}} -- (20.3,-4.4);
+\node[anchor=south west, inner sep=2pt, cS] at (11.6,-4.4) {\lbl{SD（Low で全相停止）}};
+\draw[sig] (15.4,0 |- AMP.south) -- (15.4,-4.4);
+\draw[sig, -latex] (16.2,0 |- AMP.south) \hopdown(16.2,-4.4) |- (17.9,-9.4) node[right, inner sep=2pt, black]{\sml{GPIO10}};
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (16.2,-7.0) {\sml{過電流の検出信号}};
+\node[chip, minimum width=2.6cm, fill=cP!8] (ES) at (11.6,-7.6) {\ttl{非常停止スイッチ}\\[-1pt]\sml{押すと SD と GPIO9 を GND に接続}};
+\draw[sig, line width=1.3pt] (ES.north) -- (11.6,-4.4);
+\draw[sig, -latex] (ES.south) |- (17.9,-10.2) node[right, inner sep=2pt, black]{\sml{GPIO9}};
+\node[chip] (PC) at (11.9,-11.15) {\lbl{PC・スマホ（USB）}};
+\draw[sig, latex-latex] (PC.east) -- (17.9,-11.15) node[right, inner sep=2pt, black]{\sml{USB}} node[midway, above, inner sep=1pt]{\sml{書き込み・操作}};
+\draw[sig, -latex] (26.55,-8.9) node[below left, inner sep=2pt, black, yshift=-9pt]{\sml{GPIO1 など 5 本}} \hopup(26.55,2.4) \hopup(26.55,3.0) \hopup(26.55,3.6) |- (ULN.west);
+\node[anchor=south, rotate=90, inner sep=1pt, cS] at (26.55,-6.0) {\sml{バイパスの指令}};
+\draw[sig, -latex] (GS.east |- 0,-9.8) -- node[above, inner sep=1pt]{\sml{UART}} (BS.west |- 0,-9.8);
+\draw[sig, latex-] (GS.east |- 0,-10.6) -- (BS.west |- 0,-10.6);
+\node[left, inner sep=2pt] at (GS.east |- 0,-9.8) {\sml{TX1}};
+\node[left, inner sep=2pt] at (GS.east |- 0,-10.6) {\sml{RX0}};
+\node[right, inner sep=2pt] at (BS.west |- 0,-9.8) {\sml{4}};
+\node[right, inner sep=2pt] at (BS.west |- 0,-10.6) {\sml{5}};
+\board{(16.9,-11.9)}{(32.7,-8.1)}{制御の基板}
+\node[chip, minimum height=2.0cm, fill=cS!8] (TAB) at (36.4,-10.2) {\ttl{タブレット}\\[-1pt]\ttl{スマホ}\\[-1pt]\sml{操作アプリ}};
+\draw[radio] (BS.east) -- node[above]{\sml{Bluetooth}} (TAB.west);
+
+%---- 台車 ----
+\node[chip, minimum width=3.6cm, minimum height=1.6cm] (CS) at (22.35,-14.9) {\ttl{台車の S3}\\[-1pt]\lbl{Super Mini}};
+\draw[radio] (GS.south) -- node[right, pos=0.6]{\sml{ESP-NOW（位置と速度を 1 ms ごとに送信）}} (CS.north);
+\node[chip] (HL) at (17.6,-14.9) {\lbl{アナログホール ×6}\\[-1pt]\sml{49E}};
+\node[chip] (IM) at (27.2,-14.4) {\lbl{IMU MPU6050}\ \kari{仮}};
+\node[chip] (BT) at (27.6,-15.4) {\lbl{電池 1 セル・充電}\ \kari{未定}};
+\draw[sig, -latex] (HL.east) -- node[above, inner sep=1pt]{\sml{6 本}} (CS.west);
+\draw[sig, -latex] (IM.west) -- (CS.east |- IM.west);
+\draw[lv, -latex] (BT.west) -- (CS.east |- BT.west);
+\board{(15.6,-16.1)}{(29.9,-13.5)}{台車}
+
+%---- 色の説明 ----
+\begin{scope}[shift={(-1.0,-5.2)}]
+  \node[anchor=south west, inner sep=0pt] at (0,0.3) {\ttl{線の色}};
+  \foreach \i/\st/\t in {0/ac/{AC 100 V・AC 18 V（感電に注意）}, 1/dcp/{直流 24 V の +（上限 30 V）}, 2/dcn/{直流の −・GND},
+      5/lv/{15 V・5 V・電池}, 6/sig/{信号}, 7/radio/{無線}}{
+    \draw[\st] (0,-0.55*\i) -- ++(1.1,0) node[right, black]{\lbl{\t}};}
+  \draw[phU, line width=1.1pt] (0,-1.65) -- ++(0.36,0); \draw[phV, line width=1.1pt] (0.37,-1.65) -- ++(0.36,0); \draw[phW, line width=1.1pt] (0.74,-1.65) -- ++(0.36,0);
+  \node[right] at (1.1,-1.65) {\lbl{U 相・V 相・W 相}};
+  \draw[sig, line width=1.3pt] (0,-2.2) -- ++(1.1,0) node[right, black]{\lbl{SD（停止信号。3 個の IR2302 で共通）}};
+  \node[note] at (0,-4.9) {%
+    ・スライダックの出力は、必ず絶縁トランスを介して整流回路に接続する（直接接続は禁止）\\
+    ・「仮」「未定」と記した項目は、未確定である\\
+    ・線が半円で交差する箇所は、接続していない};
+\end{scope}
+\end{circuitikz}

@@ -1,0 +1,85 @@
+%============================================================================
+% 9 枚目：円のコースのコイルの配線（上から見た図。decisions/013・010）
+%============================================================================
+\printfont{1.2}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-9.4,11.2)}{9. 円のコースのコイルの配線とバイパス用スイッチ}{U・V・W の 3 本を入口から同じ向きに 1 周させ、入口に隣接する位置で 1 点に接続する（中性点）。外側のスイッチは、まとまりをバイパスするリレーの接点（15 個）を示す}
+%---- 上から見た図：60 個のコイル。時計回りに 1 番から 60 番。入口は 264 度の所 ----
+\foreach \i in {1,...,5}{
+  \pgfmathsetmacro\a{264-72*(\i-1)}
+  \begin{scope}[on background layer]\fill[cF!10] ({\a-1}:4.55) arc ({\a-1}:{\a-71}:4.55) -- ({\a-71}:5.75) arc ({\a-71}:{\a-1}:5.75) -- cycle;\end{scope}
+  \node[align=center] at ({\a-36}:3.55) {\ttl{まとまり \i}\\[-1pt]\sml{コイル 12 個}};}
+\foreach \k in {0,...,59}{
+  \pgfmathtruncatemacro\p{mod(\k,3)} \pgfmathsetmacro\a{261-6*\k}
+  \ifcase\p \def\c{phU}\def\r{6.05}\or \def\c{phV}\def\r{6.35}\or \def\c{phW}\def\r{6.65}\fi
+  \draw[\c, line width=1.3pt, fill=\c!18] (\a:5.15) circle (0.235);
+  \draw[\c, line width=0.9pt] ($(\a:5.15)+({\a+50}:0.235)$) -- ({\a+1.25}:\r) ($(\a:5.15)+({\a-50}:0.235)$) -- ({\a-1.25}:\r);
+  \ifnum\k<57 \draw[\c, line width=0.9pt] ({\a-1.25}:\r) arc ({\a-1.25}:{\a-16.75}:\r);\fi}
+% 入口（1〜3 番の始）と中性点（58〜60 番の終）
+\foreach \a/\c/\r/\n in {262.25/phU/6.05/U, 256.25/phV/6.35/V, 250.25/phW/6.65/W}{
+  \draw[\c, line width=1.5pt, latex-] (\a:\r) -- (\a:9.0); \node[\c] at (\a:9.3) {\ttl{\n}};}
+\node[anchor=north, align=center] at (-2.1,-9.5) {\sml{\textbf{入口}（インバーターから）}};
+\foreach \a/\c/\r in {277.75/phU/6.05, 271.75/phV/6.35, 265.75/phW/6.65}{\draw[\c, line width=1.5pt] (\a:\r) -- (\a:8.6) -- (0.75,-9.5);}
+\fill (0.75,-9.5) circle (0.12);
+\node[anchor=west, align=left, inner sep=2pt] at (0.95,-9.6) {\ttl{中性点}\\[-1pt]\sml{3 本を接続する。GND には接続しない}};
+% バイパス用スイッチ（リレーの接点）：まとまり \i の、相ごとの「入口側」と「出口側」の間に 1 個ずつ。\ph は 相の色/線の半径/スイッチの半径/境目でのずらし/まとまり 1 の始まり/まとまり 5 の終わり
+\foreach \c/\r/\q/\d/\b/\e in {phU/6.05/7.35/2.2/262.25/-82.25, phV/6.35/7.75/0/256.25/-88.25, phW/6.65/8.15/-2.2/250.25/-94.25}{
+  \foreach \i in {1,...,4}{\pgfmathsetmacro\a{264-72*\i+\d}
+    \draw[\c, line width=0.9pt] (\a:\r) -- (\a:\q); \fill[\c] (\a:\r) circle (0.07) (\a:\q) circle (0.07);}
+  \fill[\c] (\b:\q) circle (0.07) (\e:\q) circle (0.07);
+  \foreach \i in {1,...,5}{
+    \pgfmathsetmacro\m{228-72*(\i-1)}
+    \pgfmathsetmacro\x{\i==1 ? \b : 264-72*(\i-1)+\d} \pgfmathsetmacro\y{\i==5 ? \e : 264-72*\i+\d}
+    \draw[\c, line width=1.2pt] (\x:\q) arc (\x:{\m+1.9}:\q) ({\m-1.9}:\q) arc ({\m-1.9}:\y:\q);
+    \draw[\c, line width=1.6pt] ({\m+1.9}:\q) -- ({\m-1.2}:{\q+0.24});
+    \draw[\c, line width=1pt, fill=white] ({\m+1.9}:\q) circle (0.075) ({\m-1.9}:\q) circle (0.075);}}
+\foreach \i/\ch in {1/{CH1〜3}, 2/{CH4〜6}, 3/{CH7〜9}, 4/{CH10〜12}, 5/{CH13〜15}}{
+  \pgfmathsetmacro\a{228-72*(\i-1)} \pgfmathsetmacro\t{\i==3 ? 8.85 : 9.2}
+  \node[align=center, cS] at (\a:\t) {\sml{\textbf{\i\ をバイパス}}\\[-3pt]\sml{\ch}};}
+\node[align=center] at (0.1,\pp{0.35}{0.75}) {\pp{\ttl{外側のスイッチ：リレーの接点}}{\ttl{外側のスイッチ}\\[-1pt]\ttl{（リレーの接点）}}\\[1pt]\sml{開：電流はコイルを流れる（使用）}\\[-2pt]\sml{閉：電流は接点を流れる（バイパス）}\\[-2pt]\sml{同じまとまりの 3 個は、同時に動作する}};
+\draw[-latex, cR, line width=1pt] (208:2.75) arc (208:176:2.75); \node[cR, anchor=west, inner sep=2pt] at (-2.25,-1.15) {\sml{配線の進む向き（時計回り）}};
+\node[align=center, cR] at (0,-3.75) {\sml{1 と 5 の間は}\\[-3pt]\sml{接続しない}};
+
+%---- 拡大図：1 個ずつのつなぎ方 ----
+\begin{scope}[shift={(13.2,6.2)}]
+  \foreach \j/\k/\p in {0/1/0, 1/2/1, 2/3/2, 3/4/0, 4/5/1, 5/6/2, 7/58/0, 8/59/1, 9/60/2}{
+    \ifcase\p \def\c{phU}\def\n{U}\or \def\c{phV}\def\n{V}\or \def\c{phW}\def\n{W}\fi
+    \draw[\c, line width=1.8pt, fill=\c!15] (1.6*\j,0) circle (0.62); \draw[\c, fill=white, line width=1pt] (1.6*\j,0) circle (0.24);
+    \node[anchor=south] at (1.6*\j,0.68) {\sml{\k 番 \n}};
+    \node[anchor=north east, inner sep=0.5pt] at (1.6*\j-0.36,-0.52) {\sml{始}}; \node[anchor=north west, inner sep=0.5pt] at (1.6*\j+0.36,-0.52) {\sml{終}};}
+  \node at (9.6,0) {\ttl{…}};
+  % 縦の線（ほかの相の線は半円で越える）
+  \foreach \j in {0,3,7}{\foreach \d in {-0.3,0.3}{\draw[phU, line width=1.3pt] (1.6*\j+\d,-0.55) -- (1.6*\j+\d,-1.4);}}
+  \foreach \j in {1,4,8}{\foreach \d in {-0.3,0.3}{\draw[phV, line width=1.3pt] (1.6*\j+\d,-0.55) \hopdown(1.6*\j+\d,-1.4) -- (1.6*\j+\d,-1.9);}}
+  \foreach \j in {2,5,9}{\foreach \d in {-0.3,0.3}{\draw[phW, line width=1.3pt] (1.6*\j+\d,-0.55) \hopdown(1.6*\j+\d,-1.4) \hopdown(1.6*\j+\d,-1.9) -- (1.6*\j+\d,-2.4);}}
+  % 横の線：入口 → 始、終 → 3 個先の始、最後の終 → 中性点
+  \foreach \c/\y/\j/\n in {phU/-1.4/0/U, phV/-1.9/1/V, phW/-2.4/2/W}{
+    \draw[\c, line width=1.3pt] (-1.5,\y) node[left, inner sep=2pt]{\ttl{\n}} -- (1.6*\j-0.3,\y) (1.6*\j+0.3,\y) -- (1.6*\j+4.5,\y) (1.6*\j+5.1,\y) -- (9.0,\y) (10.2,\y) -- (1.6*\j+10.9,\y) (1.6*\j+11.5,\y) -- (16.2,\y);
+    \draw[\c, line width=1.3pt, dotted] (9.0,\y) -- (10.2,\y);}
+  \draw[line width=1.3pt] (16.2,-1.4) -- (16.2,-2.4); \fill (16.2,-1.9) circle (0.1); \node[anchor=west] at (16.3,-1.9) {\ttl{中性点}};
+  \board{(-2.3,-3.0)}{(18.0,1.6)}{拡大図：「終」を、3 個先（同じ相）の「始」に接続し、各相 20 個を直列にする}
+\end{scope}
+
+%---- 説明 ----
+\node[note, text=black] at (11.0,2.1) {%
+  \lbl{\textbf{コイルの接続}}\\[3pt]
+  ・コイルは 60 個とも\textbf{同じ向きに巻き、同じ面を上}にして取り付ける。巻き始め（始）と巻き終わり（終）に印を付ける\\
+  ・逆に接続したコイルは、推力が逆向きになる。この場合は、始と終を入れ替える\\
+  ・コイルの引き出し線を約 20 cm 残すと、次のコイルまで直接届き、接続箇所を 1 か所にできる\\
+  ・図の U・V・W は、コイルの相の名称である。インバーターとは \textbf{V と W を入れ替えて}接続する\\
+  \ \ （出力 V は W 相のコイル、出力 W は V 相のコイル。決定 010）\\
+  ・配線の向きは、時計回り・反時計回りのどちらでもよい。\pp{}{\\ \ \ }コイルの番号が増える向きが、台車の前進方向になる\\[5pt]
+  \lbl{\textbf{バイパス用スイッチ（リレー）の接続}}\\[3pt]
+  ・スイッチは、まとまりの間ではなく、\textbf{各まとまりと並列に}接続する。数は、5 つのまとまり × 3 相 ＝ 15 個である\\
+  ・まとまり 1 のスイッチは「入口」と「1・2 の境目」の間、\pp{}{\\ \ \ }まとまり 5 のスイッチは「4・5 の境目」と「中性点」の間に接続する\\
+  ・\textbf{まとまり 1 と 5 の間には、何も接続しない}。両者は隣り合うが、配線の始点と終点である。接続すると、1 周全体が\\
+  \ \ バイパスされて短絡する\\
+  ・リレーへの引き出し線は 16 本とする（入口 3 本、境目 4 か所 × 3 本、中性点 1 本）。\pp{}{\\ \ \ }境目は、コイル 12・24・36・48 番の後である\\
+  ・各境目では、U・V・W の「終」と次の「始」を結ぶ線から、1 本ずつ引き出す\\
+  ・台車がまとまり 5 から 1 へ移動するときは、5 と 1 のスイッチを両方とも開く。\pp{}{\\ \ \ }動作は、ほかの境目と同じである\\
+  ・リレーを後から追加する場合は、境目の接続部を端子台にしておく\\[5pt]
+  \lbl{\textbf{配線後の検査}（インバーターへの接続前）}\\[3pt]
+  ・中性点の接続前：U・V・W の相互間に導通がないこと。\pp{}{\\ \ \ }各相の入口から出口までの抵抗が、約 4.2 Ω（計算値）であること\\
+  ・中性点の接続後：U–V・V–W・W–U の抵抗が、いずれも約 8.4 Ω（計算値）であること\\
+  ・巻き方向（床の磁石の取り付け前）：1 相ずつ 0.5 A（約 2 V）の直流を流し、\pp{}{\\ \ \ }方位磁針を 20 個のコイルに順に近づける。\pp{\\ \ \ }{}\textbf{すべて同じ極を指すこと}};
+\end{circuitikz}

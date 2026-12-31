@@ -1,0 +1,105 @@
+%============================================================================
+% 6 枚目：コイルとリレー（decisions/013）
+%============================================================================
+\printfont{1.15}
+\begin{circuitikz}[line width=0.8pt, font=\sffamily]
+\sheet{(-1.2,5.0)}{6. コイルの接続とバイパス用リレー}{コイル 60 個を、相ごとに 20 個ずつ直列に接続する（円のコース）。リレーはコイルと並列に接続し、台車のいないまとまりをバイパスする}
+%---- まとまりの枠 ----
+\printfont{1.3}
+\foreach \i in {1,...,5}{
+  \pgfmathsetmacro\xs{3.0+5.2*(\i-1)}
+  \begin{scope}[on background layer]\fill[cF!9, rounded corners=6pt] (\xs-0.6,-7.0) rectangle (\xs+4.2,2.5);\end{scope}
+  \node at (\xs+1.8,2.1) {\ttl{まとまり \i}};}
+%---- 3 相（1 段が 1 相。コイル 4 個 × 5） ----
+\foreach \ph/\n/\y/\o in {phU/U/0/1, phV/V/-3.0/2, phW/W/-6.0/3}{
+  \draw[\ph, line width=1.2pt] (0,\y) node[left]{\ttl{\n}} -- (3.0,\y);
+  \foreach \i in {1,...,5}{
+    \pgfmathsetmacro\xs{3.0+5.2*(\i-1)} \pgfmathtruncatemacro\ch{3*(\i-1)+\o}
+    \begin{scope}[\ph, line width=1.2pt]
+      \ctikzset{inductors/scale=0.62}
+      \draw (\xs,\y) node[circ]{} to[L] ++(0.9,0) to[L] ++(0.9,0) to[L] ++(0.9,0) to[L] ++(0.9,0) node[circ]{};
+      \draw (\xs+3.6,\y) -- (\xs+5.0+0.2,\y);
+      \draw (\xs,\y) -- (\xs,\y+1.1) (\xs+3.6,\y) -- (\xs+3.6,\y+1.1);
+      \ryopen{\xs}{\y+1.1}{3.6}{\ph}
+    \end{scope}
+    \node[anchor=south, inner sep=1pt] at (\xs+0.75,\y+1.13) {\sml{CH\ch}};}}
+\draw[line width=1.2pt] (29.0,0) -- (29.0,-6.0) (29.0,-3.0) node[circ]{};
+\node[anchor=west, align=left] at (29.15,-3.0) {\ttl{中性点}\\[-1pt]\sml{スター結線は}\\[-3pt]\sml{1 か所}};
+\node[rotate=90, anchor=south] at (-0.75,-3.0) {\lbl{インバーターから}};
+\draw[latex-latex, cF!80!black, line width=0.7pt] (3.0,-7.45) -- node[below, inner sep=2pt]{\sml{60 cm（コイル 12 個：各相 4 個）}} (6.6,-7.45);
+
+\printfont{1.15}
+%---- リレーの駆動（8 個入りのモジュール 2 枚。CH9〜16 は 2 枚目の IN1〜8） ----
+\begin{scope}[shift={(0,-11.2)}]
+  \draw[fill=white, line width=1pt] (2.6,-7.2) rectangle (4.8,0.7);
+  \node[align=center] at (3.7,-2.9) {\ttl{ULN}\\[-2pt]\ttl{2803}};
+  \foreach \t/\b/\n in {0.7/-2.75/1, -3.25/-7.2/2}{
+    \draw[fill=white, line width=1pt] (7.6,\b) rectangle (13.2,\t);
+    \node[rotate=90, align=center, inner sep=0pt] at (\pp{11.8}{12.0},0.5*\t+0.5*\b) {\ttl{\n\ 枚目（8 個入り）}\\[-1pt]\sml{ジャンパーはすべて Low}};
+    \draw[lv] (13.2,\t-0.7) node[left, inner sep=2pt, black]{\sml{DC+}} -- (13.45,\t-0.7) node[right, inner sep=2pt]{\lbl{5 V}};
+    \draw[cN] (13.2,\t-2.0) node[left, inner sep=2pt]{\sml{DC$-$}} -- (13.7,\t-2.0) node[ground]{};}
+  \foreach \i/\g/\d/\pi/\po/\y in {1/1/A0/1/18/0.1, 2/2/A1/2/17/-1.15, 3/4/A3/3/16/-2.4, 4/11/A4/4/15/-4.65, 5/12/A5/5/14/-5.9}{
+    \draw[sig, -latex] (1.4,\y) node[left, inner sep=2pt]{\sml{GPIO\g（\d）}} -- (2.6,\y);
+    \node[right, inner sep=2pt] at (2.6,\y) {\sml{\pi}}; \node[left, inner sep=2pt] at (4.8,\y) {\sml{\po}};
+    \draw[sig] (4.8,\y) -- (6.4,\y) node[circ, cS]{};
+    \foreach \k/\n in {1/U,2/V,3/W}{\pgfmathtruncatemacro\ch{3*(\i-1)+\k} \pgfmathtruncatemacro\in{Mod(\ch-1,8)+1}
+      \pgfmathsetmacro\yy{\ch==9 ? -3.6 : \y+0.72-0.36*\k}
+      \draw[sig, -latex] (6.4,\y) |- (7.6,\yy) node[right, inner sep=2pt, black]{\sml{IN\in\ \ CH\ch（まとまり \i\ の \n）}};}}
+  \node[right, inner sep=2pt] at (7.6,-6.7) {\sml{IN8\ \ CH16（空き）}};
+  \draw[cN] (2.6,-6.8) node[right, inner sep=2pt]{\sml{9}} -- (2.0,-6.8) node[ground]{};
+  \node[anchor=south, cS, inner sep=1pt] at (5.6,0.12) {\sml{1 本で 3 個}};
+  \board{(-1.2,-8.0)}{(14.1,1.4)}{リレーの基板（地上の S3 → ULN2803 → モジュール 2 枚）}
+\end{scope}
+
+%---- 1 つのまとまりの中 ----
+\printfont{1.3}
+\begin{scope}[shift={(15.6,-12.3)}]
+  \begin{scope}[phU, line width=1.2pt]
+    \draw (-0.6,0) -- (0.4,0) node[circ]{} to[L, l_=\sml{1 個目}] (2.2,0) to[L, l_=\sml{2 個目}] (4.0,0) to[L, l_=\sml{3 個目}] (5.8,0) to[L, l_=\sml{4 個目}] (7.6,0) node[circ]{} -- (8.6,0);
+    \draw (0.4,0) -- (0.4,1.9) (7.6,0) -- (7.6,1.9) (0.4,1.0) node[circ]{} (7.6,1.0) node[circ]{};
+    \ryopen{0.4}{1.0}{7.2}{phU}
+    \draw (0.4,1.9) to[tvsD] (7.6,1.9);
+  \end{scope}
+  \node[anchor=south, inner sep=2pt] at (2.55,1.0) {\sml{COM}}; \node[anchor=south, inner sep=2pt] at (5.5,1.0) {\sml{NO}};
+  \node[anchor=west, inner sep=2pt] at (8.9,1.9) {\sml{双方向 TVS（P6KE39CA。\zu{8}）}}; \node[anchor=west, inner sep=2pt] at (8.9,1.0) {\sml{リレーの接点 CH1（\textbf{NC は使用しない}）}}; \node[anchor=west, align=left, inner sep=2pt] at (8.9,0) {\pp{\sml{コイル（0.9 mm を 70 回、1 個 約 0.21 $\Omega$）}}{\sml{コイル（0.9 mm を 70 回、}\\[-3pt]\sml{1 個 約 0.21 $\Omega$）}}};
+  \board{(-1.2,-1.0)}{(14.6,2.6)}{1 か所の詳細（まとまり 1 の U 相）。ほかの 14 か所も同様}
+\end{scope}
+
+%---- 例 ----
+\printfont{1.35}
+\begin{scope}[shift={(15.0,-18.0)}]
+  \foreach \i/\st in {1/0,2/1,3/1,4/0,5/0}{
+    \pgfmathsetmacro\xs{0.6+2.75*(\i-1)}
+    \ctikzset{inductors/scale=0.8}
+    \ifnum\st=1
+      \draw[phU, line width=2.2pt] (\xs,0) to[L] (\xs+2.0,0);
+      \begin{scope}[line width=0.8pt] \draw[gray] (\xs,0) -- (\xs,1.0) (\xs+2.0,0) -- (\xs+2.0,1.0); \ryopen{\xs}{1.0}{2.0}{gray} \end{scope}
+      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{使用}\\[-1pt]\sml{リレー OFF}};
+    \else
+      \draw[gray, line width=0.8pt] (\xs,0) to[L] (\xs+2.0,0);
+      \begin{scope}[line width=2.2pt] \draw[phU] (\xs,0) -- (\xs,1.0) (\xs+2.0,0) -- (\xs+2.0,1.0); \ryclose{\xs}{1.0}{2.0}{phU} \end{scope}
+      \node[anchor=north, align=center] at (\xs+1.0,-0.45) {\ttl{バイパス}\\[-1pt]\sml{リレー ON}};
+    \fi
+    \draw[phU, line width=2.2pt] (\xs+2.0,0) -- (\xs+2.75,0);
+    \node at (\xs+1.0,-1.75) {\sml{まとまり \i}};}
+  \draw[phU, line width=2.2pt, -latex] (-0.5,0) -- (0.45,0); \draw[phU, line width=2.2pt] (0.4,0) -- (0.6,0);
+  \node[chip, fill=cP!10, minimum width=1.9cm, minimum height=0.6cm] (CAR) at (5.75,2.0) {\sml{台車（磁石の列 19 cm）}};
+  \draw[-latex, cR, line width=1pt] (CAR.east) -- ++(0.8,0) node[right, inner sep=2pt]{\sml{進む向き}};
+  \node[anchor=west] at (14.45,0) {\sml{中性点へ}};
+  \board{(-0.6,-2.2)}{(16.2,2.6)}{例：台車がまとまり 2 と 3 の境目にある場合（U 相のみ。太線は電流の経路）}
+\end{scope}
+
+\printfont{1.15}
+\node[note] at (-1.2,-20.9) {%
+  ・リレーが OFF のとき（電源なし・未実装を含む）は、すべてのコイルを使用する。\pp{}{\\ \ \ }このため、リレーは後から追加できる\\
+  ・5 つのまとまりを同時にバイパスしてはならない（U・V・W が中性点で直接つながり、短絡する）。\pp{}{\\ \ \ }プログラムは、常に 2 つ以上を使用する\\
+  ・接点は COM と NO に接続する。\textbf{NC に接続すると、リレーの電源がないときに全体がバイパスされ、短絡する}\\
+  ・リレーを使用する場合は、過電流保護（\zu{5}）が必須である\\
+  ・図では、相ごとにまとめて示す。実際のコースでは、コイルは U V W U V W … の順に並ぶ};
+\node[note] at (\pp{14.8}{17.0},-20.9) {%
+  ・図の U・V・W は、インバーターの出力の名称である。\pp{}{\\ \ \ }V は W 相のコイルに、W は V 相のコイルに接続する（決定 010）\\
+  ・モジュールは 5 V・8 個入りを 2 枚使用する（16 個入り 1 枚でも、CH の番号は同じ）。\pp{}{\\ \ \ }接続の前に、docs の「リレーの確かめ方」に従って検査する\\
+  ・ジャンパーは 16 か所とも Low 側に設定する。\pp{}{\\ \ \ }ULN2803 は Low に引く動作だけを行うため、High 側の設定では動作しない\\
+  ・リレーが 12〜14 個の場合は、1 周を 4 つのまとまり（75 cm・各相 5 個）に分ける（決定 013）\\
+  ・最初の試験用レールは各相 3 個の直列で、リレーとまとまりの区分はない（決定 008）};
+\end{circuitikz}

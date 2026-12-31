@@ -65,7 +65,7 @@
 - 非常停止スイッチは、押すと閉じる接点である。このため、**配線が断線すると動作しない**。使用の前に毎回、押して停止することを確認する
 
 ## 変更方法
-PDF と PNG は `system_circuit.tex` から生成する。直接編集しない。図を変更した場合は、印刷用の PDF も生成し直す。
+PDF と PNG は、`system_circuit.tex`（共通の定義と図記号）と `sheets/`（1 枚ごとの図）から生成する。直接編集しない。図を変更した場合は、印刷用の PDF も生成し直す。
 
 - ピンを変更した場合は、`firmware/s3` の定義（`src/ground/pwm3.h`・`sections.h`・`console.h`、`src/bridge/main.cpp`、`src/cart/adc.h`・`imu.h`）と 4・6・7 枚目を一致させる
 - 部品を変更した場合は、[材料表](../../docs/材料表.md) も一致させる
