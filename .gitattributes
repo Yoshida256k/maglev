@@ -1,4 +1,8 @@
-*.step binary linguist-generated
-*.png  binary
-*.jpg  binary
-*.pdf  binary
+# 改行は LF にそろえる（Windows でも変換しない。変換の警告が毎回出るのと、置換の失敗を防ぐ）
+*       text=auto eol=lf
+*.bat   text eol=crlf
+*.step  binary linguist-generated
+*.png   binary
+*.jpg   binary
+*.pdf   binary
+*.gz    binary
