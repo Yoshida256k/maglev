@@ -44,7 +44,7 @@
 | [app](app/README.md) | 操作アプリの使い方 |
 | `tools/`、[runs/](runs/README.md) | 確認の道具、試験の記録 |
 
-使わなくなった資料（第一案の CAD、要求仕様 v0.4、旧方式の位置検出など）は、タグ [before-cleanup-2026-12-31](https://github.com/Yoshida256k/maglev/tree/before-cleanup-2026-12-31) にあります。
+使わなくなった資料（第一案の CAD、要求仕様 v0.4、旧方式の位置検出など）は、タグ [before-cleanup-2026-12-31](https://github.com/Yoshida256k/maglev/tree/before-cleanup-2026-12-31) にあります。比較資料と要求仕様は、[Release](https://github.com/Yoshida256k/maglev/releases/tag/design-records-2026-12-31) からも取れます。
 
 ## リンク
 
