@@ -1,0 +1,5 @@
+# 検索（ripgrep など）の対象から外すもの。Git には入っている
+runs/**/*.csv
+*.pdf
+*.svg
+package-lock.json

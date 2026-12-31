@@ -3,6 +3,7 @@
     python circuit/build.py                 # 全部
     python circuit/build.py system          # circuit/system だけ
     python circuit/build.py print           # 印刷用（A4・5 ページ）だけ
+    python circuit/build.py --check         # 作り直さず、今の .tex と PDF・PNG が合っているかだけを調べる
 
 LuaLaTeX（TeX Live か TinyTeX）と、pip の pypdfium2・pillow が要る。準備は circuit/system/README.md。
 """
@@ -18,7 +19,6 @@ HERE = Path(__file__).resolve().parent
 # フォルダ: (.tex の名前, PNG の名前（ページの順）, 解像度 [dpi])
 DOCS = {
     "system": ("system_circuit", ["1_全体", "2_電源", "3_インバーター", "4_制御", "5_過電流保護", "6_コイルとリレー", "7_台車", "8_切り替えの瞬間", "9_コイルの配線"], 150),
-    "inverter": ("inverter_circuit", ["inverter_circuit"], 300),
 }
 
 
@@ -118,6 +118,41 @@ def build_print():
         sys.exit(f"{tex}.tex の \\piece を直してください\n" + "\n".join(bad))
 
 
+def check():
+    """別の場所で作り、今の PDF・PNG と画素で比べる。印刷用は、日付の入る下の端を除く"""
+    import pypdfium2 as pdfium
+    from concurrent.futures import ThreadPoolExecutor
+    from PIL import Image, ImageChops
+    global HERE
+    here, bad = HERE, []
+    differ = lambda a, b: a.size != b.size or ImageChops.difference(a.convert("RGB"), b.convert("RGB")).getbbox()
+    pages = lambda p: [g.render(scale=100 / 72).to_pil() for g in pdfium.PdfDocument(p.read_bytes())]
+    with tempfile.TemporaryDirectory() as tmp:
+        HERE = Path(tmp)
+        for f in DOCS:
+            shutil.copytree(here / f, HERE / f)
+        with ThreadPoolExecutor() as ex:
+            list(ex.map(lambda f: build_print() if f == "print" else build(f), [*DOCS, "print"]))
+        for f, (tex, names, _) in DOCS.items():
+            for n in names:
+                if differ(Image.open(here / f / f"{n}.png"), Image.open(HERE / f / f"{n}.png")):
+                    bad.append(f"NG  {f}/{n}.png が .tex と合っていない")
+            for i, (a, b) in enumerate(zip(pages(here / f / f"{tex}.pdf"), pages(HERE / f / f"{tex}.pdf")), 1):
+                if differ(a, b):
+                    bad.append(f"NG  {f}/{tex}.pdf の {i} ページが .tex と合っていない")
+        cut = lambda im: im.crop((0, 0, im.width, im.height - int(9 / 25.4 * 100)))
+        for i, (a, b) in enumerate(zip(pages(here / "system/system_circuit_print.pdf"), pages(HERE / "system/system_circuit_print.pdf")), 1):
+            if differ(cut(a), cut(b)):
+                bad.append(f"NG  system/system_circuit_print.pdf の {i} ページが .tex と合っていない")
+    if bad:
+        sys.exit("\n".join(bad) + "\npython circuit/build.py で作り直す")
+    print("OK  PDF・PNG は .tex と合っている")
+
+
 if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")
+    if "--check" in sys.argv:
+        check()
+        sys.exit()
     for f in sys.argv[1:] or [*DOCS, "print"]:
         build_print() if f == "print" else build(f)

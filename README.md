@@ -50,8 +50,7 @@ cad/                  CAD モデル（CadQuery）と図
   common/               共通の形状・描画の関数、基板と電源の形、日本語フォントの選択
   archive/              使わなくなったもの（第一案、比較資料の作成）
 circuit/              回路図（circuitikz のソース・PDF・PNG。build.py で作る）
-  system/               回路全体（6 枚）
-  inverter/             主回路だけの図、リレーの代替案、手書きの原図
+  system/               回路全体（9 枚と、印刷用の A4・5 ページ）
 tools/                アプリを確かめるスクリプトと、実機の試験の道具（bench.mjs：自動校正、記録、見通し）
 runs/                 試験の記録（1 回 1 フォルダ）
 ```
