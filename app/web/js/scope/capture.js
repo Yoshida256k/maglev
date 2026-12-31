@@ -1,5 +1,5 @@
 // 表示 1 画面分の計算: トリガ・時間軸・自動測定・FFT。結果を frame に入れる (描画は scope.js と readouts.js)
-import { niceCeil } from "./util.js";
+import { niceCeil } from "../util.js";
 import { SC } from "./state.js";
 import { buildChannels } from "./signals.js";
 import { MEAS_N, FFT_N, WINDOWS, record, measure, spectrum, peaks } from "./measure.js";

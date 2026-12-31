@@ -1,5 +1,5 @@
 // 出力波形シミュレーション: ファームウェアと同じ計算で実出力を予測する。
-// 定数・計算は firmware/src/main.cpp (PWM / WAVE) と inverter.cpp (INV) に揃えておくこと。
+// 定数・計算は firmware/rp2040/src/main.cpp (PWM / WAVE) と inverter.cpp (INV) に揃えておくこと。
 
 export const SYS_HZ = 200e6;
 export const VDD = 3.3;
@@ -156,7 +156,7 @@ export function waveRc(w, rc, tWin) {
 }
 
 // ---------------------------------------------------------------------
-// inverter (firmware/src/inverter.cpp の applyCarrier と同じ計算)
+// inverter (firmware/rp2040/src/inverter.cpp の applyCarrier と同じ計算)
 // ---------------------------------------------------------------------
 export const INV = {
   FC_MIN: 10000, FC_MAX: 120000, F1_MIN: 1, F1_MAX: 1500,

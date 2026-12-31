@@ -1,5 +1,5 @@
 // ソフトキーの各メニューの中身。menuFor(名前) が [見出し, 項目] を返す (項目の形は menus.js の先頭を参照)
-import { $, fmtHz, fmtSI } from "./util.js";
+import { $, fmtHz, fmtSI } from "../util.js";
 import { S, SC, save } from "./state.js";
 import { COLORS } from "./signals.js";
 import { MEAS_TYPES, FFT_N, WINDOWS } from "./measure.js";

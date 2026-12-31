@@ -1,5 +1,5 @@
 // 走行の画面の「センサーと状態」：台車のホールセンサー・IMU（INV SENS の返事）と、地上のボード（INV STATUS の返事）の今の値
-import { $, $$ } from "./util.js";
+import { $, $$ } from "../util.js";
 
 const OLD_MS = 1000;                  // これより古い値は、古いと知らせる
 const V_LO = 1000, V_HI = 2300;       // ホールセンサーの点を動かす範囲 [mV]

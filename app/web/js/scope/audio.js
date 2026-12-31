@@ -4,7 +4,7 @@ import { INV } from "./sim.js";
 export const AUD_FRAME = 1024;   // samples per binary frame
 const AUD_TARGET_S = 1.0;        // keep this much audio buffered on the device
 const AUD_TARGET_MAX = 48000;    // ... but at most this many samples (device ring = 65536)
-const FRAME_MAGIC = 0x5a;        // frame: 0x02 0x5A len(2) payload sum(2)  (firmware/src/main.cpp)
+const FRAME_MAGIC = 0x5a;        // frame: 0x02 0x5A len(2) payload sum(2)  (firmware/rp2040/src/main.cpp)
 export const audTarget = (fs) => Math.min(fs * AUD_TARGET_S, AUD_TARGET_MAX);
 export const desiredBw = (fcAct) => Math.min(fcAct / INV.RATIO, 16000);
 

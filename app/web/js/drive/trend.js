@@ -1,7 +1,7 @@
 // 走行の画面の小さいグラフ（オシロ風の窓を 6 個）。値の移り変わりを、同じ時間軸で見比べる
 //   値は drive.js が add() で渡す。届かない間は線を切り、つないで描かない。残すのは直近 5 分（固定している間は、その前の 5 分も）
 //   描き直しは 0.1 秒に 1 回まで（操作の合図 INV BEAT を遅らせないため）
-import { $, $$, niceCeil } from "./util.js";
+import { $, $$, niceCeil } from "../util.js";
 
 const KEEP_MS = 300e3, KEEP_MAX_MS = 1200e3;
 const DRAW_MS = 100;

@@ -6,7 +6,7 @@
 //   fswMargin: キャリア側波帯の広がり (fsw − fswMargin が FFT の表示スパンより上なら平均値でサンプリング)
 // 計算はファームウェアと同じ sim.js を使う。
 import { VDD, WAVE_FULL, waveRc, invDuties } from "./sim.js";
-import { niceCeil } from "./util.js";
+import { niceCeil } from "../util.js";
 
 export const COLORS = { 1: "#f4e21c", 2: "#3fe35a", 3: "#4aa8ff", 4: "#ff5f8f", M: "#c27dff" };
 export const DIM = { 1: "#8f8417", 2: "#278a39", 3: "#2f6aa3", 4: "#a33d5c", M: "#7a4fa3" };

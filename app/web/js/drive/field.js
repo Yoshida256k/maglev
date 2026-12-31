@@ -7,7 +7,7 @@ const SHOW_HZ = matchMedia("(prefers-reduced-motion: reduce)").matches ? 0.5 : 3
 const HOLD_MS = 300;                  // 返事がこれより遅れたら、動かすのをやめる
 const wrap = (d) => d - 360 * Math.round(d / 360);
 
-// コイルの間隔：コイル 3 個に磁極 4 個（要求仕様_ハード 2.3）
+// コイルの間隔：コイル 3 個に磁極 4 個（docs/設計.md 4 章）
 export const coilCount = (len, tau) => Math.max(1, Math.round(len / (tau * 4 / 3)));
 
 // i 番目のコイルの電流（最大を 1 として）。並びは U V W U V W …

@@ -1,15 +1,16 @@
 // 走行の画面：地上の ESP32-S3（firmware/s3/）をつないだときに、オシロの画面の代わりに出す。
-// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。言葉は drivetext.js、コース図は course.js と field.js（磁界）、センサーの値は sensors.js、小さいグラフは trend.js、脱調の見込みは slip.js、自動校正は autocal.js（計算は identify.js、記録は record.js）
-import { $, $$, kv } from "./util.js";
+// ボード側: firmware/s3/src/ground/inverter.cpp（INV ... コマンド）。HTML は markup.js、設定は params.js、自動校正の表示は autoview.js、言葉は drivetext.js、
+// コース図は course.js と field.js（磁界）、センサーの値は sensors.js、小さいグラフは trend.js、脱調の見込みは slip.js
+import { $, $$, kv } from "../util.js";
 import { createCourse } from "./course.js";
 import { forecast, RAIL_CART, RING_CART } from "./slip.js";
 import { coilCount, coilCurrent, createSpin, MT_PER_A } from "./field.js";
 import { createSensors } from "./sensors.js";
 import { createTrend } from "./trend.js";
-import { Talk, listRuns, fetchRun, thin, toCsv, isSim, SLOW_COLS } from "./record.js";
-import { autocal, undo, summarize, STAGES, RESULT, ESTOP_S } from "./autocal.js";
-import { outlook } from "./outlook.js";
-import { STATES, FAULTS, BOARDS, PARAM_GROUPS, CHOICES, errorText, cartErrorText, forecastText } from "./drivetext.js";
+import { MARKUP } from "./markup.js";
+import { createParams } from "./params.js";
+import { createAutoView } from "./autoview.js";
+import { STATES, FAULTS, BOARDS, errorText, cartErrorText, forecastText } from "./drivetext.js";
 
 const STORE_KEY = "fgen-drive-v1";
 const DEFAULT = { speed: 5, dir: "FWD", target: 1500, way: "", mode: "open", place: 330, mTarget: 500, mSpeed: 1, mM: 0.1, trips: 0, back: 0, wave: 76, f: 10, m: 0.1, accel: 50, deg: 0, dcM: 0.1, dcSec: 20, sens: true, mass: 300 };
@@ -44,145 +45,12 @@ export function createDrive(root, api) {
   let unsaved = false, stoppedHidden = false;
   let pollTimer = 0, beatTimer = 0, sensTimer = 0, askedAt = 0, raf = 0, active = false;
 
-  root.innerHTML = `
-    <div class="d-bar">
-      <div class="d-read">
-        <span class="pill d-state">接続中</span>
-        <span class="d-num"><b class="d-v">–</b> km/h</span>
-        <span class="d-num"><span class="d-lbl">位置</span> <b class="d-x">–</b> mm</span>
-        <span class="pill d-radio">無線</span>
-        <span class="d-num d-dbm" title="台車から届いた電波の強さ"></span>
-        <span class="pill warn d-sim" hidden>模擬走行</span>
-      </div>
-      <button class="d-estop">非常停止</button>
-    </div>
-    <div class="d-alert" role="alert" hidden><div><b class="d-what"></b><p class="d-how"></p></div><button class="btn d-reset">解除</button></div>
-    <div class="d-first">
-      <div class="d-left">
-      <section class="card d-map">
-        <h2>コース <span class="tag d-maptag"></span><span class="d-lookrow only-line">磁界 <span class="seg two d-look"><button data-v="color">カラー</button><button data-v="lines">磁力線</button></span></span></h2>
-        <div class="d-view"><canvas class="d-field"></canvas><svg class="d-course" role="img" aria-label="コース図"></svg></div>
-        <div class="d-foot"><p class="d-power"></p>
-        <p class="note d-keys"><span><i class="k-n"></i>コイルの台車側が N</span> <span><i class="k-s"></i>S</span> <span class="k-deep">（濃いほど強い）</span> <span><i class="k-on"></i>電流が通る所</span> <span><i class="k-cart"></i>台車</span> <span><i class="k-tgt"></i>目標</span> <span class="only-line"><i class="k-est"></i>推定（センサーなし）</span> <span class="only-line"><i class="k-stop"></i>先頭が入らない範囲</span></p></div>
-      </section>
-      <section class="card d-trend" aria-label="値の移り変わり"></section>
-      </div>
-      <div class="d-ops">
-      <section class="card d-place only-line">
-        <h2>位置合わせ <span class="tag">台車の先頭（「前」の端）が、レールの何 mm にあるか</span></h2>
-        <div class="d-row"><span class="d-name">今の位置</span>
-          <input type="number" class="d-here" inputmode="decimal" min="0" step="1" aria-label="台車の今の位置 mm"><span class="unit">mm</span>
-          <button class="btn d-set-here">合わせる</button></div>
-        <p class="d-hint d-est"></p>
-        <div class="seg two d-mode"><button data-v="open">センサーなし</button><button data-v="hall">センサーあり</button></div>
-        <p class="note d-modetext"></p>
-      </section>
-      <section class="card d-open only-line only-open">
-        <h2>決めた位置まで動かす</h2>
-        <div class="d-fields">
-          <label><span>目標</span><input type="number" data-k="mTarget" min="0" step="5"><span class="unit">mm</span></label>
-          <label><span>速度</span><input type="number" data-k="mSpeed" min="0.1" max="30" step="0.1"><span class="unit">km/h</span></label>
-          <label><span>強さ（振幅 m）</span><input type="number" data-k="mM" min="0.01" step="0.01"></label>
-          <label><span>往復</span><input type="number" data-k="trips" min="0" max="100" step="1"><span class="unit">回</span></label>
-        </div>
-        <p class="d-fore" data-for="move" hidden></p>
-        <div class="d-btns"><button class="btn big d-mv">動かす</button><button class="btn big d-stop">止める</button></div>
-        <p class="note">往復 0 は、目標まで行って終わり。台車がついてきたかは見ていないので、目で確かめる。</p>
-      </section>
-      <section class="card d-run need-pos">
-        <h2>走行</h2>
-        <div class="d-row"><span class="d-name">速度</span>
-          <button class="btn d-step" data-d="-1" aria-label="遅くする">−</button>
-          <input type="number" class="d-speed" inputmode="decimal" min="0.5" step="0.5" aria-label="速度 km/h">
-          <button class="btn d-step" data-d="1" aria-label="速くする">＋</button><span class="unit">km/h</span></div>
-        <div class="d-row"><span class="d-name">向き</span>
-          <div class="seg two d-dir"><button data-v="FWD">前</button><button data-v="REV">後</button></div></div>
-        <div class="d-btns"><button class="btn big d-go">走る</button><button class="btn big d-stop">止める</button></div>
-        <p class="d-hint"></p>
-      </section>
-      <section class="card d-goto need-pos">
-        <h2>位置決め</h2>
-        <div class="d-row"><span class="d-name">目標</span>
-          <input type="number" class="d-target" inputmode="decimal" min="0" step="10" aria-label="目標の位置 mm"><span class="unit">mm</span>
-          <span class="d-row only-line"><span class="d-name">往復</span><input type="number" class="d-back" min="0" max="100" step="1" aria-label="往復の回数" title="0 は片道"><span class="unit">回</span></span></div>
-        <div class="d-row only-circle"><span class="d-name">回り方</span>
-          <div class="seg three d-way"><button data-v="">近いほう</button><button data-v="FWD">前</button><button data-v="REV">後</button></div></div>
-        <div class="d-btns"><button class="btn big d-move">運ぶ</button><button class="btn big d-stop">止める</button></div>
-      </section>
-      </div>
-    </div>
-    <div class="d-rest">
-      <details class="card d-sens"></details>
-      <div class="d-more">
-        <details class="card d-auto only-line"><summary>自動校正 <span class="tag">約 2 分</span></summary>
-          <p class="note">台車を自動で往復させて、ホールセンサー・電気角・推力・摩擦を測り、設定を決める。電流と振幅の上限は変えない。終わるまで、コースのそばで見ていること。</p>
-          <div class="d-fields">
-            <label><span>台車の重さ（電池も載せて）</span><input type="number" data-k="mass" min="50" max="2000" step="1"><span class="unit">g</span></label>
-            <label><span>置いた位置（先頭）</span><input type="number" data-k="place" min="0" step="1"><span class="unit">mm</span></label>
-          </div>
-          <p class="d-aready"></p>
-          <div class="d-btns"><button class="btn d-acal">始める</button><button class="btn d-stop">止める</button></div>
-          <ol class="d-steps" hidden></ol>
-          <p class="d-amsg" role="status"></p>
-          <div class="d-ares" hidden>
-            <h3>結果</h3>
-            <table class="d-atable"><thead><tr><th>設定</th><th>前</th><th>新しい値</th></tr></thead><tbody></tbody></table>
-            <p class="d-ameas"></p>
-            <ul class="d-anotes"></ul>
-            <p class="note">新しい値は、もう効いている。「保存」しないと、ボードの電源を切ったときに前の値へ戻る。</p>
-            <div class="d-btns"><button class="btn d-akeep">保存</button><button class="btn d-aundo">元に戻す</button><button class="btn d-afile">記録をファイルに</button></div>
-          </div>
-        </details>
-        <details class="card d-test"><summary>試験</summary>
-          <p class="note">ここでの運転は、台車の位置を見ません（校正を除く）。</p>
-          <h3>周波数を決めて回す</h3>
-          <div class="d-fields">
-            <label><span>周波数</span><input type="number" data-k="f" min="1" max="1500" step="any"><span class="unit">Hz</span></label>
-            <label><span>振幅 m</span><input type="number" data-k="m" min="0" step="0.01"></label>
-            <label><span>変化の速さ</span><input type="number" data-k="accel" min="0.1" max="100000" step="any"><span class="unit">Hz/s</span></label>
-          </div>
-          <p class="d-fore" data-for="run" hidden></p>
-          <div class="d-btns"><button class="btn d-freq">回す</button><button class="btn d-stop">止める</button></div>
-          <p class="info d-info"></p>
-          <h3>直流励磁と校正</h3>
-          <div class="d-fields">
-            <label><span>電気角</span><input type="number" data-k="deg" min="-360" max="360" step="any"><span class="unit">°</span></label>
-            <label><span>振幅 m</span><input type="number" data-k="dcM" min="0" max="0.3" step="0.01"></label>
-            <label><span>時間</span><input type="number" data-k="dcSec" min="1" max="60" step="1"><span class="unit">秒</span></label>
-          </div>
-          <div class="d-btns"><button class="btn d-dc">直流励磁</button><button class="btn d-cal">校正する</button><button class="btn d-stop">止める</button></div>
-          <p class="note">校正：直流励磁で台車を引き寄せ、止まってから「校正する」。電気角のずれ（THETA_OFFSET）が決まる。残すときは「設定」で保存する。</p>
-          <h3>ホールセンサー <span class="tag">台車のアナログホール 6 個</span></h3>
-          <p class="note">今の値は、上の「センサーと状態」に出る。</p>
-          <div class="d-fields"><label><span>マーカー磁石の間隔</span><input type="number" data-k="wave" min="2" max="500" step="any"><span class="unit">mm</span></label></div>
-          <div class="d-btns"><button class="btn d-hcal1">校正を始める</button><button class="btn d-hcal0">校正を終える</button></div>
-          <div class="d-btns"><button class="btn d-hon">使う</button><button class="btn d-hoff">使わない</button></div>
-          <p class="note">校正：「始める」を押し、台車を手で「前」へ、磁石の間隔（76 mm）より長くゆっくり動かして「終える」。そのあと「使う」を押し、「位置合わせ」をする。</p>
-          <h3>模擬走行 <span class="tag">モーターなしで画面と制御を試す</span></h3>
-          <p class="note d-simwarn">インバーターをつないだまま使わないこと。</p>
-          <label class="d-check"><input type="checkbox" class="d-simon"> 模擬走行（台車が動いたことにする）</label>
-          <label class="d-check only-line"><input type="checkbox" class="d-simhall"> 模擬のホールセンサーで読む（校正から試せる）</label>
-          <p class="note">台車のボードは、電源が入っていて無線がつながっていればよい。約 5 km/h より速く走らせるには、設定の KE を、直線は 0.3、円は 0.6 にする。円は N_SEC を 5、R_COIL を 0.84、L_COIL を 0.58 にする（保存はしない）。</p>
-        </details>
-        <details class="card d-set"><summary>設定 <span class="tag d-dirty" hidden>未保存の変更あり</span></summary>
-          <div class="d-btns"><button class="btn d-save">保存</button><button class="btn d-def">既定に戻す</button></div>
-          <p class="note">変えた値はすぐ効く。保存しないと、ボードの電源を切ったときに戻る。変更と保存は、止めてから。</p>
-          <p class="d-forefor" hidden></p>
-          <p class="d-fore" data-for="move" hidden></p>
-          <div class="d-wifi" hidden>
-            <h3>無線 <span class="tag">地上と台車</span></h3>
-            <p class="d-ch"></p>
-            <p class="note d-chnote" hidden></p>
-            <div class="d-btns"><button class="btn d-find">すいているチャンネルを選び直す</button></div>
-          </div>
-          <div class="d-params"></div>
-        </details>
-        <details class="card d-log"><summary>通信ログ</summary><div class="d-btns"><button class="btn d-lastrun">直前の運転の記録をファイルに</button></div></details>
-      </div>
-    </div>`;
+  root.innerHTML = MARKUP;
 
   const q = (s) => $(s, root);
   const on = (s, f) => $$(s, root).forEach((e) => e.addEventListener("click", () => f(e)));
+  const text = (s, t) => { const e = q(s); if (e.textContent !== t) e.textContent = t; };
+  const pill = (s, t, cls) => { text(s, t); q(s).className = `pill ${cls} ${s.slice(1)}`; };
   const seg = (s, v) => $$(`${s} button`, root).forEach((b) => b.classList.toggle("sel", b.dataset.v === v));
   const spin = createSpin(), sensors = createSensors(q(".d-sens")), trend = createTrend(q(".d-trend"), S, save);
   const course = createCourse(q(".d-course"), q(".d-field"), (mm) => {
@@ -199,6 +67,15 @@ export function createDrive(root, api) {
   const val = (name, def) => (P[name] ? P[name].v : def);
   const st = () => dev.state || "";
   const vMaxKmh = () => Math.floor(val("V_MAX", 8.34) * 36 + 1e-6) / 10;
+
+  // 分けたファイル（params.js・autoview.js）に見せる、今の値と操作
+  const view = {
+    q, on, text, val, st, api, S, schedule, paint, beat: () => beat(), toCart: (c) => toCart(c),
+    get dev() { return dev; }, get P() { return P; }, get wrong() { return wrong; }, get active() { return active; },
+    get bus() { return busNow; }, set bus(v) { busNow = v; },
+    get run() { return run; }, set run(v) { run = v; }, set armed(v) { armed = v; }, set unsaved(v) { unsaved = v; },
+  };
+  const params = createParams(view), auto = createAutoView(view);
 
   // ---------------- 台車の状態 ----------------
   function cartProblem() {
@@ -344,86 +221,6 @@ export function createDrive(root, api) {
     if (confirm("全部のパラメータを既定の値に戻しますか？\n（保存するまで、ボードに残っている値は変わりません）")) api.send("INV DEFAULTS");
   });
 
-  // ---------------- 自動校正（手順は autocal.js） ----------------
-  const talk = new Talk((c) => { note(`> ${c}`); api.send(c); });
-  let trace = [], auto = null, stages = STAGES.map(() => "");              // やり取りの控え、終わった結果、段階ごとの印
-  const note = (l) => { if (!/^> INV (STATUS|REC|SENS)|^< (OK INV state|OK INV SENS|OK INV REC|REC |PRM |EVT BRIDGE RSSI|\[)/.test(l)) trace.push(`${(performance.now() / 1000).toFixed(3)} ${l}`); if (trace.length > 2000) trace.splice(0, 500); };
-  const values = () => Object.fromEntries(Object.entries(P).map(([k, p]) => [k, p.v]));
-  // 実機では、非常停止スイッチが効くことと、人がそばにいることを、毎回押して確かめる
-  const pressed = () => dev.sim === "1" || (+dev.estop_s >= 0 && +dev.estop_s <= ESTOP_S);
-  function paintAuto() {
-    const old = dev.estop_s === undefined, sim = dev.sim === "1", ago = +dev.estop_s;
-    text(".d-aready", !st() || wrong ? "" : old ? "地上のプログラムが古いため使えません。書き込み直してください" : sim ? "模擬走行なので、非常停止の確認はいらない"
-      : pressed() ? `● 非常停止を確認しました（${ago.toFixed(0)} 秒前。${ESTOP_S / 60} 分以内に始める）` : "■ 先に、非常停止スイッチを 1 回押して戻す");
-    q(".d-aready").classList.toggle("ok", !old && pressed());
-    q(".d-acal").disabled = old || !!run || wrong || !["OFF"].includes(st()) || !pressed();
-    const done = !!auto && !run;
-    q(".d-ares").hidden = !done;
-    for (const s of [".d-akeep", ".d-aundo"]) q(s).disabled = !["OFF", "FAULT"].includes(st());
-    q(".d-steps").hidden = !stages.some(Boolean);
-  }
-  const mark = () => q(".d-steps").replaceChildren(...STAGES.map(([, name], i) => { const e = document.createElement("li"); e.className = stages[i]; e.textContent = `${{ done: "✔", now: "▶", ng: "✖" }[stages[i]] || "・"} ${name}`; return e; }));
-  on(".d-acal", async () => {
-    if (run) return;
-    const sim = dev.sim === "1";
-    if (!confirm(sim ? "模擬走行で、自動校正を始めます。出力の信号も本当に出ます。\nゲートドライバー・インバーターを外してありますか？"
-      : "自動校正を始めます。台車が自動で何度も往復します。\n両端のストッパー、配線、台車の位置を確かめましたか？")) return;
-    armed = true;
-    const me = (run = { err: "", cancel: false, auto: true });
-    auto = null; trace = []; stages = STAGES.map(() => ""); mark();
-    beat(); schedule(); paint();
-    try {
-      auto = await autocal({ talk, params: values, mass: S.mass / 1000, place: S.place, sim, wire: api.wireless(), cancelled: () => me.cancel || !active,
-        onStage: (i, f, t) => { stages = STAGES.map((_, k) => (k < i ? "done" : k === i ? "now" : "")); mark(); text(".d-amsg", t); } });
-      stages.fill("done");
-      unsaved = true;
-      text(".d-amsg", `${auto.seconds.toFixed(0)} 秒で終わりました`);
-      showAuto();
-    } catch (e) {
-      stages = stages.map((s) => (s === "now" ? "ng" : s));
-      const t = `${e.message}${e.stage ? `（${e.stage}で中止。設定は元に戻しました）` : ""}`;
-      text(".d-amsg", t);
-      if (active) api.toast(t, true);
-    }
-    mark();
-    run = null;
-    if (active) { api.send("INV GET"); toCart("HALL GET"); paint(); }
-  });
-  function showAuto() {
-    const s = summarize(auto), m = s.measured, o = outlook({ ...s, sim: dev.sim === "1" }), rows = Object.entries(s.changed);
-    q(".d-atable tbody").replaceChildren(...rows.map(([k, [a, b]]) => { const tr = document.createElement("tr"); for (const v of [k, a, b]) { const td = document.createElement("td"); td.textContent = v; tr.append(td); } return tr; }));
-    text(".d-ameas", `測った値：逆起電力 ${m.KE} V/(m/s)、素子で減る電圧 ${m.V_DROP} V、摩擦 ${m.friction_N} N、引っかかり 最大 ${m.cogging_max_N} N。止まる位置のずれ ${s.verify.err_mm} mm、行きすぎ ${s.verify.over_mm} mm。`
-      + `今の上限で出せる力は ${s.limits.force_N} N で、このレールの最高は約 ${(o.rail.top * 3.6).toFixed(1)} km/h の見込み（KE と V_DROP は、安全のため測った値の 8 割にする）`);
-    q(".d-anotes").replaceChildren(...s.notes.map((t) => { const li = document.createElement("li"); li.textContent = t; return li; }));
-  }
-  on(".d-akeep", () => api.send("INV SAVE"));
-  on(".d-aundo", async () => {
-    try { await undo(talk, auto); auto = null; stages.fill(""); mark(); text(".d-amsg", "校正の前の設定に戻しました"); api.send("INV GET"); } catch (e) { api.toast(e.message, true); }
-    paint();
-  });
-  // 記録を 1 つのファイルにする。PC では node tools/bench.mjs import <ファイル> で runs/ に入る
-  function saveFile(summary, records) {
-    const d = new Date(), p = (n) => String(n).padStart(2, "0"), name = `maglev_${summary.kind}_${d.getFullYear()}${p(d.getMonth() + 1)}${p(d.getDate())}_${p(d.getHours())}${p(d.getMinutes())}.json`;
-    const body = { summary: { ...summary, date: d.toISOString().slice(0, 19) + "Z", sim: isSim(records), from: "app" }, records: records.map((r) => ({ name: r.name, why: r.why, lost: r.lost, fast: toCsv(r.step === 1 ? thin(r.fast, 5) : r.fast), slow: toCsv(r.slow, SLOW_COLS) })), log: trace };
-    const a = document.createElement("a");
-    a.href = URL.createObjectURL(new Blob([JSON.stringify(body)], { type: "application/json" }));
-    a.download = name;
-    a.click();
-    setTimeout(() => URL.revokeObjectURL(a.href), 10000);
-  }
-  on(".d-afile", () => saveFile(summarize(auto), auto.records));
-  on(".d-lastrun", async () => {
-    if (run || !["OFF", "FAULT"].includes(st())) return api.toast("止めてから押してください", true);
-    try {
-      const l = await listRuns(talk), last = l.runs.at(-1);
-      if (!last) return api.toast("記録が残っていません（ボードの電源を入れ直すと消えます）", true);
-      api.toast("記録を読んでいます…");
-      const r = await fetchRun(talk, last, { step: 5, chunk: api.wireless() ? 140 : 400 });
-      r.name = "run";
-      saveFile({ kind: "fetch", ver: l.ver, params: values() }, [r]);
-    } catch (e) { api.toast(e.message, true); }
-  });
-
   // ---------------- 無線のチャンネル ----------------
   let finding = 0;                                           // 「選び直す」を押した時刻
   on(".d-find", () => { finding = performance.now(); api.send("INV CHANNEL FIND"); });
@@ -469,80 +266,9 @@ export function createDrive(root, api) {
     paint();
   }
 
-  // ---------------- 設定 ----------------
-  function buildParams() {
-    const left = new Set(Object.keys(P));
-    const groups = PARAM_GROUPS.map(([t, m]) => [t, Object.entries(m).filter(([n]) => left.delete(n))]);
-    groups.push(["その他", [...left].map((n) => [n, ""])]);
-    const host = q(".d-params");
-    host.replaceChildren();
-    for (const [title, items] of groups) {
-      if (!items.length) continue;
-      const h = document.createElement("h3");
-      h.textContent = title;
-      host.append(h);
-      for (const [name, text] of items) {
-        const p = P[name], row = document.createElement("label");
-        row.className = "d-param";
-        row.dataset.name = name;
-        row.innerHTML = `<span><b></b><small></small></span>${CHOICES[name] ? `<select></select>` : `<input type="number" step="any" inputmode="decimal"><span class="unit"></span>`}`;
-        row.classList.toggle("pick", !!CHOICES[name]);
-        $("b", row).textContent = name;
-        $("small", row).textContent = `${text}${text ? "　" : ""}（${p.min}〜${p.max}、既定 ${p.def}）`;
-        if (!CHOICES[name]) $(".unit", row).textContent = p.unit === "-" ? "" : p.unit === "mohm" ? "mΩ" : p.unit;
-        $("input, select", row).addEventListener("change", (e) => {
-          const v = parseFloat(e.target.value);
-          if (isFinite(v)) api.send(`INV SET ${name} ${v}`);
-          else showParam(name);
-        });
-        host.append(row);
-        showParam(name);
-      }
-      if (P.SHUNT_A && title.includes("INA226")) buildShunt(host);
-    }
-  }
-  // 測れる範囲と、電流の合わせ込み。分かっている電流を流し、その値を入れると、係数を決める
-  function buildShunt(host) {
-    const e = document.createElement("div");
-    e.className = "d-shunt";
-    e.innerHTML = `<p class="d-range"></p>
-      <div class="d-row"><span class="d-name">実際の電流</span><input type="number" class="d-ireal" inputmode="decimal" min="0" step="any" aria-label="テスターなどで測った、実際の電流 A"><span class="unit">A</span><button class="btn d-ical">合わせる</button></div>
-      <p class="note">出力を切り、安定化電源でシャントに 1〜2 A を流して（電流の上限を 0 A にしてから電源を入れ、少しずつ上げる）、テスターの値を入れて押す。シャントや線を替えたら、やり直す。残すときは「保存」を押す。</p>`;
-    host.append(e);
-    $(".d-ical", e).addEventListener("click", () => {
-      const real = parseFloat($(".d-ireal", e).value), seen = busNow.length ? busNow.reduce((a, b) => a + b, 0) / busNow.length : 0;
-      if (dev.ina !== "1") return api.toast("INA226 が見つかりません。配線と電源を確かめてください", true);
-      if (!(real >= 0.5) || Math.abs(seen) < 0.2) return api.toast("0.5 A 以上（できれば 1〜2 A）を流してから、実際の電流を入れてください", true);
-      if (seen < 0) return api.toast("電流の向きが逆です。INA226 の IN+ と IN− を入れ替えてください", true);
-      const k = val("I_BUS_CAL", 1) * real / seen;
-      if (!(k >= 0.5 && k <= 2)) return api.toast(`測った値（${seen.toFixed(2)} A）と違いすぎます。シャントの選び方と配線を確かめてください`, true);
-      busNow = [];
-      api.send(`INV SET I_BUS_CAL ${k.toFixed(4)}`);
-    });
-    paintShunt();
-  }
-  function paintShunt() {
-    const e = q(".d-range");
-    if (!e) return;
-    const ext = val("SHUNT_A", 0) > 0 ? 75 / val("SHUNT_A", 0) : 0, own = val("R_INA", 0), r = ext && own ? ext * own / (ext + own) : ext || own, k = val("I_BUS_CAL", 1);
-    text(".d-range", !r ? "シャントもモジュールの抵抗もないので、電流は測れない" : `測れる範囲 約 ±${(81.92 / r * k).toFixed(0)} A、1 目盛り ${(2.5 / r * k).toFixed(1)} mA（合わせた抵抗 ${r.toFixed(2)} mΩ）${ext && own ? `。モジュールの側にも、電流の最大 約 ${(ext / (ext + own) * 100).toFixed(0)} % が流れる` : ""}`);
-  }
-  function showParam(name) {
-    const row = q(`.d-param[data-name="${name}"]`);
-    if (!row) return;
-    const now = $("input, select", row), list = CHOICES[name];
-    if (list) now.replaceChildren(...[...list, ...(list.some(([v]) => v === P[name].v) ? [] : [[P[name].v, `${P[name].v} A / 75 mV`]])].map(([v, t]) => new Option(t, v)));   // 一覧にない値も、そのまま見せる
-    now.value = P[name].v;
-    row.classList.toggle("changed", P[name].v !== P[name].def);
-  }
-  function onParam(msg) {
-    const m = msg.match(/^PRM (\w+)=(\S+) def=(\S+) min=(\S+) max=(\S+) unit=(.*)$/);
-    if (!m) return;
-    P[m[1]] = { v: +m[2], def: +m[3], min: +m[4], max: +m[5], unit: m[6] };
-    showParam(m[1]);
-  }
+  // ---------------- 設定（一覧と入力は params.js） ----------------
   function paramsChanged() {
-    paintShunt();
+    params.paintShunt();
     const sec = val("L_TRACK_MM", 687) / Math.max(1, Math.round(val("N_SEC", 1)));
     const len = line() ? val("L_RAIL_MM", 687) : val("L_TRACK_MM", 3000), coils = coilCount(len, val("TAU_MM", 57));
     course.layout(line() ? { line: true, len, sec, coils, lo: lo(), hi: hi() } : { line: false, len, sec, coils });
@@ -558,8 +284,8 @@ export function createDrive(root, api) {
 
   // ---------------- 受信 ----------------
   function handleLine(msg) {
-    talk.feed(msg);
-    note(`< ${msg}`);
+    auto.talk.feed(msg);
+    auto.note(`< ${msg}`);
     if (msg.startsWith("REC ") || msg.startsWith("OK INV REC")) return;
     if (run?.auto && /^(EVT INV (ARRIVED|MOVED|HOLD|END)|CART |ERR INV)/.test(msg)) return;      // 自動校正の途中の返事は、手順のほうが見る
     if (msg.startsWith("OK INV state=")) {
@@ -585,9 +311,9 @@ export function createDrive(root, api) {
     } else if (/^(OK|EVT) INV CHANNEL ch=/.test(msg)) {
       onChannel(kv(msg));
     } else if (msg.startsWith("PRM ")) {
-      onParam(msg);
+      params.receive(msg);
     } else if (msg === "OK INV GET") {
-      buildParams();
+      params.build();
       paramsChanged();
       if (!hAt) toCart("HALL GET");
       if (P.CHANNEL) api.send("INV CHANNEL"); else q(".d-wifi").hidden = true;   // 古い地上のプログラムにはない
@@ -606,7 +332,7 @@ export function createDrive(root, api) {
       const t = errorText(msg.slice(8));
       finding = 0;
       if (run) run.err = t; else api.toast(t, true);
-      Object.keys(P).forEach(showParam);               // 断られた値を元に戻す
+      Object.keys(P).forEach(params.show);               // 断られた値を元に戻す
       paint();
     } else if (msg.startsWith("CART ")) {
       onCart(msg.slice(5));
@@ -656,9 +382,6 @@ export function createDrive(root, api) {
   }
 
   // ---------------- 表示 ----------------
-  const text = (s, t) => { const e = q(s); if (e.textContent !== t) e.textContent = t; };
-  const pill = (s, t, cls) => { text(s, t); q(s).className = `pill ${cls} ${s.slice(1)}`; };
-
   function paint() {
     if (!active) return;
     const now = performance.now(), state = st();
@@ -713,7 +436,7 @@ export function createDrive(root, api) {
     text(".d-run .d-hint", !live || stale || state === "FAULT" ? "" : (!line() && cartProblem()) || past);
     text(".d-info", ["RUN", "DC", "RAMPDOWN"].includes(state)
       ? `今 ${(+dev.f).toFixed(1)} Hz　m ${(+dev.m).toFixed(3)}${+dev.mtgt > +dev.mlim + 5e-4 ? `（電流の制限で ${(+dev.mlim).toFixed(3)} まで）` : ""}　電気角 ${(+dev.theta).toFixed(0)}°` : "");
-    paintAuto();
+    auto.paint();
     paintSensors();
     paintForecast();
     drawCourse();

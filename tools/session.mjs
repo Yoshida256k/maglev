@@ -4,7 +4,7 @@ import { pathToFileURL } from "node:url";
 import { realBoard, ROOT } from "./board.mjs";
 
 export { ROOT };
-export const js = (f) => import(pathToFileURL(path.join(ROOT, "app/web/js", f)).href);
+export const js = (f) => import(pathToFileURL(path.join(ROOT, "app/web/js/drive", f)).href);
 const { Talk } = await js("record.js");
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 

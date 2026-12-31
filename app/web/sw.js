@@ -1,11 +1,12 @@
 // オフライン用キャッシュ。ファイルを更新したら VERSION を上げる
 // 同じ github.io ドメインの他アプリとキャッシュを共有するため、名前に接頭辞を付けて自分の分だけ消す
 const PREFIX = "maglev-fgen-";
-const VERSION = PREFIX + "v33";
+const VERSION = PREFIX + "v34";
 const FILES = [
-  "./", "index.html", "style.css", "manifest.webmanifest",
-  "js/app.js", "js/audio.js", "js/autocal.js", "js/capture.js", "js/course.js", "js/drive.js", "js/drivetext.js", "js/field.js", "js/generators.js", "js/identify.js", "js/inverter.js", "js/measure.js", "js/menudefs.js", "js/menus.js", "js/outlook.js",
-  "js/readouts.js", "js/record.js", "js/scope.js", "js/sensors.js", "js/signals.js", "js/sim.js", "js/slip.js", "js/state.js", "js/transport.js", "js/trend.js", "js/util.js",
+  "./", "index.html", "style.css", "drive.css", "manifest.webmanifest",
+  "js/app.js", "js/transport.js", "js/util.js",
+  "js/drive/autocal.js", "js/drive/autoview.js", "js/drive/course.js", "js/drive/drive.js", "js/drive/drivetext.js", "js/drive/field.js", "js/drive/identify.js", "js/drive/markup.js", "js/drive/outlook.js", "js/drive/params.js", "js/drive/record.js", "js/drive/sensors.js", "js/drive/slip.js", "js/drive/trend.js",
+  "js/scope/audio.js", "js/scope/capture.js", "js/scope/generators.js", "js/scope/inverter.js", "js/scope/measure.js", "js/scope/menudefs.js", "js/scope/menus.js", "js/scope/readouts.js", "js/scope/scope.js", "js/scope/signals.js", "js/scope/sim.js", "js/scope/state.js",
   "icons/icon.svg", "icons/icon-192.png", "icons/icon-512.png",
 ];
 

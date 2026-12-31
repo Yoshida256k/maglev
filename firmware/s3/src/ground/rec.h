@@ -1,6 +1,6 @@
 // 運転の記録：出力が入っている間と、切れた後の 1 秒を、1 ms ごとに PSRAM へ残す（約 200 秒分。古い順に消える）
 //   異常で止まったときも、直前までが残る。電源を切るか再起動すると消える
-//   読み出しは INV REC。形を変えたら、app/web/js/record.js も直す
+//   読み出しは INV REC。形を変えたら、app/web/js/drive/record.js も直す
 #pragma once
 #include <stdint.h>
 
@@ -22,7 +22,7 @@ struct __attribute__((packed)) Fast {  // 1 ms ごと
   uint8_t state;      // 状態の番号（INV REC の states の順）
   uint8_t flags;      // Flags
 };
-static_assert(sizeof(Fast) == 32, "app/web/js/record.js と合わせる");
+static_assert(sizeof(Fast) == 32, "app/web/js/drive/record.js と合わせる");
 
 enum Flags : uint8_t { VALID = 1, SIM = 2, SD = 4, REV = 8, SYNCED = 16 };
 
@@ -35,7 +35,7 @@ struct __attribute__((packed)) Slow {  // 台車のセンサーの値。0.1 秒�
   int16_t temp;       // [0.1 ℃]
   uint16_t flags;     // proto::SensorFlags
 };
-static_assert(sizeof(Slow) == 32, "app/web/js/record.js と合わせる");
+static_assert(sizeof(Slow) == 32, "app/web/js/drive/record.js と合わせる");
 
 void begin();
 bool recording(bool on);               // 今の 1 ms を残すか。on：出力が入っている。制御のタスクから 1 ms ごとに呼ぶ
