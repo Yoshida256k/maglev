@@ -6,7 +6,7 @@
 - **リレー・過電流保護・INA226・台車のセンサーが、つながっていなくても動く状態を保つ**（[決定 007](../../docs/decisions/007_なくても動く部品.md)）
 - 地上の制御（`inverter.cpp` の `controlTask`）は 1 ms ごと、PWM の割り込みは 50 µs ごと。その中で `Serial`・フラッシュ・`malloc` を使わない。`IRAM_ATTR` を外さない
 - 3 台が交わす形は `lib/protocol/protocol.h` の 1 か所で決め、変えたら `VERSION` を上げて、全部の台に書き込む
-- パラメータは `src/ground/params.h` の表に 1 行足すだけでよい。日本語の説明は `app/web/js/drivetext.js`
+- パラメータは `src/ground/params.h` の表に 1 行足すだけでよい。日本語の説明は `app/web/js/drive/drivetext.js`
 - 台車の動き方（`src/cart/sim.cpp`）と制御の式（`motion.cpp`）は、アプリの `slip.js`・`identify.js` と同じにする
 - 既定値は試験用レールのもの。V と W は配線で入れ替えるので、プログラムの相の順番は変えない（[決定 010](../../docs/decisions/010_VとWのつなぎ方.md)）
 

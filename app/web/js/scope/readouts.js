@@ -1,5 +1,5 @@
 // 波形の上のステータスバーと、右のサイドバー (測定値・カーソル・FFT ピーク)
-import { $, fmtSI } from "./util.js";
+import { $, fmtSI } from "../util.js";
 import { SC } from "./state.js";
 import { COLORS } from "./signals.js";
 import { MEAS_TYPES } from "./measure.js";

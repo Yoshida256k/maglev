@@ -2,17 +2,17 @@
 // ESP32-S3（firmware/s3/）をつないだときは、オシロの画面の代わりに走行の画面 (drive.js) を出す。
 // 部品は generators.js (Gen1/2)、inverter.js、capture.js (計算)、scope.js / readouts.js (表示)、menudefs.js (メニュー)
 import { connect, connectBle, availableMethods, isAndroid } from "./transport.js";
-import { calcPwm, calcWave } from "./sim.js";
+import { calcPwm, calcWave } from "./scope/sim.js";
 import { $, $$, kv } from "./util.js";
-import { S, SC, save } from "./state.js";
-import { Scope } from "./scope.js";
-import { createInverter } from "./inverter.js";
-import { createGenerators } from "./generators.js";
-import { frame, compute, fftDue, TDIVS, FFT_SPANS, FFT_DBDIV } from "./capture.js";
-import { renderStatus, renderSidebar } from "./readouts.js";
-import { createSoftkeys } from "./menus.js";
-import { createMenus } from "./menudefs.js";
-import { createDrive } from "./drive.js";
+import { S, SC, save } from "./scope/state.js";
+import { Scope } from "./scope/scope.js";
+import { createInverter } from "./scope/inverter.js";
+import { createGenerators } from "./scope/generators.js";
+import { frame, compute, fftDue, TDIVS, FFT_SPANS, FFT_DBDIV } from "./scope/capture.js";
+import { renderStatus, renderSidebar } from "./scope/readouts.js";
+import { createSoftkeys } from "./scope/menus.js";
+import { createMenus } from "./scope/menudefs.js";
+import { createDrive } from "./drive/drive.js";
 
 let link = null;                            // transport
 let drive = null;                           // 走行の画面。S3 を初めてつないだときに作る

@@ -1,7 +1,7 @@
 // インバータ (IR2302 ハーフブリッジ用スイッチング信号) の操作 UI
-// ファームウェア側: firmware/src/inverter.cpp (INV ... コマンド)。音声の変換とフレームは audio.js
+// ファームウェア側: firmware/rp2040/src/inverter.cpp (INV ... コマンド)。音声の変換とフレームは audio.js
 import { calcInverter, INV } from "./sim.js";
-import { $, fmtHz, kv } from "./util.js";
+import { $, fmtHz, kv } from "../util.js";
 import { AUD_FRAME, audTarget, desiredBw, convertAudio, audioFrame } from "./audio.js";
 
 const STORE_KEY = "fgen-inv-v1";
@@ -11,7 +11,7 @@ const DEFAULT = {
 };
 const POLL_MS = 300;             // 停止中・待機中
 const POLL_FAST_MS = 120;        // 加減速中・角度移動中
-const M_RAMP_PER_S = 2.0;        // firmware/src/inverter.cpp と同じ
+const M_RAMP_PER_S = 2.0;        // firmware/rp2040/src/inverter.cpp と同じ
 const DC_SLEW_DEG_S = 90;
 const SEND_DEBOUNCE_MS = 120;
 const AUD_REDRAW_MS = 100;       // display refresh while streaming (keep the page responsive)

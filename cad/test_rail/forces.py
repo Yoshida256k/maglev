@@ -15,7 +15,7 @@
     python forces.py --t 2 --up 8.5 --mass 0.32 --turns 70    # 厚さだけ変えると、強さは 240 mT に合わせる
     python forces.py --float 45 # 磁石の強さ：筒の中で浮かせたときのすき間 [mm] から求める（README の「磁石の強さを測る」。数字を省くと表だけ）
     python forces.py --tune     # 磁石の強さごとの、スペーサーの枚数と推力の表（約 1 分）。--disc 3 も
-    python forces.py --cog      # 前後に引っかかる力の表。模擬の台車（firmware/s3/src/cart/sim.cpp）とアプリ（app/web/js/slip.js）に貼る
+    python forces.py --cog      # 前後に引っかかる力の表。模擬の台車（firmware/s3/src/cart/sim.cpp）とアプリ（app/web/js/drive/slip.js）に貼る
 """
 import argparse
 import functools

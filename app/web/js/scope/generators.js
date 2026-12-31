@@ -1,5 +1,5 @@
 // 信号源 Gen1 (CH1 PWM) / Gen2 (CH2 波形) の操作カードと、PWM / WAVE コマンドの送信・応答
-import { $, $$, fmtHz } from "./util.js";
+import { $, $$, fmtHz } from "../util.js";
 import { S, save } from "./state.js";
 
 const UNITS = { Hz: 1, kHz: 1e3, MHz: 1e6 };

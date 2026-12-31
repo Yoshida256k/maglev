@@ -1,4 +1,4 @@
-// 自動校正（app/web/js/autocal.js）を、USB につないだ地上と台車のボードで確かめる。台車は模擬走行。約 5 分
+// 自動校正（app/web/js/drive/autocal.js）を、USB につないだ地上と台車のボードで確かめる。台車は模擬走行。約 5 分
 //   node tools/check_autocal.mjs            全部
 //   node tools/check_autocal.mjs --part 1   値の違う台車 3 通りで、求めた値が合うか（約 4 分）
 //   node tools/check_autocal.mjs --part 2   わざと異常を起こして、止まって設定が元に戻るか（約 1.5 分）
